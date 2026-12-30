@@ -1,0 +1,111 @@
+import type { RawDispatch } from "@/entities/dispatch/types";
+import type { Candidate } from "@/entities/drone/types";
+import {
+  RECORDED_STATUSES,
+  type ArchivedPost,
+  type PostLinks,
+  type RadarMention,
+  type RadarPost,
+} from "@/entities/radar/record";
+import type { MonitoredSource } from "@/entities/source/types";
+import type { RadarNight, RadarRepo } from "@/shared/contracts/radar";
+
+/** The archive the recorder reads: tests change it between two runs, as the pipeline would. */
+export interface Archive {
+  posts: RawDispatch[];
+  candidates: Pick<Candidate, "id" | "dispatchId" | "status" | "resolvedInto">[];
+  sources: Pick<MonitoredSource, "id" | "platform" | "kind" | "alignment">[];
+}
+
+/** RadarRepo over plain arrays, with the adapter's promises: a row that exists is left alone. */
+export function memoryRadar(archive: Archive) {
+  const posts = new Map<string, RadarPost>();
+  const mentions = new Map<string, RadarMention>();
+  const nights = new Map<string, RadarNight>();
+  /** Every page of posts asked for, by size. */
+  const pages: number[] = [];
+
+  const linksOf = (d: RawDispatch): PostLinks => ({
+    id: d.id,
+    ...(d.outcome ? { outcome: d.outcome } : {}),
+    droneIds: d.droneIds ?? [],
+    filedOn: archive.candidates.flatMap((c) =>
+      (c.dispatchId === d.id || d.candidateIds?.includes(c.id)) &&
+      (c.status === "merged" || c.status === "promoted") &&
+      c.resolvedInto
+        ? [c.resolvedInto]
+        : [],
+    ),
+  });
+  const archived = (d: RawDispatch): ArchivedPost => {
+    const source = archive.sources.find((s) => s.id === d.sourceId);
+    const semantics = d.provenance?.sourceTimestamp?.semantics;
+    return {
+      ...linksOf(d),
+      sourceId: d.sourceId,
+      sourceName: d.sourceName,
+      status: d.status,
+      collectedAt: d.createdAt,
+      ...(d.processedAt ? { judgedAt: d.processedAt } : {}),
+      ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
+      ...(semantics ? { semantics } : {}),
+      ...(d.duplicateOf ? { duplicateOf: d.duplicateOf } : {}),
+      ...(d.gateVersion ? { gateVersion: d.gateVersion } : {}),
+      ownSearch: !!d.collectedBy,
+      ...(source ? { platform: source.platform } : {}),
+      ...(source?.kind ? { kind: source.kind } : {}),
+      ...(source?.alignment ? { alignment: source.alignment } : {}),
+    };
+  };
+  const add = (m: RadarMention): number => {
+    const key = `${m.postId} ${m.subject}`;
+    if (mentions.has(key)) return 0;
+    mentions.set(key, m);
+    return 1;
+  };
+  const mentionsOf = (id: string) => [...mentions.values()].filter((m) => m.postId === id);
+
+  const repo: RadarRepo = {
+    available: true,
+    recordingBegan: async () => [...posts.values()].map((p) => p.recordedAt).sort()[0] ?? null,
+    async unrecorded(after, limit) {
+      const page = archive.posts
+        .filter((d) => (RECORDED_STATUSES as readonly string[]).includes(d.status))
+        .filter((d) => d.id > after && !posts.has(d.id))
+        .sort((a, b) => (a.id < b.id ? -1 : 1))
+        .slice(0, limit)
+        .map(archived);
+      pages.push(page.length);
+      return page;
+    },
+    async record(records) {
+      const fresh = records.filter((r) => !posts.has(r.post.postId));
+      let named = 0;
+      for (const r of fresh) {
+        posts.set(r.post.postId, r.post);
+        for (const m of r.mentions) named += add(m);
+      }
+      return { posts: fresh.length, mentions: named };
+    },
+    async tiedSince(before) {
+      return archive.posts
+        .filter((d) => (posts.get(d.id)?.recordedAt ?? before) < before)
+        .map((d) => ({ ...linksOf(d), mentioned: mentionsOf(d.id).map((m) => m.subject) }))
+        .filter((p) => [...p.droneIds, ...p.filedOn].some((id) => !p.mentioned.includes(id)));
+    },
+    addMentions: async (rows) => rows.reduce((n, m) => n + add(m), 0),
+    async waiting() {
+      const n = (status: string) =>
+        archive.posts.filter((d) => d.status === status && !posts.has(d.id)).length;
+      return { pending: n("pending"), failed: n("failed") };
+    },
+    async recorded(since) {
+      const shown = [...posts.values()].filter((p) => p.collectedAt >= since);
+      return { posts: shown, mentions: shown.flatMap((p) => mentionsOf(p.postId)) };
+    },
+    saveNight: async (night) => void nights.set(night.night, night),
+    nights: async (limit) =>
+      [...nights.values()].sort((a, b) => b.night.localeCompare(a.night)).slice(0, limit),
+  };
+  return { repo, posts, mentions, mentionsOf, pages };
+}

@@ -31,6 +31,7 @@ import { phoneticKey } from "@/entities/drone/name-key";
 import { pictureChanges } from "@/entities/drone/picture-changes";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Drone } from "@/entities/drone/types";
+import { weekDays, weekOf as weekIn, weeksEnd } from "@/entities/radar/weeks";
 import { outletKey } from "@/entities/source/outlet-record";
 
 const DAY = 86_400_000;
@@ -117,13 +118,12 @@ async function main() {
      where status = 'pending' or data->'agedOut'->>'reason' = 'uncorroborated'`;
   await sql.end();
 
-  // Weeks end two days ago, as the plan's "week" does, and are counted back from there.
   const now = Date.now();
-  const end = Math.floor(now / DAY) * DAY - 2 * DAY;
+  const end = weeksEnd(now);
   const first = Math.min(...posts.map((p) => p.collected));
   const weeks = Math.floor((end - first) / WEEK);
-  const weekOf = (t: number) => Math.floor((end - 1 - t) / WEEK); // 0 is the newest
-  const weekLabel = (w: number) => `${day(end - (w + 1) * WEEK)}..${day(end - w * WEEK - DAY)}`;
+  const weekOf = (t: number) => weekIn(t, end); // 0 is the newest
+  const weekLabel = (w: number) => Object.values(weekDays(w, end)).join("..");
   const weekList = Array.from({ length: weeks }, (_, i) => weeks - 1 - i); // oldest first
 
   head("1. The archive");

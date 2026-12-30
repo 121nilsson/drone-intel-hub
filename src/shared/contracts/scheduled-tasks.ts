@@ -374,6 +374,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "analytics_history",
   },
   {
+    name: "radar:scan",
+    cron: "21 3 * * *",
+    label: "Radar recording",
+    every: "daily 03:21",
+    does: "Records what was reported, so that weeks can be compared later although a re-read, a merge or a new relevance gate changes the archive. Every post that has been analysed, dropped as irrelevant or stored as a copy gets one row: its outlet and platform, the source's kind and alignment that night, when it was collected and published and what that date rests on, the gate version that judged it, whether our own search fetched it, and its age when the row was written. Each catalogue entry the post is tied to then gets a row too, with whether the post was filed there or only matched. A row is never changed or removed. A system that a recorded post is tied to later, mostly from the Queue, is added as a late mention. A post that still waits to be read, or failed, is counted and gets its row the first night after it has been judged. The first run records the whole archive and marks those rows. No AI call; changes no catalogue data.",
+    switch: "radar_scan",
+  },
+  {
     name: "ops:notify",
     cron: "2 * * * *",
     label: "Notifications",

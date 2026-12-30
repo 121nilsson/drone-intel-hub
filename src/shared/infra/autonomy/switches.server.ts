@@ -16,6 +16,12 @@ export const AUTONOMY_SWITCHES = {
     default: true,
     description: "Record hourly analytics observations for 400 days. Off stops sampling.",
   },
+  radar_scan: {
+    env: "RADAR_SCAN",
+    default: true,
+    description:
+      "Lets the radar record each night what was reported: one row per judged post and one per system it is tied to, never changed afterwards. It changes no catalogue data. Off records nothing; when it is turned on again, the posts judged meanwhile are recorded as they stand then.",
+  },
   rules_autopromote: {
     env: "RULES_AUTOPROMOTE",
     default: true,

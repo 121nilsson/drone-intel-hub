@@ -168,6 +168,11 @@ export interface RawDispatch {
    * whose posts rarely name a system is withdrawn.
    */
   admittedByHint?: string;
+  /**
+   * GATE_VERSION of the relevance gate that last judged the post, kept or dropped. Absent on posts
+   * judged before 2026-12-31. A re-read the gate is not asked about leaves it as it was.
+   */
+  gateVersion?: string;
   analysis?: {
     schemaVersion: number;
     engine: string;

@@ -4,7 +4,11 @@ import type { DispatchRepository } from "@/shared/contracts/repository";
 import { runTwoTier, type PipelineDeps } from "@/shared/infra/ingest/pipeline";
 import { ProviderOutageError } from "@/shared/contracts/ai";
 import { traceFailure, traceItem } from "@/shared/infra/pipeline-trace";
-import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
+import {
+  GATE_VERSION,
+  buildCatalogPattern,
+  gateVerdict,
+} from "@/shared/infra/ingest/ingest-relevance";
 import { stampEvents } from "@/shared/infra/ingest/event-stamp";
 import {
   stageReanalysis,
@@ -160,16 +164,20 @@ export async function processPending(
       // on it stands.
       // So is a post read again that gave a system: turning it away would take back what it gave
       // without a new reading.
-      const gate =
+      const judged =
         d.relevanceCheck?.recovered || (d.reanalyze && d.droneIds?.length)
-          ? { relevant: true, admittedBy: undefined }
+          ? undefined
           : gateVerdict(postText(d), catalogPattern);
+      const gate = judged ?? { relevant: true, admittedBy: undefined };
+      // Only where the gate was asked: a post let past it keeps the version that judged it.
+      const gateStamp = judged ? { gateVersion: GATE_VERSION } : {};
       const isRelevant = gate.relevant;
       try {
         if (!isRelevant) {
           await reanalysis?.commit();
           dispatches.update(d.id, {
             status: "irrelevant",
+            ...gateStamp,
             ...finishProcessingLineage(d, processingAttempt, "irrelevant"),
             // The text stays for IRRELEVANT_TEXT_DAYS so the gate can be checked against itself;
             // expireIrrelevantText (run with the sync) then empties it to the dedupe stub.
@@ -232,6 +240,7 @@ export async function processPending(
           );
         dispatches.update(d.id, {
           status: "processed",
+          ...gateStamp,
           ...(gate.admittedBy ? { admittedByHint: gate.admittedBy } : {}),
           ...finishProcessingLineage(d, processingAttempt, "processed", [
             r.candidate,

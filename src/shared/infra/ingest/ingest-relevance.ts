@@ -11,6 +11,19 @@ export const DRONE_HINT =
   /drone|uav|ugv|usv|fpv|shahed|geran|(?<!\p{L})геран|lancet|bpla|(?<!\p{L})бла(?!\p{L})|бпла|дрон|квадрокоптер|ланцет|шахед|мавик|молния|курьер|термит|катран|магура|баба яга|беспилот|безпілот|безэкипаж|безекіпаж|роботизирован|роботизован|uncrewed|remotely operated|autonomous (?:surface|ground|underwater|aerial|vehicle|vessel|aircraft|truck|boat)|ground robot|interceptor|loitering|unmanned|jammer|РЭБ|(?<!\p{L})(?:РЕБ|(?:БЭК|БЕК|НРК)(?:а|и|у|ом|ов|ів|ами)?)(?!\p{L})|(?<![\p{L}\p{N}])EW(?![\p{L}\p{N}])|c-?uas|(?<!\p{L})s?uass?(?!\p{L})|air.?defen[cs]e|(?<!\p{L})(?:ПВО|ППО)(?!\p{L})|counter-?drone|anti-?drone|антидрон|протидрон|перехват|shorad|зрк|зрпк|pantsir|панцир|tunguska|тунгуск|gepard|гепард|volnorez|волнорез|skywiper|edm4s|stupor|ступор|harpoon-?3|гарпун|tsukorok|цукорок|(?<!\p{L})(?:bulat|булат)|(?<![\p{L}])(?:tor-?m\d?|тор-?м\d?|osa-?akm|оса-?акм)(?![\p{L}])/iu;
 
 /**
+ * Which gate judged a post (`RawDispatch.gateVersion`). Raise it with every change that lets other
+ * posts through or stops others: the radar compares weeks only under one version, and a change
+ * without a new one reads as a change in the reporting (it happened on 2026-12-30). The catalogue's
+ * names and the learned terms move the gate too, without a version; the dropped share shows that.
+ */
+export const GATE_VERSION = "gate/1";
+/**
+ * The fingerprint of that version: what the gate says of the texts in
+ * `src/test/gate-version.test.ts`, and its own words. Never change it without raising the version.
+ */
+export const GATE_FINGERPRINT = "ee4527ed66b98734";
+
+/**
  * Terms the gate learned from posts it wrongly dropped (relevance-hints.server.ts keeps this fresh
  * from the ledger). A snapshot read synchronously, because the gate runs inside ingest, which must
  * survive a database outage: a failed refresh leaves the last good list, and an empty list is the

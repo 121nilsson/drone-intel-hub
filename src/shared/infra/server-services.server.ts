@@ -49,6 +49,9 @@ import { nullEchoRepo } from "@/shared/infra/null-repos/echo";
 import type { IncidentReadRepo } from "@/shared/contracts/incidents";
 import { createPostgresIncidentReadRepo } from "@/shared/infra/postgres/incident-read-repo.server";
 import { nullIncidentReadRepo } from "@/shared/infra/null-repos/incidents";
+import type { RadarRepo } from "@/shared/contracts/radar";
+import { createPostgresRadarRepo } from "@/shared/infra/postgres/radar-repo.server";
+import { nullRadarRepo } from "@/shared/infra/null-repos/radar";
 import type { ModelRouteRepo } from "@/shared/contracts/model-route-repo";
 import { createPostgresModelRouteRepo } from "@/shared/infra/postgres/model-route-repo.server";
 import { nullModelRouteRepo } from "@/shared/infra/null-repos/modelRoutes";
@@ -95,6 +98,8 @@ export interface ServerServices {
   echo: EchoRepo;
   /** What the incident reader found in the posts it was shown. */
   incidentReads: IncidentReadRepo;
+  /** What was reported when, recorded once per post, and each night's radar result. */
+  radar: RadarRepo;
   /** The frozen seed set; only the seed measurement reads it. */
   seedAudit: SeedAuditReader;
   /** Which configured provider a tier tries first, as chosen by the model-route loop. */
@@ -132,6 +137,7 @@ function build(kind: BackendKind): ServerServices {
         recall: createPostgresRecallRepo(),
         echo: createPostgresEchoRepo(),
         incidentReads: createPostgresIncidentReadRepo(),
+        radar: createPostgresRadarRepo(),
         seedAudit: createPostgresSeedAuditReader(),
         modelRoutes: createPostgresModelRouteRepo(),
         media: createPostgresMediaRepo(),
@@ -158,6 +164,7 @@ function build(kind: BackendKind): ServerServices {
         recall: nullRecallRepo,
         echo: nullEchoRepo,
         incidentReads: nullIncidentReadRepo,
+        radar: nullRadarRepo,
         seedAudit: nullSeedAuditReader,
         modelRoutes: nullModelRouteRepo,
         media: nullMediaRepo,

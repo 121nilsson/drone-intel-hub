@@ -135,6 +135,32 @@ was created.
 4. **Maker against the rest, Technology spreading, a card on the Briefing.** Proof: the lead over
    Wikidata.
 
+### Step 1a: built (2026-12-31)
+
+The recording, without a page. `migrations/058_radar.sql` has the tables, `src/entities/radar/record.ts`
+the rules for a row, `src/entities/radar/read.ts` how rows are read (what counts in a level, merged
+entries), `src/entities/radar/weeks.ts` the weeks, `src/shared/infra/radar/scan.server.ts` the job
+(`radar:scan`, daily 03:21 UTC, switch `radar_scan`). `GATE_VERSION` is stamped on a post when the gate
+judges it, and `src/test/gate-version.test.ts` fails when the gate changes without a new one. Where it
+differs from the design above:
+
+- **Two tables.** What belongs to the post is in `radar_posts`, one row also for a dropped post, a copy
+  and a post that names no system; `radar_mentions` has the post and the entry. The strip's
+  whole-stream numbers are read from `radar_posts`, so nothing is added to `analytics_samples` (rule 7).
+- **`droneIds` is not only what was filed.** A queued or discarded post keeps there the entry its
+  reading was matched to: 1,900 of the 11,214 ties in the archive on 2026-12-31. Each mention says
+  whether the post was `filed` on the entry when the row was written. The page must choose, and say
+  which.
+- **A post's candidates are found both ways**, by `Candidate.dispatchId` and by the post's
+  `candidateIds`: on 2026-12-31 1,046 ties were only in the second and 40 only in the first.
+- **`judged_at` is recorded too.** A re-read overwrites it, and without it a post that waited three
+  weeks looks like one the recorder was three weeks late to.
+- **The first run cannot tell when an old post was first read**: the pipeline keeps only the latest
+  time. Its rows are marked `backfilled`, and hold the archive as it stood, after its re-reads. A post
+  that waits to be read _again_ during the first run gets its row later, without that mark (4 posts
+  on 2026-12-31).
+- **The week of a scan on 30 December is 21 to 27 December**: it ended when the 28th began, as in step 0.
+
 ## Step 0: what the probe measured (2026-12-30)
 
 Run read-only against the live database; weeks end 2026-12-28. The probe is cruder than the plan:
