@@ -48,7 +48,13 @@ export function onePerPost(reports: readonly LinkReport[]): LinkReport[] {
       : (postOf.get(r.text?.trim() ?? "") ??
         postOf.get(r.sourceUrl ?? "") ??
         (r.sourceUrl ? `url:${r.sourceUrl}` : `text:${r.text}`));
-    if (!by.has(key)) by.set(key, r);
+    const kept = by.get(key);
+    if (!kept) by.set(key, r);
+    else if (kept.earlier && !r.earlier) {
+      // Another reading of the post does not say that it was only earlier.
+      const { earlier: _, ...rest } = kept;
+      by.set(key, rest);
+    }
   }
   return [...by.values()];
 }

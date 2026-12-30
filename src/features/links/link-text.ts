@@ -5,6 +5,7 @@ import {
   otherEnd,
   quotedReports,
   systemsWith,
+  wasEarlier,
   type FamilySort,
   type LinkBasis,
   type LinkEdge,
@@ -28,6 +29,9 @@ export const BASIS_LABEL: Record<LinkBasis, string> = {
 export const quotedIn = (e: DrawnEdge): number =>
   e.basis === "quoted" ? Math.max(...e.links.map(quotedReports)) : 0;
 
+/** Beside a part its system is only reported to have had (entities/drone/earlier-use.ts). */
+export const EARLIER_USE = "Earlier use. No report here says it is still so.";
+
 export const basisText = (e: DrawnEdge): string => {
   const n = quotedIn(e);
   return n > 1 ? `Quotes in ${n} reports name both` : BASIS_LABEL[e.basis];
@@ -42,9 +46,12 @@ export function foldedNames(graph: LinkGraph, e: DrawnEdge): string[] {
   return [...new Set(ends)].map((id) => graph.nodes.get(id)?.label ?? id);
 }
 
-/** How the link reads from one of its ends: "has the part", "is a part of". */
-export const kindFrom = (e: Pick<DrawnEdge, "kind" | "from">, id: string): string =>
-  KINDS[e.kind][e.from === id ? "label" : "inverse"];
+/** How the link reads from one of its ends: "has the part", "is a part of", "had the part". */
+export const kindFrom = (e: DrawnEdge | LinkEdge, id: string): string => {
+  const kind = KINDS[e.kind];
+  const earlier = wasEarlier("links" in e ? e.links : [e]) && kind.earlier;
+  return (earlier || kind)[e.from === id ? "label" : "inverse"];
+};
 
 const TYPE_ORDER: Record<LinkNodeType, number> = {
   system: 0,

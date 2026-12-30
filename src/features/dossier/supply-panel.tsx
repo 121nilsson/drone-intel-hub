@@ -4,6 +4,7 @@ import { Eyebrow, Panel, EmptyNote } from "@/shared/ui/primitives";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { useDrones } from "@/shared/infra/use-services";
 import { countryName } from "@/entities/normalization/country";
+import { onlyEarlier } from "@/entities/drone/earlier-use";
 import { type Drone } from "@/entities/drone/types";
 import {
   componentKey,
@@ -39,7 +40,7 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
                   <>
                     {" "}
                     <Link to="/supply" search={{ sel: key }} className={linkClass}>
-                      also used by {n} other {n === 1 ? "system" : "systems"}
+                      also reported in {n} other {n === 1 ? "system" : "systems"}
                     </Link>
                   </>
                 )}
@@ -58,6 +59,7 @@ export function SupplyPanel({ drone: d }: { drone: Drone }) {
                 )}{" "}
                 · <CountryBadge code={c.origin} />
                 {!c.sourceId && !c.evidence?.trim() && " · no source"}
+                {onlyEarlier(d.components, c) && " · earlier use"}
               </p>
             </li>
           );

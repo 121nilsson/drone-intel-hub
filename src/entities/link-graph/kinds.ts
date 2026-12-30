@@ -15,6 +15,8 @@ export interface KindInfo {
   label: string;
   /** Read from its end: "Kometa-M is carried by Geran-2". */
   inverse: string;
+  /** The same two where all that is reported is that it was so earlier. */
+  earlier?: { label: string; inverse: string };
   /** Among links whose quote names both ends. Absent: not measured. */
   measured?: KindMeasurement;
 }
@@ -29,6 +31,7 @@ export const KINDS: Record<LinkKind, KindInfo> = {
   carries: {
     label: "has the part",
     inverse: "is a part of",
+    earlier: { label: "had the part", inverse: "was a part of" },
     measured: { right: 146, read: 150, at: "2026-12-28" },
   },
   part_made_by: { label: "is made by", inverse: "makes the part" },

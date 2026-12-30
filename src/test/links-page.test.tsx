@@ -137,6 +137,33 @@ describe("the links page", () => {
     await waitFor(() => expect(store.posts).toHaveBeenCalledWith({ data: { ids: ["p1"] } }));
   });
 
+  it("says in the past tense what a system is only reported to have had", async () => {
+    store.deals = [];
+    const quote = "Kite had, at one point, Starlink-based control";
+    store.drones = [
+      drone("kite", {
+        name: "Kite",
+        components: [part({ part: "Starlink", evidence: quote, sourceId: "p1" })],
+      }),
+      drone("tern", {
+        name: "Tern",
+        components: [
+          part({ part: "Starlink", evidence: "Tern has a Starlink terminal", sourceId: "p2" }),
+        ],
+      }),
+    ];
+    await open({ focus: "system:kite" });
+    fireEvent.click(panel().getByRole("button", { name: /^Connections/ }));
+    expect(panel().getByRole("list", { name: "had the part" })).toBeVisible();
+    fireEvent.click(panel().getByRole("button", { name: "Evidence" }));
+    expect(panel().getByText(/^Earlier use\./)).toBeVisible();
+    cleanup();
+    await open({ focus: "system:tern" });
+    expect(panel().getByRole("list", { name: "has the part" })).toBeVisible();
+    fireEvent.click(panel().getByRole("button", { name: "Evidence" }));
+    expect(panel().queryByText(/^Earlier use\./)).toBeNull();
+  });
+
   it("opens the evidence on a link that has a quote, not on the first in the list", async () => {
     await open({ focus: "system:kite" });
     fireEvent.click(panel().getByRole("button", { name: "Evidence" }));
@@ -455,6 +482,25 @@ describe("what is worth a look", () => {
     expect(screen.getByRole("heading", { name: "Kite" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Tern" })).toBeVisible();
     expect(screen.getByRole("group", { name: "Comparison" })).toHaveFocus();
+  });
+
+  it("marks a system that is only reported to have had the part", async () => {
+    const fitted = (id: string, name: string, manufacturer: string, evidence: string) =>
+      drone(id, {
+        name,
+        manufacturer,
+        components: [part({ part: "Starlink", evidence, sourceId: id })],
+      });
+    store.drones = [
+      fitted("kite", "Kite", "Alpha", "at one point, Starlink-based control"),
+      fitted("tern", "Tern", "Beta", "Tern has a Starlink terminal"),
+    ];
+    await open({ tab: "findings" });
+    expect(screen.getByRole("button", { name: /^Kite Alpha/ })).toHaveTextContent("Earlier use");
+    expect(screen.getByRole("button", { name: /^Tern Beta/ })).not.toHaveTextContent("Earlier use");
+    cleanup();
+    await open({ tab: "compare", a: "system:kite", b: "system:tern" });
+    expect(screen.getByText(/Earlier use on Kite$/)).toBeVisible();
   });
 
   it("says so when there is nothing", async () => {

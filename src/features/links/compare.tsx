@@ -3,7 +3,13 @@ import { useMemo, useState } from "react";
 import { common } from "@/entities/link-graph/common";
 import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import { MAX_STEPS, pathsBetween } from "@/entities/link-graph/path";
-import { nodeFor, type LinkGraph, type LinkNode } from "@/entities/link-graph/types";
+import {
+  nodeFor,
+  wasEarlier,
+  type LinkEdge,
+  type LinkGraph,
+  type LinkNode,
+} from "@/entities/link-graph/types";
 import { Btn, EmptyState } from "@/shared/ui/primitives";
 import { compareView, sideOf, type Way } from "./compare-view";
 import { GraphDrawing } from "./graph-drawing";
@@ -14,6 +20,12 @@ import { nodeTypes, type LinksSearch, type SetLinksUrl } from "./links-state";
 import { LineMark, NodeHeading, NodeMark, RowButton } from "./node-look";
 import { NodeSearch } from "./node-search";
 import { useFocusAfter } from "./use-focus-after";
+
+/** Which of the two a shared part is only reported on as it was earlier. */
+const earlierOn = (...sides: [LinkNode, readonly LinkEdge[]][]): string => {
+  const were = sides.flatMap(([n, links]) => (wasEarlier(links) ? [n.label] : []));
+  return were.length ? `. Earlier use on ${were.join(" and ")}` : "";
+};
 
 /** Two things side by side: what they have in common and how else one leads to the other. */
 export function Compare({
@@ -224,9 +236,10 @@ function Pair({
                         mark={<NodeMark type={s.node.type} className="size-5" />}
                         label={s.node.label}
                         note={
-                          s.node.type === "family"
+                          (s.node.type === "family"
                             ? nodeText(graph, s.node)
-                            : `${nodeText(graph, s.node)}, ${plural(s.links, "link")}`
+                            : `${nodeText(graph, s.node)}, ${plural(s.links, "link")}`) +
+                          earlierOn([a, s.a], [b, s.b])
                         }
                         lines={[...sideOf(s, a.id, "a"), ...sideOf(s, b.id, "b")]}
                         onClick={() => openRow({ node: s.node.id })}

@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { findings, FINDINGS_READ, type Finding } from "@/entities/link-graph/findings";
 import type { LinkGraph } from "@/entities/link-graph/types";
-import { Btn, EmptyState } from "@/shared/ui/primitives";
-import { nodeText } from "./link-text";
+import { Btn, EmptyState, Tag } from "@/shared/ui/primitives";
+import { EARLIER_USE, nodeText } from "./link-text";
 import { NodeHeading, NodeMark, RowButton } from "./node-look";
 
 /** Makers named on a row. */
@@ -77,8 +77,8 @@ function Row({
               <span key={o.node.id} className="block">
                 {o.node.label}
                 {o.systems.length < systems.length
-                  ? ` is in ${o.systems.map((s) => s.label).join(", ")}`
-                  : " is in the same systems"}
+                  ? ` was also found in ${o.systems.map((s) => s.label).join(", ")}`
+                  : " was also found in the same systems"}
               </span>
             ))}
           </>
@@ -94,7 +94,7 @@ function Row({
         </Btn>
       </NodeHeading>
       <ul aria-label={`Systems with ${node.label}`} className="mt-2">
-        {systems.map(({ node: s, makers }) => (
+        {systems.map(({ node: s, makers, earlier }) => (
           <li key={s.id}>
             <RowButton
               chosen={first === s.id}
@@ -112,6 +112,7 @@ function Row({
                   {makers.length > MAKERS && ` +${makers.length - MAKERS}`}
                 </span>
               </span>
+              {earlier && <Tag title={EARLIER_USE}>Earlier use</Tag>}
             </RowButton>
           </li>
         ))}

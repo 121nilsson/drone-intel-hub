@@ -1,13 +1,16 @@
 import { phoneticKey } from "@/entities/drone/name-key";
 import { groups } from "./groups";
 import { withoutLegalForm } from "./organisations";
-import { otherEnd, type LinkGraph, type LinkKind, type LinkNode } from "./types";
+import { otherEnd, wasEarlier, type LinkGraph, type LinkKind, type LinkNode } from "./types";
 
 /** One uncommon part, or part family, in systems that nothing else recorded ties together. */
 export interface Finding {
   node: LinkNode;
-  /** `makers` has one of several names that may be the same company. */
-  systems: { node: LinkNode; makers: LinkNode[] }[];
+  /**
+   * `makers` has one of several names that may be the same company. `earlier`: the reports say only
+   * that the system had the part once.
+   */
+  systems: { node: LinkNode; makers: LinkNode[]; earlier: boolean }[];
   /** Other parts found in these systems, or in some of them, and in no other. */
   also: { node: LinkNode; systems: LinkNode[] }[];
 }
@@ -81,18 +84,19 @@ export function findings(graph: LinkGraph): Finding[] {
   const at = (id: string) => graph.at.get(id) ?? [];
   const makersOf = (id: string) =>
     at(id).flatMap((e) => (e.kind === "made_by" && e.from === id ? [graph.nodes.get(e.to)!] : []));
+  /** The part itself, or a family's parts. */
+  const partsOf = (node: LinkNode) =>
+    node.type === "part"
+      ? [node.id]
+      : at(node.id).flatMap((e) => (e.kind === "in_part_family" ? [otherEnd(e, node.id)] : []));
   const carriers = (id: string) =>
     at(id).flatMap((e) => (e.kind === "carries" && e.to === id ? [e.from] : []));
 
   const found: { node: LinkNode; carriers: number; systems: Set<string> }[] = [];
   for (const node of graph.nodes.values()) {
     if (node.type !== "part" && node.type !== "family") continue;
-    const parts =
-      node.type === "part"
-        ? [node.id]
-        : at(node.id).flatMap((e) => (e.kind === "in_part_family" ? [otherEnd(e, node.id)] : []));
     const own = stems(node);
-    const all = [...new Set(parts.flatMap(carriers))];
+    const all = [...new Set(partsOf(node).flatMap(carriers))];
     if (all.length < 2 || all.length > MAX_CARRIERS) continue;
     const known = all.flatMap((id) => {
       const system = graph.nodes.get(id)!;
@@ -137,6 +141,7 @@ export function findings(graph: LinkGraph): Finding[] {
       also,
       systems: systemsOf(systems).map((s) => ({
         node: s,
+        earlier: wasEarlier(partsOf(node).flatMap((p) => at(p).filter((e) => e.from === s.id))),
         makers: makersOf(s.id).reduce<LinkNode[]>(
           (all, m) => (all.some((x) => maybeOne(x, m)) ? all : [...all, m]),
           [],

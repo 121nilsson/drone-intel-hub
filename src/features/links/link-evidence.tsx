@@ -2,7 +2,12 @@ import { attributedOrigins } from "@/entities/dispatch/attribution";
 import { groupVoices } from "@/entities/drone/verification-sources";
 import type { DrawnEdge } from "@/entities/link-graph/neighbourhood";
 import { quoteIn } from "@/entities/link-graph/quote";
-import type { LinkEdge, LinkGraph, LinkReport } from "@/entities/link-graph/types";
+import {
+  wasEarlier,
+  type LinkEdge,
+  type LinkGraph,
+  type LinkReport,
+} from "@/entities/link-graph/types";
 import { KINDS } from "@/entities/link-graph/kinds";
 import { outletKey } from "@/entities/source/outlet-record";
 import { cn } from "@/lib/utils";
@@ -12,7 +17,16 @@ import { Prose } from "@/shared/ui/prose";
 import { splitSourceLabel } from "@/shared/ui/source-label";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import type { LinkPost } from "@/shared/infra/storage/store.functions";
-import { basisText, plural, quotedIn, reliability, whyNotQuoted, withoutReport } from "./link-text";
+import {
+  EARLIER_USE,
+  basisText,
+  kindFrom,
+  plural,
+  quotedIn,
+  reliability,
+  whyNotQuoted,
+  withoutReport,
+} from "./link-text";
 import { LineMark } from "./node-look";
 import { useLinkPosts, type PostState } from "./use-link-posts";
 
@@ -43,9 +57,9 @@ export function LinkEvidence({
   const bare = links.filter((l) => !l.reports.length);
   /** What tells it from the others behind the line: the end the line's own sentence does not name. */
   const heading = (l: LinkEdge) =>
-    [l.from === edge.from ? "" : name(l.from), l.to === edge.to ? "" : name(l.to)]
+    ([l.from === edge.from ? "" : name(l.from), l.to === edge.to ? "" : name(l.to)]
       .filter(Boolean)
-      .join(", ") || KINDS[l.kind].label;
+      .join(", ") || KINDS[l.kind].label) + (wasEarlier([l]) ? ", earlier use" : "");
   const folded = !(edge.links.length === 1 && edge.links[0]!.id === edge.id);
   const posts = useLinkPosts(links.flatMap((l) => l.reports.flatMap((r) => r.sourceId ?? [])));
   const right = reliability(edge);
@@ -53,13 +67,14 @@ export function LinkEvidence({
     <div className="space-y-4" data-testid="link-evidence">
       <div className="space-y-1.5">
         <p className="text-sm font-medium [overflow-wrap:anywhere]">
-          {name(edge.from)} <span className="text-muted-foreground">{KINDS[edge.kind].label}</span>{" "}
-          {name(edge.to)}
+          {name(edge.from)}{" "}
+          <span className="text-muted-foreground">{kindFrom(edge, edge.from)}</span> {name(edge.to)}
         </p>
         <p className="flex items-center gap-2 text-xs">
           <LineMark basis={edge.basis} thick={quotedIn(edge) > 1} />
           {basisText(edge)}
         </p>
+        {wasEarlier(edge.links) && <p className="text-xs">{EARLIER_USE}</p>}
         {right && (
           <p className={cn("text-xs text-muted-foreground", right.weak && "text-warning")}>
             {right.text}

@@ -5,6 +5,7 @@ import {
   isNamedPart,
   systemNameKeys,
 } from "@/entities/drone/named-part";
+import { saysEarlier } from "@/entities/drone/earlier-use";
 import { phoneticKey } from "@/entities/drone/name-key";
 import { readingsOf, reportsOf } from "@/entities/drone/observation-sources";
 import type { Drone, SupplyComponent } from "@/entities/drone/types";
@@ -106,7 +107,11 @@ export function* partNodes(
         const reports = node.systems.get(d.id) ?? [];
         node.systems.set(d.id, reports);
         if (counted.has(c))
-          reports.push({ ...post, names: { from: !!text && namesSystem(text, d), to: namesPart } });
+          reports.push({
+            ...post,
+            ...(saysEarlier(c.part, text) ? { earlier: true as const } : {}),
+            names: { from: !!text && namesSystem(text, d), to: namesPart },
+          });
         if (usableMaker(c.manufacturer)) {
           node.makerNames.push(c.manufacturer.trim());
           node.madeBy.push({

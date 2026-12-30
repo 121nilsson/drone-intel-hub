@@ -56,6 +56,8 @@ export interface LinkReport {
   textKind: "quote" | "reasoning" | "none";
   /** The quote was found by a rule in the stored post; no reading of the post gave it. */
   found?: true;
+  /** The quote says that the system had the part, not that it has it (drone/earlier-use.ts). */
+  earlier?: true;
   /** Which ends of the link the quote names. */
   names: { from: boolean; to: boolean };
   sourceId?: string;
@@ -100,6 +102,15 @@ export const otherEnd = (e: Pick<LinkEdge, "from" | "to">, id: string): string =
 /** Reports whose quote names both ends: what makes a line solid, and two of them a thick one. */
 export const quotedReports = (e: Pick<LinkEdge, "reports">): number =>
   e.reports.filter((r) => r.names.from && r.names.to).length;
+
+/** Whether all that is reported of a system and its part is that it was so earlier. */
+export const wasEarlier = (links: readonly LinkEdge[]): boolean => {
+  const carries = links.filter((e) => e.kind === "carries");
+  return (
+    carries.length > 0 &&
+    carries.every((e) => e.reports.length > 0 && e.reports.every((r) => r.earlier))
+  );
+};
 
 /** Systems that carry a part of a family. */
 export const systemsWith = (graph: LinkGraph, family: string): number =>

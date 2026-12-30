@@ -312,7 +312,7 @@ export function supplyPivot(
   return { components: out(components), makers: joined(makers), organisations: joined(orgs) };
 }
 
-/** Other systems carrying a row, for the dossier's "also used by N other systems". */
+/** Other systems carrying a row, for the dossier's "also reported in N other systems". */
 export function otherSystems(row: PivotRow | undefined, droneId: string): number {
   return row ? row.systems.filter((s) => s.id !== droneId).length : 0;
 }
