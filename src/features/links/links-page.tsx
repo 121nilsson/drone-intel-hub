@@ -36,6 +36,7 @@ export function LinksPage({ url, setUrl }: { url: LinksSearch; setUrl: SetLinksU
   const { ref, ask } = useFocusAfter<HTMLDivElement>(`${tab} ${focus?.id}`);
   const go = (id: string) => {
     if (tab !== "explore" || id !== focus?.id) ask();
+    else ref.current?.focus({ preventScroll: true });
     setUrl(withFocus(url, id), { push: true });
   };
   const compare = (a: string, b: string | undefined) => {

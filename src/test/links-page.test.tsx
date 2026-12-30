@@ -115,6 +115,77 @@ describe("the links page", () => {
     expect(history).toEqual([{}]);
   });
 
+  it("puts the matches away when the reader turns to something else, not what was typed", async () => {
+    await open({ focus: "system:kite" });
+    const field = screen.getByRole("searchbox");
+    const matches = () => screen.queryByRole("list", { name: "Matches" });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "o" } });
+    expect(matches()).toBeVisible();
+    fireEvent.pointerDown(within(matches()!).getAllByRole("button")[0]!);
+    expect(matches()).toBeVisible();
+    fireEvent.pointerDown(document.querySelector("[data-node]")!);
+    expect(matches()).toBeNull();
+    expect(field).toHaveValue("o");
+    fireEvent.change(field, { target: { value: "ow" } });
+    expect(matches()).toBeVisible();
+    act(() => screen.getByRole("button", { name: "Isolate" }).focus());
+    expect(matches()).toBeNull();
+    act(() => field.focus());
+    expect(matches()).toBeVisible();
+  });
+
+  it("keeps the matches when a press inside them focuses what lies around the field", async () => {
+    await open({ tab: "compare" });
+    const field = screen.getAllByRole("searchbox").at(-1)!;
+    const matches = () => screen.queryByRole("list", { name: "Matches" });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "o" } });
+    // What a browser does when the scrollbar is pressed.
+    act(() => field.closest<HTMLElement>('[tabindex="-1"]')!.focus());
+    expect(matches()).toBeVisible();
+  });
+
+  it("brings the matches back to a field that never lost the focus", async () => {
+    await open({ focus: "system:kite" });
+    const field = screen.getByRole("searchbox");
+    const matches = () => screen.queryByRole("list", { name: "Matches" });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "o" } });
+    fireEvent.pointerDown(document.body);
+    expect(matches()).toBeNull();
+    fireEvent.pointerDown(field);
+    expect(matches()).toBeVisible();
+    fireEvent.pointerDown(document.body);
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(matches()).toBeVisible();
+  });
+
+  it("is searched with the keyboard alone, and says how many it found", async () => {
+    await open({ focus: "system:kite" });
+    const field = screen.getByRole("searchbox");
+    const key = (name: string) => fireEvent.keyDown(document.activeElement!, { key: name });
+    act(() => field.focus());
+    fireEvent.change(field, { target: { value: "l" } });
+    const rows = within(screen.getByRole("list", { name: "Matches" })).getAllByRole("button");
+    expect(rows.length).toBeGreaterThan(1);
+    expect(screen.getByText(`${rows.length} matches`)).toHaveAttribute("role", "status");
+    key("ArrowDown");
+    expect(rows[0]).toHaveFocus();
+    key("ArrowDown");
+    expect(rows[1]).toHaveFocus();
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(field).toHaveFocus();
+    for (const _ of rows) key("ArrowDown");
+    key("ArrowDown");
+    expect(rows.at(-1)).toHaveFocus();
+    key("Escape");
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("");
+    expect(screen.queryByRole("list", { name: "Matches" })).toBeNull();
+  });
+
   it("says plainly that an address leads nowhere, and offers somewhere to start", async () => {
     await open({ focus: "system:gone" });
     expect(screen.getByText(/Nothing in the catalogue has this address/)).toBeVisible();
@@ -350,7 +421,7 @@ describe("the links page", () => {
     const chip = screen.getByRole("button", { name: "Organisations" });
     fireEvent.click(chip);
     expect(drawnAt("org:alpha")).toBeUndefined();
-    expect(screen.getByRole("status")).toHaveTextContent(/hidden/);
+    expect(screen.getByText(/\d+ links? hidden/)).toHaveAttribute("role", "status");
     fireEvent.click(chip);
     expect([drawnAt("org:alpha"), drawnAt("system:hawk"), viewAt()]).toEqual(at);
     expect(document.querySelectorAll("[data-node]").length).toBe(before);

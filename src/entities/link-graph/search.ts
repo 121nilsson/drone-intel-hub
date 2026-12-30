@@ -2,7 +2,8 @@ import { phoneticKey } from "@/entities/drone/name-key";
 import { fold } from "@/entities/drone/verification-evidence";
 import { systemsWith, type LinkGraph, type LinkNode } from "./types";
 
-const MATCHES = 10;
+/** Found at most. */
+export const MATCHES = 10;
 /** Starting points of each sort. */
 const EACH = 6;
 
