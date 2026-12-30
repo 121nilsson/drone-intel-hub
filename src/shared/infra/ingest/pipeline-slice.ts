@@ -8,6 +8,7 @@ import type {
 import {
   collidesWithCatalog,
   notASystemName,
+  otherMediumThan,
   suppressedNameKeys,
   takenBackFrom,
 } from "./pipeline-triage";
@@ -118,7 +119,12 @@ export function applyRelatedSystems(
     ).extraction;
     // Somebody took this post back out of that entry: it goes to the queue, still refused there.
     const refused = !!matchId && takenBackFrom(d, context.dispatchId, matchId);
-    const extraction: Extraction = { ...read, ...(matchId && !refused ? { matchId } : {}) };
+    // Perhaps a namesake of the entry it is matched to: it waits for the model's word.
+    const doubt = refused ? undefined : otherMediumThan(d, matchId, primary.candidate.raw);
+    const extraction: Extraction = {
+      ...(doubt ? annotate(read, doubt) : read),
+      ...(matchId && !refused ? { matchId } : {}),
+    };
     const candidate: Candidate = {
       id: crypto.randomUUID(),
       raw: primary.candidate.raw,
@@ -183,6 +189,7 @@ export function applyRelatedSystems(
       /^(?:ace|edge|mse|block\s*\d+|series)$/.test(extractedName.slice(targetName.length).trim());
     if (
       extraction.matchId &&
+      !doubt &&
       extraction.confidence >= d.autoMergeThreshold &&
       target &&
       !isDistinctVariant
@@ -228,7 +235,7 @@ export function applyRelatedSystems(
           );
         const merged = applyMerge(target);
         d.drones.upsert(merged, applyMerge);
-        if (slice.variantOf) {
+        if (slice.variantOf && !otherMediumThan(d, slice.variantOf, candidate.raw)) {
           const parent = storedEntry(d.drones, slice.variantOf);
           if (parent)
             fileVariant(d.drones, parent, merged, {
@@ -247,6 +254,7 @@ export function applyRelatedSystems(
     } else if (
       d.autoPromoteThreshold !== undefined &&
       !refused &&
+      !doubt &&
       extraction.name &&
       extraction.confidence >= d.autoPromoteThreshold &&
       !collidesWithCatalog(extraction, catalogueOf(d.drones)) &&

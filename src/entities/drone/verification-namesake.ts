@@ -11,12 +11,18 @@ import type { Drone } from "./types";
  * figure as its own; in the audit of 2026-12-28 that was 6 of the 13 wrong values among 150
  * confirmed.
  *
- * Three readings of the post:
+ * Four readings of the post:
  *  - it gives the name to a maker that is not this entry's, in one of a few closed wordings
  *    (`makerOf`), and names the entry's own maker nowhere;
  *  - it never has the name alone, only inside a longer one: a company's ("Ray Systems") or another
  *    system's ("Sea Chaparral");
- *  - it calls the name a drone everywhere, and the catalogue has found the entry to be none.
+ *  - it calls the name a drone everywhere, and the catalogue has found the entry to be none;
+ *  - it calls the name a craft of another medium and never one of the entry's own (`calledCraft`):
+ *    Saildrone's vessel Spectre filed under Kronos Aerospace's jet drone Spectre. Asked only where
+ *    the entry has a maker and the post does not name it, and not of a counter-drone system, whose
+ *    posts are full of the craft it is for. The pipeline asks a model before it files such a report
+ *    on the entry (`otherMediumIn`). It held 14 of the 1,748 posts of 2026-12-30, all about
+ *    another system; the wordings were written from those posts, so that is no measure of new ones.
  *
  * The wordings are closed because a company beside a name is as often its customer, its supplier or
  * what shot it down ("Rheinmetall's Skynex destroyed a Shahed"). A wording it does not know holds
@@ -443,7 +449,13 @@ const asTarget = (words: readonly Word[], p: { from: number; to: number }) =>
 /** Directly before the name, over a designation at most: "безпілотника FP-985 Taurus". */
 const DRONE = /^(?:drones?|uavs?|безпілотник\p{L}*|беспилотник\p{L}*|бпла|дрон\p{L}*)$/iu;
 
-function read(self: Drone, text: string, catalog: readonly Drone[]): string | undefined {
+interface Namesake {
+  why: string;
+  /** Read from the medium the post puts the name in. */
+  otherMedium?: true;
+}
+
+function read(self: Drone, text: string, catalog: readonly Drone[]): Namesake | undefined {
   const names = catalogNames(self);
   if (!names.some((n) => mentionsName(text, n))) return undefined;
   const words = wordsOf(text);
@@ -472,9 +484,11 @@ function read(self: Drone, text: string, catalog: readonly Drone[]): string | un
   if (places.every((p) => company(p) || inOther(p))) {
     const p = places[0]!;
     const by = company(p);
-    return by
-      ? `the post has the name only in that of a company, ${by}`
-      : `the post is about ${said({ from: p.from - 1, to: p.to })}, another system`;
+    return {
+      why: by
+        ? `the post has the name only in that of a company, ${by}`
+        : `the post is about ${said({ from: p.from - 1, to: p.to })}, another system`,
+    };
   }
 
   // An entry the catalogue has found to be no drone, and a post that calls its name one throughout.
@@ -488,7 +502,7 @@ function read(self: Drone, text: string, catalog: readonly Drone[]): string | un
       );
     };
     if (places.every(calledDrone))
-      return `the post calls ${said(places[0]!)} a drone, and this entry is not one`;
+      return { why: `the post calls ${said(places[0]!)} a drone, and this entry is not one` };
   }
 
   if (!own.length) return undefined;
@@ -498,21 +512,126 @@ function read(self: Drone, text: string, catalog: readonly Drone[]): string | un
     if (self.scope !== "counter_uas" && asTarget(words, p)) continue;
     const maker = makerOf(words, p, makers);
     if (maker && !own.some((o) => related(o, maker, self.id, makers)))
-      return `the post is about ${maker}'s ${said(p)}, and this entry is ${own[0]}'s`;
+      return { why: `the post is about ${maker}'s ${said(p)}, and this entry is ${own[0]}'s` };
+  }
+
+  if (CRAFT[self.domain] && self.scope !== "counter_uas") {
+    const media = places.map((p) => calledCraft(words, p));
+    const at = media.findIndex((m) => m && m !== self.domain);
+    if (at >= 0 && !places.some((p) => besideCraft(words, p, self.domain)))
+      return {
+        why: `the post calls ${said(places[at]!)} a craft ${WHERE[media[at]!]}, and this entry is ${own[0]}'s, ${WHERE[self.domain]}`,
+        otherMedium: true,
+      };
   }
   return undefined;
 }
 
+/** What a craft of each medium is called. A bare "drone" is any of them, and says nothing. */
+const CRAFT: Partial<Record<Drone["domain"], RegExp>> = {
+  Sea: /^(?:vessels?|ships?|boats?|usvs?|uuvs?|катер\p{L}{0,3}|судн\p{L}{1,3}|корабл\p{L}{1,3}|корабель|бек|мбэк)$/iu,
+  Air: /^(?:aircraft|airplanes?|uavs?|quadcopters?|helicopters?|multicopters?|бпла|літак\p{L}{0,3}|самол[её]т\p{L}{0,3}|квадрокоптер\p{L}{0,3}|вертол[её]т\p{L}{0,3}|гелікоптер\p{L}{0,3})$/iu,
+  Land: /^(?:ugvs?|tanks?|нрк|нртк)$/iu,
+};
+const MEDIA = Object.keys(CRAFT) as Drone["domain"][];
+const WHERE: Partial<Record<Drone["domain"], string>> = {
+  Sea: "at sea",
+  Air: "in the air",
+  Land: "on land",
+};
+const CALLED = /^(?:called|named|dubbed|designated)$/iu;
+/** What may stand between a name and the craft it is: "Spectre medium USV". */
+const CRAFT_ADJECTIVE =
+  /^(?:new|first|latest|largest|biggest|smallest|fully|medium|large|small|light|heavy|fast|unmanned|uncrewed|autonomous|surface|underwater|combat|strike|naval|\S*\d\S*)$/iu;
+/** What a craft beside the name is the target of: "counter UAV Skyranger", "протидії БПЛА VAMPIRE". */
+const OBJECT_OF =
+  /^(?:counter|anti|against|versus|detect\p{L}*|defen[cs]e|hunt\p{L}*|intercept\p{L}*|jam\p{L}*|kill\p{L}*|destroy\p{L}*|track\p{L}*|проти\p{L}*|против\p{L}*|боротьб\p{L}*|борьб\p{L}*|вияв\p{L}*|обнаруж\p{L}*|перехоп\p{L}*|перехват\p{L}*|знищ\p{L}*|уничтож\p{L}*|збит\p{L}*|сбит\p{L}*|захист\p{L}*|защит\p{L}*|рэб|реб|рлс)$/iu;
+/** "A drone launched from the vessel, called X": the craft is where it was, not what it is. */
+const WHERE_IT_WAS =
+  /^(?:from|by|against|on|onto|aboard|at|to|toward|towards|for|near|with|into|off|over|under)$/iu;
+/** What follows a craft the name is: not another noun, as in "V-BAT ship trials". */
+const AFTER_CRAFT =
+  /^(?:is|are|was|were|has|have|had|can|could|will|would|for|with|in|on|at|of|that|which|to|from|by|as|the|during|designed|built|developed|made|capable|intended|і|й|та|и|в|у|на|для|з|с|що|который|який)$/iu;
+
+const craftIn = (word: string | undefined) =>
+  word ? MEDIA.find((m) => CRAFT[m]!.test(word)) : undefined;
+
+/**
+ * The craft the text says the name at the place is, in a few closed wordings: "a vessel called
+ * Spectre", "the new vessel, called Spectre", "БПЛА Protector", "Spectre medium USV", "Spectre is a
+ * 52-metre vessel", "Spectre, a 52-metre vessel". A craft word beside a name is as often what the system is launched from or
+ * fired at, or the verb ("Shrike ships with"), so each wording ends where that could be meant.
+ */
+function calledCraft(
+  words: readonly Word[],
+  { from, to }: { from: number; to: number },
+): Drone["domain"] | undefined {
+  const beside = (i: number) => !!words[i] && joined(words[i]!.sep);
+  /** The craft at `i`, unless a word of its phrase before it says it is something else's. */
+  const craftBefore = (i: number, other: RegExp, reach: number) => {
+    const craft = i >= 0 && !/^ships$/iu.test(words[i]!.word) ? craftIn(words[i]!.word) : undefined;
+    if (!craft || /[-\u2010\u2011]/u.test(words[i]!.sep)) return undefined;
+    for (let k = i; k > i - reach && k > 0 && beside(k); k--)
+      if (other.test(words[k - 1]!.word)) return undefined;
+    return craft;
+  };
+  /** The craft at `i`, unless it only describes the noun after it. */
+  const craftAfter = (i: number) => {
+    const craft = beside(i) ? craftIn(words[i]!.word) : undefined;
+    if (!craft) return undefined;
+    const next = beside(i + 1) ? words[i + 1]!.word : undefined;
+    if (/^ships$/iu.test(words[i]!.word))
+      return next && /^(?:of|are|were)$/iu.test(next) ? craft : undefined;
+    return !next || AFTER_CRAFT.test(next) ? craft : undefined;
+  };
+
+  if (from > 0 && beside(from)) {
+    const before = craftBefore(from - 1, OBJECT_OF, 3);
+    if (before) return before;
+    if (CALLED.test(words[from - 1]!.word) && sameSentence(words[from - 1]!.sep)) {
+      const auxiliary = from > 1 && AUXILIARY.test(words[from - 2]!.word);
+      const at = auxiliary ? from - 3 : from - 2;
+      const called = craftBefore(at, OBJECT_OF, 3) && craftBefore(at, WHERE_IT_WAS, 6);
+      if (called) return called;
+    }
+  }
+  let i = to;
+  if (beside(i) && /^(?:is|was)$/iu.test(words[i]!.word)) {
+    if (!beside(i + 1) || !/^(?:a|an|the)$/iu.test(words[i + 1]!.word)) return undefined;
+    i += 2;
+  }
+  // "Spectre, a 52-metre vessel", but not a list: "a vessel, Spectre, a tank".
+  const apposed =
+    i === to &&
+    /^["”»’')]*,\s+$/u.test(words[i]?.sep ?? "") &&
+    /^(?:a|an|the)$/iu.test(words[i]!.word);
+  if (apposed) i++;
+  const first = i;
+  while (i < first + 5 && beside(i) && CRAFT_ADJECTIVE.test(words[i]!.word)) i++;
+  return apposed && i === first ? undefined : craftAfter(i);
+}
+
+/** Whether a craft of the medium stands near the name in its sentence: enough to doubt no longer. */
+function besideCraft(
+  words: readonly Word[],
+  { from, to }: { from: number; to: number },
+  medium: Drone["domain"],
+): boolean {
+  for (let i = Math.max(0, from - 3); i < Math.min(words.length, to + 6); i++)
+    if (
+      (i < from || i >= to) &&
+      craftIn(words[i]!.word) === medium &&
+      words.slice(Math.min(i, from) + 1, Math.max(i, to - 1) + 1).every((w) => sameSentence(w.sep))
+    )
+      return true;
+  return false;
+}
+
 /** Per catalogue, post and entry: every claim a post gave an entry asks the same. */
-const cache = new WeakMap<readonly Drone[], Map<string, Map<string, string | undefined>>>();
+const cache = new WeakMap<readonly Drone[], Map<string, Map<string, Namesake | undefined>>>();
 const MAX_POSTS = 500;
 
-/** Why the post is about a namesake of `self`, or undefined. `text` is the post as written. */
-export function namesakeIn(
-  self: Drone,
-  text: string,
-  catalog: readonly Drone[],
-): string | undefined {
+function readOnce(self: Drone, text: string, catalog: readonly Drone[]): Namesake | undefined {
   let posts = cache.get(catalog);
   if (!posts) cache.set(catalog, (posts = new Map()));
   let byEntry = posts.get(text);
@@ -524,4 +643,24 @@ export function namesakeIn(
   const found = read(self, text, catalog);
   byEntry.set(self.id, found);
   return found;
+}
+
+/** Why the post is about a namesake of `self`, or undefined. `text` is the post as written. */
+export const namesakeIn = (
+  self: Drone,
+  text: string,
+  catalog: readonly Drone[],
+): string | undefined => readOnce(self, text, catalog)?.why;
+
+/**
+ * The same, only where the post calls the name a craft of another medium: the reading a report waits
+ * on before it is filed. It is wrong where the entry's stored medium is (an aircraft stored as Sea).
+ */
+export function otherMediumIn(
+  self: Drone,
+  text: string,
+  catalog: readonly Drone[],
+): string | undefined {
+  const found = readOnce(self, text, catalog);
+  return found?.otherMedium ? found.why : undefined;
 }

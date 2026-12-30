@@ -1,5 +1,6 @@
 import { systemSlug } from "@/entities/drone/name-key";
 import type { Candidate, Drone, Extraction } from "@/entities/drone/types";
+import { counterpartsIn, otherMediumThan } from "./pipeline-triage";
 import type { PipelineDeps } from "./pipeline-types";
 import {
   applyNormalization,
@@ -9,7 +10,6 @@ import {
   withNormalizedRf,
   readBy,
 } from "./pipeline-internal";
-import { counterpartIdsFor } from "@/entities/drone/relations";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import {
   makerLinks,
@@ -157,11 +157,11 @@ export function promote(
   d.drones.upsert(drone);
   // A promoted system often arrives alongside ones already catalogued ("Shahed-136 seen
   // with Geran-2"), so seed its relations from the same systems[] the auto-merge path uses.
-  const counterpartIds = counterpartIdsFor(e, catalogueOf(d.drones), drone.id);
+  const counterpartIds = counterpartsIn(d, e, drone.id, c.raw);
   const post = { sourceId: c.dispatchId, source: c.source };
   const linked = fileCounterparts(d.drones, drone, counterpartIds, { ...post, text: c.raw });
   const stated = statedParent(e, [{ name }]);
-  if (stated) {
+  if (stated && !otherMediumThan(d, stated.id, c.raw)) {
     const parent = storedEntry(d.drones, stated.id);
     const child = d.drones.get(drone.id);
     if (parent && child)

@@ -8,7 +8,6 @@ import {
 } from "@/entities/procurement/routing";
 import { mergeLinks, normalizeExtraction, toRFLink } from "@/entities/normalization/apply";
 import { mergeSpecs } from "@/entities/drone/spec-engine";
-import { counterpartIdsFor } from "@/entities/drone/relations";
 import { linkQuotes, readingsOfSystem, statedParent } from "@/entities/drone/link-citations";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { combineExtractions, needsDeepAI, needsFastAI } from "@/entities/drone/extraction-gates";
@@ -30,7 +29,9 @@ import {
 } from "./pipeline-internal";
 import {
   collidesWithCatalog,
+  counterpartsIn,
   notASystemName,
+  otherMediumThan,
   suppressedNameKeys,
   takenBackFrom,
 } from "./pipeline-triage";
@@ -278,6 +279,9 @@ export async function runTwoTier(
     refusedEntryId = matchId;
     extraction = rest;
   }
+  // Perhaps a namesake of the entry it is matched to: it waits for the model's word.
+  const doubt = otherMediumThan(d, extraction.matchId, own);
+  if (doubt) extraction = annotate(extraction, doubt);
   const candidate: Candidate = {
     id: crypto.randomUUID(),
     raw: own,
@@ -343,6 +347,7 @@ export async function runTwoTier(
       extraction.confidence >= d.autoMergeThreshold &&
       !refusedEntryId &&
       !takenBackFrom(d, context.dispatchId, inferredMatchId) &&
+      !otherMediumThan(d, inferredMatchId, own) &&
       !collidesWithCatalog(extraction, catalog)
     ) {
       extraction.matchId = inferredMatchId;
@@ -350,7 +355,7 @@ export async function runTwoTier(
     }
   }
 
-  if (extraction.matchId && extraction.confidence >= d.autoMergeThreshold) {
+  if (extraction.matchId && !doubt && extraction.confidence >= d.autoMergeThreshold) {
     describeCandidateOutput(candidate, context.processingAttempt, "merged");
     // The guard above (re-checked synchronously, no awaits since) guarantees this exists.
     const target = storedEntry(d.drones, extraction.matchId)!;
@@ -401,7 +406,7 @@ export async function runTwoTier(
       { name: target.name, matchId: target.id },
       { name: extraction.name, matchId: extraction.matchId },
     ]);
-    if (stated) {
+    if (stated && !otherMediumThan(d, stated.id, own)) {
       const parent = storedEntry(d.drones, stated.id);
       if (parent)
         fileVariant(d.drones, parent, merged, {
@@ -412,7 +417,7 @@ export async function runTwoTier(
     }
     // The extraction already reports systems[] and variantOf; persist those as catalog
     // relations so counterpart links come from ingest instead of being hand-maintained.
-    const counterpartIds = counterpartIdsFor(extraction, catalog, target.id);
+    const counterpartIds = counterpartsIn(d, extraction, target.id, own);
     // As stored now: `merged` is older than the variant link just written.
     const stored = d.drones.get(merged.id) ?? merged;
     fileCounterparts(d.drones, stored, counterpartIds, { ...post, text: own });
