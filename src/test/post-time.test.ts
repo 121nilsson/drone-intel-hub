@@ -5,7 +5,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import { lastReportedAt } from "@/entities/drone/scope-class";
 import type { Drone } from "@/entities/drone/types";
 import { groupPhotos } from "@/entities/media/gallery";
-import { buildBriefing } from "@/features/briefing/briefing-data";
+import { buildBriefing } from "@/entities/briefing/briefing-data";
 import { summaryBasis } from "@/features/briefing/summary-basis";
 import { lastReports } from "@/features/catalog/last-report";
 import { latestReport } from "@/features/dossier/report-coverage";

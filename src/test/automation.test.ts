@@ -14,7 +14,7 @@ import {
 import { AGE_OUT_MS, autoTriage } from "@/shared/infra/ingest/auto-triage";
 import { MAX_WEIGHT, MIN_WEIGHT } from "@/entities/source/outlet-record";
 import { phoneticKey } from "@/entities/drone/name-key";
-import { buildBriefing } from "@/features/briefing/briefing-data";
+import { buildBriefing } from "@/entities/briefing/briefing-data";
 import { ProviderOutageError, type Adjudicator } from "@/shared/contracts/ai";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { RawDispatch } from "@/entities/dispatch/types";

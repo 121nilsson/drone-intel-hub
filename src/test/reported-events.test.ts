@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBriefing } from "@/features/briefing/briefing-data";
+import { buildBriefing } from "@/entities/briefing/briefing-data";
 import {
   addReportedEvents,
   firstSeen,

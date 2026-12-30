@@ -1,6 +1,6 @@
 import type { ReportedEventKind } from "@/entities/drone/types";
 import type { EventRow } from "@/features/briefing/week-events";
-import type { FigureChange } from "@/features/briefing/week-figures";
+import type { FigureChange } from "@/entities/briefing/week-figures";
 import { EVENT_KIND_LABEL } from "@/shared/ui/event-labels";
 
 /** The most reasons one row has room for. */

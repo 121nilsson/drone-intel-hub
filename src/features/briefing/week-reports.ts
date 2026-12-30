@@ -2,9 +2,9 @@ import { postTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
 import type { Drone, NameOf } from "@/entities/drone/types";
-import type { FigureChange } from "@/features/briefing/week-figures";
+import type { FigureChange } from "@/entities/briefing/week-figures";
 import type { EventRow } from "@/features/briefing/week-events";
-import { distinctOutlets } from "@/features/briefing/outlets";
+import { distinctOutlets } from "@/entities/briefing/outlets";
 import { EVENT_KIND_LABEL, incidentPlaceText } from "@/shared/ui/event-labels";
 
 /**

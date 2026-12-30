@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, ReportedEvent } from "@/entities/drone/types";
 import type { Incident } from "@/entities/incident/types";
-import { entryResolver } from "@/features/briefing/briefing-data";
-import { outletName } from "@/features/briefing/outlets";
+import { entryResolver } from "@/entities/briefing/briefing-data";
+import { outletName } from "@/entities/briefing/outlets";
 import { eventRows, incidentsBefore, unplacedReasons } from "@/features/briefing/week-events";
-import type { FigureChange } from "@/features/briefing/week-figures";
+import type { FigureChange } from "@/entities/briefing/week-figures";
 import { weekReports } from "@/features/briefing/week-reports";
-import { tallyWeek } from "@/features/briefing/week-tally";
+import { tallyWeek } from "@/entities/briefing/week-tally";
 import { whyReported } from "@/features/briefing/why-reported";
 
 /** The Briefing's week: what was reported, how it compares, and in which order it is told. */

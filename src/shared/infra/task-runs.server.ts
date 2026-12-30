@@ -17,6 +17,7 @@ export {
   mergesOutcome,
   splitsOutcome,
   briefsOutcome,
+  briefingSummaryOutcome,
   familiesOutcome,
   retireOutcome,
   scopeOutcome,

@@ -1,4 +1,4 @@
-import { regionWords } from "@/shared/ui/event-labels";
+import { regionWords } from "@/entities/incident/place-words";
 import type { MapGeometry } from "./geometry";
 import { project, type Box } from "./projection";
 

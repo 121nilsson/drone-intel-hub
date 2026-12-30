@@ -154,6 +154,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets an hourly job write the dossier brief of an entry whose brief is missing or whose facts changed, instead of the browser generating it when someone opens the page. A brief is derived text and no ledger event is written; the task run is its record. Age alone never rewrites a brief. Off spends nothing by itself: no job and no page writes a brief, and the dossier shows the stored one until someone presses its button.",
   },
+  briefing_summary: {
+    env: "BRIEFING_SUMMARY",
+    default: true,
+    description:
+      "Lets a daily job at 04:00 UTC write the executive summary of the front page. It is derived text and no ledger event is written; the task run is its record. Off writes none by itself: the page shows the last one with its time until someone presses Regenerate.",
+  },
   ai_verifier: {
     env: "AI_VERIFIER",
     default: true,

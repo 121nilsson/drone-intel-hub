@@ -1,3 +1,5 @@
+import { BRIEFING_SUMMARY_TASK } from "./briefing-summary";
+
 /**
  * The background jobs and when they run. One list: vite.config.ts builds Nitro's schedule from
  * it, and the evaluation page shows each job's status from it, so the two cannot disagree.
@@ -183,6 +185,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     every: "every 30 min",
     does: "A model reads twenty spec keys nothing maps yet and says which measurement each is. A reading is applied only when the data bears it out (the claims carry the measurement's unit, the key or the quotes name it), at most five a run, and the identity job's re-check takes it back when the data stops saying so. A key a reader calls the measurement itself is put to a different reader on a later run and folded into the plain figure when both agree and no entry shows two figures; it is not asked about while too few claims would stay under the key for the re-check to keep it. Counts against the daily output ceiling.",
     switch: "spec_key_review",
+  },
+  {
+    name: BRIEFING_SUMMARY_TASK,
+    cron: "0 4 * * *",
+    label: "Front page briefing",
+    every: "daily 04:00",
+    does: "Writes the executive summary of the front page from the last seven days of reports, events and new figures, and stores it. Opening the page only reads the stored text, whatever its age. A failed call is tried again twice, five minutes apart; after that the previous summary stays, with the time it was written, until the next day or until someone presses Regenerate, which writes a new one for everyone. A week with no analysed report writes nothing and is reported as skipped. Derived text, not a decision about the catalogue: no ledger event, this task run is the record.",
+    switch: "briefing_summary",
   },
   {
     name: "dossier:briefs",

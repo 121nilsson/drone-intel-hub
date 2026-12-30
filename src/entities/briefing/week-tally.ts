@@ -1,6 +1,6 @@
 import { postTime } from "@/entities/dispatch/post-time";
-import { distinctOutlets } from "@/features/briefing/outlets";
-import type { Span } from "@/features/briefing/week-figures";
+import { distinctOutlets } from "@/entities/briefing/outlets";
+import type { Span } from "@/entities/briefing/week-figures";
 
 /** What a post needs to be counted; a stored post and the server's lean row both have it. */
 export interface TalliedPost {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { measures } from "@/entities/drone/measure-summary";
-import { buildBriefing } from "@/features/briefing/briefing-data";
+import { buildBriefing } from "@/entities/briefing/briefing-data";
 import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
 import { yieldBySourceOf, yieldFromCounts } from "@/features/sources/sources-yield";
 import { computeRelatedIntel } from "@/shared/ui/intel-graph/intel-graph.service";

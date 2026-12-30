@@ -11,11 +11,11 @@ import type {
   SpecAttribute,
   SpecClaim,
 } from "@/entities/drone/types";
-import { newClaimLines, readableFigure } from "@/features/briefing/new-claims";
-import { isImported, isReferenceClaim } from "@/features/briefing/reference";
-import { claimTimeIn, type Span } from "@/features/briefing/week-figures";
-import { tallyWeek } from "@/features/briefing/week-tally";
-import { placeWords } from "@/shared/ui/event-labels";
+import { newClaimLines, readableFigure } from "@/entities/briefing/new-claims";
+import { isImported, isReferenceClaim } from "@/entities/briefing/reference";
+import { claimTimeIn, type Span } from "@/entities/briefing/week-figures";
+import { tallyWeek } from "@/entities/briefing/week-tally";
+import { placeWords } from "@/entities/incident/place-words";
 
 /**
  * What the 7-day briefing is built from: the week's REPORTING, not the week's catalog edits.
@@ -29,7 +29,7 @@ import { placeWords } from "@/shared/ui/event-labels";
  * speak about events and not just counts.
  *
  * Pure, so it is tested without a page and the context string is reproducible. The shared summary
- * is reused by age, not by context: a changed context alone never writes a new one.
+ * is written once a day: a changed context alone never writes a new one.
  */
 
 export const WEEK_MS = 7 * 86_400_000;

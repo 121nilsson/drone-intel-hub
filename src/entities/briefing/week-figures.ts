@@ -8,8 +8,8 @@ import {
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { readTime } from "@/entities/dispatch/post-time";
-import { distinctOutlets } from "@/features/briefing/outlets";
-import { isReferenceClaim } from "@/features/briefing/reference";
+import { distinctOutlets } from "@/entities/briefing/outlets";
+import { isReferenceClaim } from "@/entities/briefing/reference";
 
 /**
  * What a week's reports changed in what we know: per system and attribute, the figure before the

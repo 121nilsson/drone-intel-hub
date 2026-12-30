@@ -16,13 +16,13 @@ import {
   unplacedGroups,
 } from "@/features/incidents/filter";
 import { parseEventsSearch, withSearch } from "@/features/incidents/search";
-import { buildBriefing } from "@/features/briefing/briefing-data";
+import { buildBriefing } from "@/entities/briefing/briefing-data";
+import { placeWords } from "@/entities/incident/place-words";
 import {
   UNPLACED_LABEL,
   incidentDateText,
   incidentPlaceText,
   outletsText,
-  placeWords,
 } from "@/shared/ui/event-labels";
 import { incident, place } from "./incident-ui-fixtures";
 

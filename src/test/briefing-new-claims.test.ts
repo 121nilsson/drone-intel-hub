@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import type { NewClaim } from "@/features/briefing/briefing-data";
-import { claimFigure, newClaimLines, readableFigure } from "@/features/briefing/new-claims";
+import type { NewClaim } from "@/entities/briefing/briefing-data";
+import { claimFigure, newClaimLines, readableFigure } from "@/entities/briefing/new-claims";
 
 const DAY = "2026-12-10T08:00:00.000Z";
 

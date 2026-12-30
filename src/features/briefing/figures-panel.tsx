@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { ListFilter } from "lucide-react";
-import { readableFigure } from "@/features/briefing/new-claims";
-import { outletsShort } from "@/features/briefing/outlets";
+import { readableFigure } from "@/entities/briefing/new-claims";
+import { outletsShort } from "@/entities/briefing/outlets";
 import { SystemLink } from "@/features/briefing/system-link";
 import {
   figureCounts,
   type FigureChange,
   type FigureChangeKind,
   type WeekFigures,
-} from "@/features/briefing/week-figures";
+} from "@/entities/briefing/week-figures";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { Btn, EmptyNote, Panel, StandingTag } from "@/shared/ui/primitives";
 

@@ -4,7 +4,8 @@ import {
   type IncidentKind,
   type IncidentPlace,
 } from "@/entities/incident/types";
-import { EVENT_KIND_LABEL, eventsText, placeWords } from "@/shared/ui/event-labels";
+import { placeWords } from "@/entities/incident/place-words";
+import { EVENT_KIND_LABEL, eventsText } from "@/shared/ui/event-labels";
 import { boxAround, joinBoxes, kmToWorld, project, type Box, type Point } from "./projection";
 
 /**

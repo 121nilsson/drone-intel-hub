@@ -5,6 +5,7 @@ import type { Incident, IncidentReport, IncidentSystem } from "@/entities/incide
 import { cn } from "@/lib/utils";
 import { useDispatches } from "@/shared/infra/use-services";
 import { CountryFlag } from "@/shared/ui/country-badge";
+import { regionWords } from "@/entities/incident/place-words";
 import {
   EVENT_KIND_LABEL,
   UNPLACED_LABEL,
@@ -15,7 +16,6 @@ import {
   incidentPlaceText,
   incidentPlaceWording,
   outletsText,
-  regionWords,
 } from "@/shared/ui/event-labels";
 import { ExternalSourceLink, SystemChip } from "@/shared/ui/links";
 import { KindSymbol } from "@/shared/ui/map/kind-symbol";

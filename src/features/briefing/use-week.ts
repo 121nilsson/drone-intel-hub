@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { postTime, readTime } from "@/entities/dispatch/post-time";
 import type { Drone } from "@/entities/drone/types";
 import type { Incident } from "@/entities/incident/types";
-import { WEEK_MS, newSystemsIn, type WeekEvent } from "@/features/briefing/briefing-data";
+import { WEEK_MS, newSystemsIn, type WeekEvent } from "@/entities/briefing/briefing-data";
 import type { KpiCounts } from "@/features/briefing/kpis";
 import { usePastPosts } from "@/features/briefing/use-past-posts";
 import { eventRows } from "@/features/briefing/week-events";
@@ -11,9 +11,9 @@ import {
   weekFigures,
   type Span,
   type WeekFigures,
-} from "@/features/briefing/week-figures";
+} from "@/entities/briefing/week-figures";
 import { weekReports } from "@/features/briefing/week-reports";
-import { tallyWeek, type TalliedPost, type WeekTally } from "@/features/briefing/week-tally";
+import { tallyWeek, type TalliedPost, type WeekTally } from "@/entities/briefing/week-tally";
 import { whyReported } from "@/features/briefing/why-reported";
 import { useDispatches, useProcurementList, useSystemNames } from "@/shared/infra/use-services";
 

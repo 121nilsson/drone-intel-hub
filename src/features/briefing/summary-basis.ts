@@ -1,9 +1,9 @@
 import { postTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
-import { WEEK_MS } from "@/features/briefing/briefing-data";
+import { WEEK_MS } from "@/entities/briefing/briefing-data";
 
 /**
- * What the executive summary on screen was computed on. The text is cached for up to twelve hours,
+ * What the executive summary on screen was computed on. The text is written once a day,
  * so its own numbers can lag the tiles above it; this says by how much, from the posts the page
  * already holds. Counted the way the tile counts: processed posts of a seven-day window.
  */

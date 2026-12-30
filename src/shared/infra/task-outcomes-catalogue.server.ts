@@ -118,6 +118,18 @@ export const briefsOutcome = (r: {
     : r.reason,
 });
 
+export const briefingSummaryOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  chars: number;
+  attempts: number;
+}): TaskOutcome => ({
+  status: r.ran ? "ok" : "skipped",
+  summary: r.ran
+    ? `summary of ${r.chars} characters written${r.attempts > 1 ? ` on attempt ${r.attempts}` : ""}`
+    : r.reason,
+});
+
 export const familiesOutcome = (r: {
   ran: boolean;
   reason: string;

@@ -13,7 +13,8 @@ import {
 } from "react";
 import type { Incident } from "@/entities/incident/types";
 import { cn } from "@/lib/utils";
-import { eventsText, incidentDateText, placeWords } from "@/shared/ui/event-labels";
+import { placeWords } from "@/entities/incident/place-words";
+import { eventsText, incidentDateText } from "@/shared/ui/event-labels";
 import { Btn } from "@/shared/ui/primitives";
 import type { MapGeometry } from "./geometry";
 import { KindShape } from "./kind-symbol";

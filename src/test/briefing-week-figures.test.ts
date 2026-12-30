@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import { claimTimeIn, figureCounts, weekFigures } from "@/features/briefing/week-figures";
+import { claimTimeIn, figureCounts, weekFigures } from "@/entities/briefing/week-figures";
 
 /** What a week's reports changed in what we know. */
 

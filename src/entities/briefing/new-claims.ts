@@ -4,8 +4,8 @@ import { consensus } from "@/entities/drone/consensus";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
 import { isFinancialSpec } from "@/entities/procurement/routing";
-import type { NewClaim } from "@/features/briefing/briefing-data";
-import { outletOf } from "@/features/briefing/outlets";
+import type { NewClaim } from "@/entities/briefing/briefing-data";
+import { outletOf } from "@/entities/briefing/outlets";
 
 /**
  * The week's new figures as the summary's prompt lists them: one line per system, attribute and

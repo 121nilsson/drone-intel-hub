@@ -15,8 +15,8 @@ import {
 import { outletAccuracy } from "@/entities/source/outlet-accuracy";
 import { noPostOrigin } from "@/features/dossier/provenance-labels";
 import { repairRemovals } from "@/features/autonomy/repair-removals";
-import { buildBriefing } from "@/features/briefing/briefing-data";
-import { weekFigures } from "@/features/briefing/week-figures";
+import { buildBriefing } from "@/entities/briefing/briefing-data";
+import { weekFigures } from "@/entities/briefing/week-figures";
 import type { DroneRepository, ProcurementRepository } from "@/shared/contracts/repository";
 import { restoreStartingLabels } from "@/shared/infra/catalog/repair-restore";
 import { repairCatalog, repairLedgerEntry } from "@/shared/infra/ingest/repair-catalog";

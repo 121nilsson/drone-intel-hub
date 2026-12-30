@@ -1,48 +1,23 @@
 import { createServerFn } from "@tanstack/react-start";
-import {
-  getSharedBriefingSummary,
-  putSharedBriefingSummary,
-  resolveSharedBriefingSummary,
-} from "@/shared/infra/briefing-summary.server";
+import type {
+  BriefingSummaryAnswer,
+  BriefingSummaryStored,
+} from "@/shared/contracts/briefing-summary";
 
-export type BriefingExecutiveSummaryResponse =
-  | { status: "no_db" }
-  | { status: "hit"; summary: string; generatedAt: number; shared: true }
-  | { status: "miss" };
+/** The stored summary. Reads only: opening the page never writes one. */
+export const fetchBriefingSummary = createServerFn({ method: "GET" }).handler(
+  async (): Promise<BriefingSummaryAnswer> => {
+    const { briefingSummaryAnswer } = await import("@/shared/infra/briefing-summary.server");
+    return await briefingSummaryAnswer();
+  },
+);
 
-export const fetchBriefingExecutiveSummary = createServerFn({ method: "POST" })
-  .validator((d: { context: string }) => {
-    if (!d?.context?.trim()) throw new Error("context required");
-    return d;
-  })
-  .handler(async ({ data }): Promise<BriefingExecutiveSummaryResponse> => {
+/** The page's button: writes a new summary now, for everyone. */
+export const regenerateBriefingSummary = createServerFn({ method: "POST" }).handler(
+  async (): Promise<BriefingSummaryStored> => {
     const { serverServices } = await import("@/shared/infra/server-services.server");
-    if (!serverServices().backend.capabilities.sql) return { status: "no_db" };
-    const resolved = await resolveSharedBriefingSummary(data.context);
-    if (!resolved) return { status: "miss" };
-    return {
-      status: "hit",
-      summary: resolved.summary,
-      generatedAt: resolved.generatedAt,
-      shared: true,
-    };
-  });
-
-/** After a browser-side summarizer run, publish the result for other users. */
-export const storeBriefingExecutiveSummary = createServerFn({ method: "POST" })
-  .validator((d: { context: string; summary: string; generatedAt: number }) => {
-    if (!d?.context?.trim()) throw new Error("context required");
-    if (typeof d.summary !== "string" || !d.summary.trim()) throw new Error("summary required");
-    if (typeof d.generatedAt !== "number" || !Number.isFinite(d.generatedAt)) {
-      throw new Error("generatedAt required");
-    }
-    return d;
-  })
-  .handler(async ({ data }): Promise<{ ok: boolean }> => {
-    const { serverServices } = await import("@/shared/infra/server-services.server");
-    if (!serverServices().backend.capabilities.sql) return { ok: false };
-    const existing = await getSharedBriefingSummary(data.context, Date.now());
-    if (existing) return { ok: true };
-    await putSharedBriefingSummary(data.context, data.summary, data.generatedAt);
-    return { ok: true };
-  });
+    if (!serverServices().backend.capabilities.sql) throw new Error("no database configured");
+    const { writeSharedBriefingSummary } = await import("@/shared/infra/briefing-summary.server");
+    return await writeSharedBriefingSummary();
+  },
+);
