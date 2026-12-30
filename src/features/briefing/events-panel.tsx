@@ -77,7 +77,7 @@ export function EventsPanel({
     <Panel
       icon={CalendarRange}
       title="Events"
-      contentClassName={shown.length ? "p-0" : undefined}
+      contentClassName={shown.length ? "@container p-0" : undefined}
       right={
         <span className="text-xs text-muted-foreground">
           {thisWeek > shown.length
@@ -106,9 +106,10 @@ export function EventsPanel({
                 title={what(r)}
                 detail={systems(r)}
                 value={
-                  <span className="flex flex-col text-xs text-muted-foreground sm:flex-row sm:gap-2.5">
-                    {date && <span>{date}</span>}
-                    <span>{outletsText(r.outlets)}</span>
+                  // Fixed widths, with or without a date, so the columns before it line up.
+                  <span className="flex w-20 flex-col py-1 text-xs text-muted-foreground @md:w-38 @md:flex-row @md:justify-end @md:gap-2.5 @md:py-0">
+                    {date && <span className="min-w-0 flex-1">{date}</span>}
+                    <span className="shrink-0 @md:w-16">{outletsText(r.outlets)}</span>
                   </span>
                 }
               />

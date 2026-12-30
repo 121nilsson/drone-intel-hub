@@ -3,7 +3,7 @@ import { Box, Radar } from "lucide-react";
 import { SCOPE_LABEL } from "@/entities/drone/scope-class";
 import type { Drone } from "@/entities/drone/types";
 import type { ReportedSystem } from "@/features/briefing/briefing-data";
-import { outletOf } from "@/features/briefing/outlets";
+import { outletName, outletOf } from "@/features/briefing/outlets";
 import { SystemLink } from "@/features/briefing/system-link";
 import type { WeekTally } from "@/features/briefing/week-tally";
 import { CompactList, CompactRow, RowBar } from "@/shared/ui/compact-list";
@@ -110,28 +110,47 @@ export function NewSystemsPanel({ systems }: { systems: readonly Drone[] }) {
       icon={Box}
       id="new-systems"
       title="First seen in reporting"
-      contentClassName={rows.length ? "p-0" : undefined}
+      contentClassName={rows.length ? "@container p-0" : undefined}
       right={<span className="text-xs text-muted-foreground">{systems.length} this week</span>}
     >
       {rows.length ? (
         <CompactList className="pt-1.5">
-          {rows.map((d) => (
-            <CompactRow
-              key={d.id}
-              lead={hasOrigin(d) ? <CountryFlag code={d.origin} /> : null}
-              title={<SystemLink drone={d} />}
-              detail={d.manufacturer ?? "Maker not stated"}
-              value={
-                <span className="flex flex-col text-xs text-muted-foreground sm:flex-row sm:gap-2.5">
-                  <span>
-                    {d.domain}
-                    {d.scope ? `, ${SCOPE_LABEL[d.scope].toLowerCase()}` : ""}
+          {rows.map((d) => {
+            const source = outletOf(d.evolution[0]?.source ?? "");
+            return (
+              <CompactRow
+                key={d.id}
+                lead={<CountryFlag code={d.origin} />}
+                title={<SystemLink drone={d} />}
+                detail={
+                  <span title={d.manufacturer || undefined}>
+                    {d.manufacturer || "Maker not stated"}
                   </span>
-                  <span>{outletOf(d.evolution[0]?.source ?? "")}</span>
-                </span>
-              }
-            />
-          ))}
+                }
+                value={
+                  // Fixed widths: the name and the maker share what is left, so a value as wide as
+                  // its text would start the maker at a new place on every row.
+                  <span className="flex w-28 flex-col py-1 text-left text-xs text-muted-foreground @xl:w-46 @xl:flex-row @xl:gap-2.5 @xl:py-0">
+                    <span
+                      className="shrink-0 @xl:w-9"
+                      title={d.scope ? `${d.domain}, ${SCOPE_LABEL[d.scope]}` : undefined}
+                    >
+                      {d.domain}
+                      {d.scope && (
+                        <span className="@xl:sr-only">, {SCOPE_LABEL[d.scope].toLowerCase()}</span>
+                      )}
+                    </span>
+                    <span
+                      className="min-w-0 truncate pointer-coarse:[overflow-wrap:anywhere] pointer-coarse:whitespace-normal"
+                      title={source}
+                    >
+                      {outletName(source)}
+                    </span>
+                  </span>
+                }
+              />
+            );
+          })}
         </CompactList>
       ) : (
         <EmptyNote>

@@ -3,6 +3,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Drone, ReportedEvent } from "@/entities/drone/types";
 import type { Incident } from "@/entities/incident/types";
 import { entryResolver } from "@/features/briefing/briefing-data";
+import { outletName } from "@/features/briefing/outlets";
 import { eventRows, incidentsBefore, unplacedReasons } from "@/features/briefing/week-events";
 import type { FigureChange } from "@/features/briefing/week-figures";
 import { weekReports } from "@/features/briefing/week-reports";
@@ -196,4 +197,10 @@ describe("why a system was in the news", () => {
     expect(whyReported("a", { ...week, bought: new Set(["a"]) })).toBe("2 strikes, purchase");
     expect(whyReported("b", week)).toBe("");
   });
+});
+
+it("names an outlet without its feed, and keeps a name that is nothing else", () => {
+  expect(outletName("Defense Express (UA RSS) · https://example.com/a")).toBe("Defense Express");
+  expect(outletName("militarnyi.com")).toBe("militarnyi.com");
+  expect(outletName("(RSS)")).toBe("(RSS)");
 });
