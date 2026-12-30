@@ -22,7 +22,10 @@ import type { MonitoredSource } from "@/entities/source/types";
 import type { Fetch } from "@/shared/contracts/analytics";
 export const collected = (d: RawDispatch) => Date.parse(d.createdAt);
 export function reporting(q: Query, posts: RawDispatch[]) {
-  const pub = posts.filter((p) => p.publishedAt && Number.isFinite(Date.parse(p.publishedAt)));
+  // A web page may state a day and no hour ("2026-11-03"): it has no place on a clock.
+  const pub = posts.filter(
+    (p) => p.publishedAt && p.publishedAt.length > 10 && Number.isFinite(Date.parse(p.publishedAt)),
+  );
   const hour = (p: RawDispatch) => String(new Date(p.publishedAt!).getUTCHours()).padStart(2, "0");
   const kept = posts.filter((p) => p.text?.trim());
   const text =

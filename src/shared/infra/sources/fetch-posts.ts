@@ -12,6 +12,7 @@ import {
 
 type SourcePick = { platform: SourcePlatform; handle: string };
 import { getFilterForPlatform } from "./content-filters";
+import { datedBy, type PageDate } from "./page-date";
 
 export interface FetchedPost {
   id: string;
@@ -385,7 +386,12 @@ async function getTextOnce(
 const capped = (text: string) =>
   text.length > MAX_ARTICLE_CHARS ? text.slice(0, MAX_ARTICLE_CHARS) : text;
 
-type ArticleBody = { text: string; media: FetchedMedia[]; links?: string[] };
+type ArticleBody = {
+  text: string;
+  media: FetchedMedia[];
+  links?: string[];
+  published?: PageDate;
+};
 type BodyExtractor = (html: string, url: string) => Promise<ArticleBody | null>;
 
 /** `article` (text and pictures) when given, else `articleText` as it always was; none: no extractor. */
@@ -413,6 +419,8 @@ function takeBody(post: FetchedPost, body: ArticleBody): void {
     text: body.text,
     ...(media.length ? { media } : {}),
     ...(linksTo.length ? { linksTo } : {}),
+    // A feed's own date for the item stands.
+    ...(post.date ? {} : datedBy(body.published, post.provenance?.adapterId ?? "web")),
   });
 }
 
@@ -503,6 +511,7 @@ async function webPosts(html: string, pageUrl: string, opts: FetchOptions): Prom
           url: pageUrl,
           ...(body.media.length ? { media: dedupeMedia(body.media) } : {}),
           ...withLinks(body.links ?? [], pageUrl),
+          ...datedBy(body.published, "web"),
         },
       ]
     : [];
@@ -650,7 +659,7 @@ async function fetchOneInner(source: SourcePick, opts: FetchOptions): Promise<Fe
     const posts = isFeed
       ? await rssPosts(r.body, opts)
       : await webPosts(r.body, source.handle, opts);
-    // A Web index/article has no source timestamp, but the parser that produced it is still known.
+    // A Web index/article may state no date, but the parser that produced it is still known.
     // A Web URL that is actually a feed goes through parseRss and keeps that adapter id instead.
     return {
       ok: true,

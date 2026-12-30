@@ -262,6 +262,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets the sync look once more at each post collected before 2026-12-30, newest first and without a model, once the queue is clear: at most 60 posts and 20 pages a run. A post goes back to the queue when its article, fetched again, states a measured figure the stored text lacks (the page filter cut a quarter of the text away, and lists and tables were not read), or shows that a stored line with a figure had its middle cut out, or when an older pipeline version read it and the heuristics now read a headline figure in it that its catalogue system lacks. The new reading replaces the earlier one, and the verifier decides as for any post. One ledger event a run that handed something back. Off: no post is looked at, and the archive stays as it was read.",
   },
+  page_dates: {
+    env: "PAGE_DATES",
+    default: true,
+    description:
+      "Lets the sync ask the web pages stored without a publication date for the one their markup states, once the queue is clear: pages of sources we follow that a figure was read from, at most 10 a run and once each. The date decides which of an outlet's reports is its latest, and so which of its figures speaks; it also places in time the events the page tells of when it is read again, and two outlets with one photograph count as one source only when their reports are close in time. It is taken only when the page states one day, not later than the day we first stored the page, and still carries the article we stored. One ledger event a run that dated something, with an undo. Off: no stored page is asked, and one without a date counts by the day it was read. New pages are dated when they are collected either way.",
+  },
   queue_drain: {
     env: "QUEUE_DRAIN",
     default: true,

@@ -103,6 +103,7 @@ describe("autonomy switch definitions", () => {
       "media_collection",
       "model_route",
       "notify",
+      "page_dates",
       "people_filter",
       "probe_brake",
       "queue_drain",

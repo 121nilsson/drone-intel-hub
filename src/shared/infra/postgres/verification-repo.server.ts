@@ -106,6 +106,14 @@ export function createPostgresVerificationRepo(): VerificationRepo {
       return rows.map((r) => r.id);
     },
 
+    async pageDates(ids) {
+      return await db()<{ id: string; publishedAt: string | null; asked: boolean }[]>`
+    select id, nullif(data->>'publishedAt', '') as "publishedAt", data->'pageDate' is not null as asked
+      from dispatches
+     where id = any(${[...ids]})
+     order by created_at desc, id`;
+    },
+
     async askedClaimIds(entailmentVersion, kind) {
       const rows = kind
         ? await db()<{ claim_id: string }[]>`select claim_id from verifier_controls

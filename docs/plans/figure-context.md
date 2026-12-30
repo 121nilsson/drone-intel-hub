@@ -1,6 +1,6 @@
 # What a figure is true of
 
-Written 2026-12-29. Steps 1 and 3a are built, and most of 4a. The owner decides when each of the others starts. It joins three drafts, this one and two
+Written 2026-12-29. Steps 1, 2, 3a and 5 are built, and most of 4a. The owner decides when each of the others starts. It joins three drafts, this one and two
 by other agents, after their claims were checked against the code and the live database. The steps were
 revised after three reviews; what they changed is listed further down.
 
@@ -321,7 +321,7 @@ numbers.
 After 3a, 4a and 3b, draw a third sample of confirmed values, without the 200 of 2026-12-29, and give the
 wrong ones per kind with their intervals. That is the score of the plan.
 
-### 5. The dates of web pages
+### 5. The dates of web pages (built 2026-12-30)
 
 None of the 1,733 stored web pages has a publication date, and 812 claims are from pages we follow. Step 1's
 "latest report" rests on dates.
@@ -335,6 +335,29 @@ None of the 1,733 stored web pages has a publication date, and 812 claims are fr
 
 **Proof:** 50 dates read against their pages. **Stop** at more than 2 wrong. **Expected move:** none on the
 scoreboard; the figures whose latest report changes are listed.
+
+**What was built, and what the pages said.** `statedDate` (`src/shared/infra/sources/page-date.ts`) reads a page when it
+is collected, and the sync asks the stored ones (`src/shared/infra/ingest/page-dates.server.ts`, switch `page_dates`, at most
+10 a run, one ledger event a run, undo on the Ledger page). Three things differ from the draft above:
+
+- JSON-LD counts only for an article. A page dated as a `WebPage` alone is a maker's or a register's product page, and the
+  date is when it was made: aerocorner's MiG-21 page says 2020. For the same reason an article there with another address does not count, and a `time`
+  element does only on a page that calls itself an article and not in a teaser, a menu or a comment.
+- Defense Express marks its date only with the class `article-date`. It has 147 of the 233 pages, so that is read too.
+- It prints Kyiv's day, tomorrow's from 22:00 UTC on: 2 of the first 19 were refused. A day may now be the one it is
+  anywhere on earth when the page was stored.
+
+All 233 pages of followed sources with a claim were fetched on 2026-12-30: 180 get a date, 50 state none that counts or hold another text now, and 3 could not be fetched. **Proof:** 53 dates of followed sources were read against the day the page prints, and none was
+wrong. So were 81 on pages our own search had found; none was shown wrong, but about 20 of those print no day near the
+headline, and three pages of one site state the same day (droneanddefense.com). 13 of the 180 were more than a year old when we stored
+them.
+
+**What moved:** 948 claims of 234 systems get a date, and 8 of 4,894 figures change. The Geran-2's warhead went from 90 to
+52 kg: Kyiv Post's 90 kg is from February 2025 and its later "up to 80" from June 2026, and the older one spoke because
+we read it two days later. DF-1 Roscherk's went from "at most 1.5" to 1.5 kg. The other six are unconfirmed or keep their number: Geran
+(neutralised), SKAT 350M (role and range), Filin, Su-34 (losses) and L-39 Skyfox (units ordered).
+
+Left: 180 pages that our own search found, with 1,961 claims, are not asked. They confirm nothing by themselves.
 
 ### Left out, and what would bring it back
 

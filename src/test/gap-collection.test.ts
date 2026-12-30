@@ -53,7 +53,7 @@ const ARTICLE = (name: string) =>
   `The ${name} drone was shown to the press this week, and its makers described the airframe and the warhead in some detail for the visiting reporters.`;
 
 /** What the injected article reader returns: the page body is already the text. */
-const extract = async (html: string) => (html.length > 20 ? html : null);
+const extract = async (html: string) => (html.length > 20 ? { text: html } : null);
 
 function fakeLedger(seeded: AutonomyEvent[] = []) {
   const events: AutonomyEvent[] = [...seeded];
@@ -569,6 +569,23 @@ describe("storing a result", () => {
         stored: [post!.id],
         rejected: {},
       },
+    });
+  });
+
+  it("gives the post the date the page states", async () => {
+    stubFetch(() => html(ARTICLE("Zephyr Strike")));
+    const h = await setup({
+      web: provider([hit("https://www.droneinsider.net/zephyr")]).p,
+    });
+    await run({
+      extract: async (text) => ({
+        text,
+        published: { value: "2022-09-08", field: "datePublished", original: "2022-09-08" },
+      }),
+    });
+    expect((await h.stored())[0]).toMatchObject({
+      publishedAt: "2022-09-08",
+      provenance: { adapterId: "gap-search", sourceTimestamp: { field: "datePublished" } },
     });
   });
 

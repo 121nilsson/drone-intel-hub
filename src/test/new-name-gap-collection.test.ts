@@ -107,7 +107,7 @@ const run = () =>
     now: NOW,
     pauseMs: 0,
     isPublic: async () => true,
-    extract: async (h) => (h.length > 20 ? h : null),
+    extract: async (h) => (h.length > 20 ? { text: h } : null),
   });
 
 beforeEach(() => vi.unstubAllEnvs());

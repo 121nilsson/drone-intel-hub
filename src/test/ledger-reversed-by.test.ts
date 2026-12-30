@@ -61,6 +61,7 @@ describe("a withdrawal event links back to the event it undoes", () => {
       external_answer_withdrawn: "external_answer_added",
       gap_search_undone: "gap_searched",
       archive_texts_restored: "archive_posts_requeued",
+      page_dates_withdrawn: "pages_dated",
       incidents_withdrawn: "incidents_read",
       image_copies_withdrawn: "image_copies_found",
       people_filter_released: "people_filter_set_aside",

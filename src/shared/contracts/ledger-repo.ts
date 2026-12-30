@@ -34,6 +34,7 @@ export const LEDGER_UNDO_KINDS: readonly AutonomyEventKind[] = [
   "entailment_hold_applied",
   "external_answer_added",
   "archive_posts_requeued",
+  "pages_dated",
   "incidents_read",
   "incidents_put_back",
   "incidents_withdrawn",
