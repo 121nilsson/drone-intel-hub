@@ -29,7 +29,12 @@ vi.mock("@/features/dossier/figure-change", async (importOriginal) => {
 // Nor to know whose word each source is.
 vi.mock("@/features/dossier/source-profiles", async (importOriginal) => {
   const profiles = { byId: new Map(), byOutlet: new Map() };
-  return { ...(await importOriginal<object>()), useSourceProfiles: () => profiles };
+  const names = new Map();
+  return {
+    ...(await importOriginal<object>()),
+    useSourceProfiles: () => profiles,
+    useOutletNames: () => names,
+  };
 });
 
 afterEach(cleanup);

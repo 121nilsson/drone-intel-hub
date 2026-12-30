@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import type { FigureSupport } from "@/entities/drone/consensus";
+import { independenceContext } from "@/entities/drone/independence-context";
 import { sourceProfiles, type SourceProfiles } from "@/entities/source/source-interest";
 import type { MonitoredSource } from "@/entities/source/types";
 import { useSources } from "@/shared/infra/use-services";
@@ -14,6 +16,14 @@ export function useSourceProfiles(): SourceProfiles {
     cache.set(sources, profiles);
   }
   return profiles;
+}
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+/** Names for the outlets a report says it took its content from. */
+export function useOutletNames(): ReadonlyMap<string, string> {
+  const sources = useSources();
+  return useMemo(() => independenceContext(sources, undefined).names ?? NO_NAMES, [sources]);
 }
 
 /** What a reader sees for who is speaking: "milblogger · RU", or "unclassified". */

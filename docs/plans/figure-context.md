@@ -132,7 +132,7 @@ value in 21, as the random pick had. Steps 3 and 4a are for that.
 Older and still open: a worded attribute ("GPS", "inertial") whose sources tie shows the one stored
 first, and `src/entities/source/outlet-accuracy.ts` breaks the same tie by stored order.
 
-### 2. Three questions behind "Confirmed"
+### 2. Three questions behind "Confirmed" (built 2026-12-30)
 
 One line under a figure in the dossier, opened for more:
 
@@ -151,6 +151,15 @@ Other values are called "other values reported", never a contradiction: most are
 
 **Proof:** for every figure on the copy, the number of sources in the list is the number beside the figure.
 **Expected move:** none in the numbers. It says what they mean.
+
+**Result (4,886 figures of 1,868 systems, 2026-12-30):** no figure changed, and the list was as long as the number
+in all of them. The sources come out of the same pass as the figure (`readFigure` in
+`src/entities/drone/consensus.ts`), so they cannot part. Of the 5,395 sources 4,968 give the figure shown, 218
+another value and 209 wording that cannot be compared with it. In 11 figures no source gives the value shown: it is
+the middle of a range one of them gives, and the page says so. In 164 figures every claim a report gave was ruled
+out, and the page says that instead of "no report gives it". 32 figures read "Confirmed" beside "unit unknown"; there the
+answer is that the number was read and its unit was not. The panel of one claim now says what it counts:
+sources that give that claim's value, within 5 %.
 
 ### 3. Whose figure it is
 

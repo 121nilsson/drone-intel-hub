@@ -9,12 +9,13 @@ import { WhoSaysSo } from "@/features/dossier/who-says-so";
 import { STORED_NAMES } from "./fixtures/stored-names";
 
 const NONE: never[] = [];
+const monitored = vi.hoisted(() => ({ sources: [] as unknown[] }));
 const fetchPostsAbout = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/infra/storage/store.functions", () => ({ fetchPostsAbout }));
 vi.mock("@/shared/infra/use-services", () => ({
   useSystemNames: () => STORED_NAMES,
   useDispatches: () => NONE,
-  useSources: () => NONE,
+  useSources: () => monitored.sources,
 }));
 vi.mock("@/features/dossier/provenance-sheet", () => ({ ProvenanceSheet: () => null }));
 vi.mock("@tanstack/react-router", () => ({
@@ -69,6 +70,7 @@ const drone = {
 
 beforeEach(() => {
   fetchPostsAbout.mockReset();
+  monitored.sources = [];
 });
 afterEach(cleanup);
 
@@ -92,6 +94,18 @@ describe("what it can do", () => {
     fireEvent.click(speed!);
     expect(screen.queryByRole("region", { name: /^Range/ })).toBeNull();
     expect(screen.getByRole("region", { name: /^Speed/ })).toBeVisible();
+  });
+
+  it("says that a figure has only the own side's word when that is so of every source", () => {
+    monitored.sources = [{ id: "o", name: "Outlet", kind: "milblogger", alignment: "RU" }];
+    const other = { ...claim(2000, "km", "verified"), source: "Other", sourceId: "x|1" };
+    const specs = [
+      spec("Range", "range.max", "km", claim(2000, "km", "verified"), other),
+      spec("Speed", "speed.max", "km/h", claim(200, "km/h", "verified")),
+    ];
+    render(<CapabilitiesPanel drone={{ ...drone, origin: "RU", specs }} catalog={NONE} />);
+    expect(screen.getByRole("button", { name: /^Speed.*1 source · own side only/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Range.*2 sources$/ })).toBeVisible();
   });
 
   it("says so when no figure counts", () => {

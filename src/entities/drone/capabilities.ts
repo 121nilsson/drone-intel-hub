@@ -1,8 +1,8 @@
 import { claimCounts, claimGrade } from "./claim-review";
-import { consensus, type Consensus, type ConsensusOptions } from "./consensus";
+import { readFigure, type Consensus, type ConsensusOptions, type CountedSource } from "./consensus";
 import { HEADLINE_ORDER_BY_KIND, headlineKind, isHardwareFigure } from "./headline-figure";
 import { attributeSemantic } from "./spec-engine";
-import type { Drone, SpecAttribute } from "./types";
+import type { Drone, SpecAttribute, SpecClaim } from "./types";
 import { unconfirmedReason, type UnconfirmedReason } from "./unconfirmed-reason";
 
 /**
@@ -29,6 +29,10 @@ export function figureStanding(
 export interface Capability {
   spec: SpecAttribute;
   figure: Consensus;
+  /** The sources `figure.sources` counts. */
+  sources: CountedSource[];
+  /** The claims `figure.unconfirmedClaims` counts. */
+  leftOut: SpecClaim[];
   standing: FigureStanding;
   /** Set when the standing is unconfirmed. */
   reason?: UnconfirmedReason;
@@ -55,10 +59,10 @@ const orderFor = (d: Parameters<typeof headlineKind>[0]): string[] => [
 ];
 
 export function capabilityOf(spec: SpecAttribute, options: ConsensusOptions = {}): Capability {
-  const figure = consensus(spec, options);
+  const { figure, sources, leftOut } = readFigure(spec, options);
   const standing = figureStanding(spec, figure);
   const reason = standing === "unconfirmed" ? unconfirmedReason(spec) : undefined;
-  return { spec, figure, standing, ...(reason ? { reason } : {}) };
+  return { spec, figure, sources, leftOut, standing, ...(reason ? { reason } : {}) };
 }
 
 export function capabilities(
@@ -91,9 +95,11 @@ export function capabilities(
   }
   return rows
     .filter((x) => chosen.has(x))
-    .map(({ spec, figure, standing, reason }) => ({
+    .map(({ spec, figure, sources, leftOut, standing, reason }) => ({
       spec,
       figure,
+      sources,
+      leftOut,
       standing,
       ...(reason ? { reason } : {}),
     }));

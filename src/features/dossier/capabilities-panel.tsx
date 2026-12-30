@@ -128,6 +128,8 @@ const basisOf = ({ figure: c }: Capability) =>
     c.sources ? `${c.sources} source${c.sources === 1 ? "" : "s"}` : "No report",
     alsoText(c) && grouped(alsoText(c)),
     spreadText(c) && `spread ${groupedSpread(spreadText(c))}`,
+    // Said here only when it is so of every source; the table's tag has room for those not placed.
+    !!c.support?.ownSide && c.support.ownSide === c.sources && "own side only",
   ]
     .filter(Boolean)
     .join(" · ");

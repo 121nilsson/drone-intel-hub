@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cleanReading, extractedFigure, shownReading } from "@/entities/drone/claim-reading";
-import { consensus, sourceRangeText, spreadText } from "@/entities/drone/consensus";
+import { consensus, readFigure, spreadText } from "@/entities/drone/consensus";
 import type { SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { parseMoney } from "@/entities/normalization/currency";
 import { currencyCode, formatMoney, formatMoneyText } from "@/entities/normalization/money-format";
@@ -225,7 +225,7 @@ const price = (unit: string | undefined, claims: SpecClaim[]) =>
 
 describe("a system's prices", () => {
   it("shows the consensus, the spread and each source's bound as money", () => {
-    const c = consensus(
+    const { figure: c, sources } = readFigure(
       price("USD", [
         claim(30_000_000, "A", { evidence: "costs $30 million" }),
         claim(50_000_000, "B", { evidence: "costs $50 million" }),
@@ -234,7 +234,7 @@ describe("a system's prices", () => {
     );
     expect(c.display).toBe("$50 million");
     expect(spreadText(c)).toBe("$30 million–$50 million");
-    expect(c.explicitRanges!.map(sourceRangeText)).toEqual(["≤$60 million"]);
+    expect(sources.map((s) => s.value)).toEqual(["$30 million", "$50 million", "≤$60 million"]);
   });
 
   it("writes a price in words as money", () => {

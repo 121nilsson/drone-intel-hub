@@ -203,7 +203,8 @@ function IndependenceLine({ spec, claim }: { spec: SpecAttribute; claim: SpecCla
   return (
     <div className="space-y-1 text-xs">
       <p className="font-mono text-muted-foreground">
-        {groups.length} independent source{groups.length === 1 ? "" : "s"} state this figure
+        {groups.length} independent source{groups.length === 1 ? " gives" : "s give"} this
+        claim&apos;s value, within 5 %
       </p>
       {merged.map((g) => (
         <p key={g.claims.map(outletName).join("|")} className="text-muted-foreground">

@@ -17,7 +17,7 @@ import { claimSourceUnit } from "@/entities/normalization/claim-source-unit";
 import { feedsNumbers, unitStanding } from "./unit-policy";
 import { toleranceFor, type AttributeTolerance } from "@/entities/normalization/core-registry";
 import { claimCounts, claimGrade, claimKey, correctedPoint } from "./claim-review";
-import { clusterObservations } from "./verification-sources";
+import { clusterObservations, reportOf } from "./verification-sources";
 import { withoutReport } from "./starting-data";
 import { readTime } from "@/entities/dispatch/post-time";
 import { claimTime, findStepChange } from "./figure-drift";
@@ -500,19 +500,6 @@ export function alsoText(c: Pick<Consensus, "alsoStated">): string {
   return values.length <= 2 ? `also ${values.join(", ")}` : `also ${values.length} other values`;
 }
 
-/** The range or bound one source stated: "≤€455,000", "20–35 kW". */
-export function sourceRangeText(r: ExplicitSourceRange): string {
-  const currency = currencyCode(r.canonicalUnit);
-  const n = (v: number) => (currency ? formatMoney(v, currency) : `${v}`);
-  const figure =
-    r.min !== undefined && r.max !== undefined
-      ? `${n(r.min)}–${n(r.max)}`
-      : r.max !== undefined
-        ? `≤${n(r.max)}`
-        : `≥${n(r.min!)}`;
-  return currency ? figure : `${figure} ${displayUnit(r.canonicalUnit)}`;
-}
-
 /** One counted source's reading, with the claim that carries it. */
 interface Reading {
   m: Point | Bound;
@@ -614,9 +601,6 @@ function explicitRangeOf(reading: Reading, semantic: string): ExplicitSourceRang
   };
 }
 
-/** The report a claim was read from. One that came from no post goes by its source and date. */
-const reportOf = (c: SpecClaim) => c.sourceId ?? `${c.source}\u0000${c.date}`;
-
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -646,6 +630,7 @@ function latestReport(cluster: readonly SpecClaim[]): SpecClaim[] {
 
 /** One figure a report gives, with every claim of the report that gives it. */
 interface StatedValue {
+  claims: SpecClaim[];
   /** The claim that speaks for it. */
   reading: Reading;
   /** Whether it is stated as a number or a range, not only as an open bound. */
@@ -675,6 +660,13 @@ const named = (m: Point | Bound): number[] => {
 const direction = (m: Point | Bound): "≥" | "≤" | "" => {
   const { lo, hi } = intervalOf(m);
   return hi === Infinity ? "≥" : lo === -Infinity ? "≤" : "";
+};
+
+/** A reading as text, in the scale that suits it: 30 min beside 5 d, not 0.02 d. */
+const readingText = (m: Point | Bound): string => {
+  const [from, to] = named(m);
+  const write = writer(m.unit, from!);
+  return to === undefined ? direction(m) + write.one(from!) : write.span(from!, to);
 };
 
 const sameValue = (a: Point | Bound, b: Point | Bound, share: number): boolean => {
@@ -719,6 +711,7 @@ function statedValues(readings: readonly Reading[]): StatedValue[] {
     named(r.m).reduce((sum, n) => sum + significant(n), 0),
   ];
   return groups.map((g) => ({
+    claims: g.map((r) => r.claim),
     reading: g.reduce((a, b) => {
       const [x, y] = [rank(a), rank(b)];
       return (y[0]! - x[0]! || y[1]! - x[1]!) < 0 ? b : a;
@@ -766,33 +759,50 @@ function speakingValue(
  * and counted in `heldBack` (unit-policy.ts).
  */
 export function consensus(spec: SpecAttribute, opts: ConsensusOptions = {}): Consensus {
-  const trace: Trace = { observations: [], clusters: [] };
+  return readFigure(spec, opts).figure;
+}
+
+/**
+ * The consensus with the sources it counted. They come out of the one count, so there are always as
+ * many of them as `figure.sources` says.
+ */
+export function readFigure(
+  spec: SpecAttribute,
+  opts: ConsensusOptions = {},
+): { figure: Consensus; sources: CountedSource[]; leftOut: SpecClaim[] } {
+  const trace: Trace = { observations: [], counted: [] };
   // Both regimes use the same eligibility checks and original claim indices.
-  const { counted, unconfirmed, left } = countedClaims(spec);
+  const { counted, unconfirmed, left: leftOut } = countedClaims(spec);
+  const left = leftOut.length;
   const usable = counted.filter(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
   const heldBack = counted.length - usable.length;
   let c = aggregate(spec, usable, heldBack, trace);
-  let backing = trace.clusters;
+  let sources = trace.counted;
   // A dispute between an earlier and a later regime is a change: the later one speaks.
   const step = c.disputed ? stepChangeOf(spec, trace, opts) : undefined;
   if (step) {
-    const later: Trace = { observations: [], clusters: [] };
+    const later: Trace = { observations: [], counted: [] };
     c = { ...aggregate(spec, usable, heldBack, later, step.exclude), stepChange: step.change };
-    backing = later.clusters;
+    sources = later.counted;
   }
-  if (opts.interestOf) c = { ...c, support: supportOf(backing, opts.interestOf) };
+  const { interestOf } = opts;
+  if (interestOf) {
+    const interests = sources.map((s) => interestOfCluster(s.claims, interestOf));
+    sources = sources.map((s, i) => ({ ...s, interest: interests[i]! }));
+    c = { ...c, support: supportOf(interests) };
+  }
   const flags: Pick<Consensus, "unconfirmed" | "unconfirmedClaims"> = {
     ...(unconfirmed ? { unconfirmed: true } : {}),
     ...(left > 0 ? { unconfirmedClaims: left } : {}),
   };
-  if (c.heldBack !== undefined) return { ...c, ...flags };
-  return heldBack > 0 ? { ...c, heldBack, ...flags } : { ...c, ...flags };
+  const held = c.heldBack === undefined && heldBack > 0 ? { heldBack } : {};
+  return { figure: { ...c, ...held, ...flags }, sources, leftOut };
 }
 
 /**
  * The claims that feed the figures, with their index in `spec.claims`. A claim the checks left
  * uncertain never adds to a confirmed value or to its source count: while anything in the spec is
- * confirmed, the uncertain ones are left out (and counted in `left`). A spec with nothing
+ * confirmed, the uncertain ones are left out (`left`). A spec with nothing
  * confirmed keeps them, and `unconfirmed` says every one of them is uncertain. Starting data
  * speaks only while no report does: whatever a report's grade, it says more than a figure nobody
  * can show the origin of. A report whose unit nothing evidences gives no figure to put in its place.
@@ -800,49 +810,77 @@ export function consensus(spec: SpecAttribute, opts: ConsensusOptions = {}): Con
 function countedClaims(spec: SpecAttribute): {
   counted: { claim: SpecClaim; i: number }[];
   unconfirmed: boolean;
-  left: number;
+  left: SpecClaim[];
 } {
   const all = spec.claims.flatMap((claim, i) => (claimCounts(claim) ? [{ claim, i }] : []));
   const reported = all.filter(({ claim }) => !withoutReport(claim));
   const gives = reported.some(({ claim }) => feedsNumbers(unitStanding(spec, claim)));
   const counted = gives ? reported : all;
   const grades = counted.map(({ claim }) => claimGrade(claim));
+  const without = (kept: typeof all) => {
+    const at = new Set(kept.map(({ i }) => i));
+    return all.filter(({ i }) => !at.has(i)).map(({ claim }) => claim);
+  };
   if (grades.includes("confirmed")) {
     const kept = counted.filter((_, k) => grades[k] !== "unconfirmed");
-    return { counted: kept, unconfirmed: false, left: all.length - kept.length };
+    return { counted: kept, unconfirmed: false, left: without(kept) };
   }
   const allUncertain = counted.length > 0 && grades.every((g) => g === "unconfirmed");
-  return { counted, unconfirmed: allUncertain, left: all.length - counted.length };
+  return { counted, unconfirmed: allUncertain, left: without(counted) };
 }
 
 /** What aggregate() saw, for the step-change check: each counted source with its whole cluster. */
 interface Trace {
   observations: { reading: Reading; cluster: SpecClaim[] }[];
-  /** Every counted source's claims, one cluster each, as aggregate() counted them. */
-  clusters: SpecClaim[][];
+  /** Every counted source, as aggregate() counted them. */
+  counted: CountedSource[];
+}
+
+/** What is shown when every counted claim is one whose unit nothing shows. */
+export const UNIT_UNKNOWN = "unit unknown";
+
+/**
+ * One of the sources a figure's count is made of (`Consensus.sources`), with every claim that counts
+ * as it. More than one report or outlet is one source when `whyOneSource` says why.
+ */
+export interface CountedSource {
+  claims: SpecClaim[];
+  /** What it gives, as its latest report states it. */
+  value: string;
+  /** The claims of that report that give `value`; the others of `claims` may give something else. */
+  speaking: SpecClaim[];
+  /**
+   * "figure": the figure shown, or within the 5 % two sources may round apart. "other": another value,
+   * a range or a bound, which is not a contradiction: it may be for another version or condition.
+   * "wording": words nothing can compare with the figure ("tanker" beside "air refueling", ">1,000"
+   * without a unit beside "2500 km").
+   */
+  gives: "figure" | "other" | "wording";
+  /** Whose word it is, when the caller said (`ConsensusOptions.interestOf`). */
+  interest?: SourceInterest;
 }
 
 /**
  * A source's interest is its cluster's: a text one outlet wrote and another reposted speaks for the
  * original, so an own-side claim anywhere in a cluster makes the cluster own-side.
  */
-function supportOf(
-  clusters: readonly SpecClaim[][],
+function interestOfCluster(
+  cluster: readonly SpecClaim[],
   interestOf: (claim: SpecClaim) => SourceInterest,
-): FigureSupport {
+): SourceInterest {
+  const seen = cluster.map(interestOf);
+  return seen.includes("own_side")
+    ? "own_side"
+    : seen.includes("third_party")
+      ? "third_party"
+      : "unknown";
+}
+
+function supportOf(interests: readonly SourceInterest[]): FigureSupport {
   const n = { own_side: 0, third_party: 0, unknown: 0 };
-  for (const cluster of clusters) {
-    const seen = cluster.map(interestOf);
-    n[
-      seen.includes("own_side")
-        ? "own_side"
-        : seen.includes("third_party")
-          ? "third_party"
-          : "unknown"
-    ]++;
-  }
+  for (const interest of interests) n[interest]++;
   return {
-    independent: clusters.length,
+    independent: interests.length,
     thirdParty: n.third_party,
     ownSide: n.own_side,
     unknown: n.unknown,
@@ -909,7 +947,7 @@ function aggregate(
   const kept = exclude ? usable.filter(({ claim }) => !exclude.has(claim)) : usable;
   if (kept.length === 0 && heldBack > 0)
     return {
-      display: "unit unknown",
+      display: UNIT_UNKNOWN,
       sources: 0,
       disputed: false,
       confidence: "low",
@@ -939,7 +977,12 @@ function aggregate(
     return { claim: speaks?.reading.claim ?? said[0]!, speaks, values, said, cluster };
   });
   const sources = clusters.length;
-  trace.clusters = clusters;
+  // Starting data is shown as a figure and is nobody's word: `observed` has it, the count has not.
+  const count = (gives: (o: (typeof observed)[number]) => Omit<CountedSource, "claims">) => {
+    trace.counted = clusters.length
+      ? observed.map((o) => ({ claims: o.cluster, ...gives(o) }))
+      : [];
+  };
   const readings: Reading[] = observed.flatMap(({ speaks }) => (speaks ? [speaks.reading] : []));
   // Prices in two currencies have no common scale without an exchange rate: a median of SEK and
   // USD is neither. A price that cannot be read ("40 million rupees") may be just such a
@@ -973,21 +1016,29 @@ function aggregate(
     // The wording a source used, with the money in it written as everywhere else. A bare price
     // takes the currency its own quote gives it; the attribute's may be another source's.
     const quoted = observed.flatMap((o) => o.said).find((c) => String(c.value) === top?.[0]);
-    const read = (quoted && readingsOf(quoted)[0]?.m.unit) ?? spec.unit;
-    const words = top
-      ? formatMoneyText(
-          top[0],
-          semantic === "cost.unit"
-            ? {
-                currency: read,
-                evidence: quoted?.evidence,
-                price: true,
-              }
-            : {},
-        )
-      : "—";
+    const written = (claim: SpecClaim) =>
+      formatMoneyText(
+        String(claim.value),
+        semantic === "cost.unit"
+          ? {
+              currency: readingsOf(claim)[0]?.m.unit ?? spec.unit,
+              evidence: claim.evidence,
+              price: true,
+            }
+          : {},
+      );
+    count(({ said }) => {
+      const same = said.find((c) => String(c.value) === top?.[0]);
+      const speaks = same ?? said[0]!;
+      return {
+        value: written(speaks),
+        speaking: said.filter((c) => String(c.value) === String(speaks.value)),
+        // Two prices that could be read are two values, in one currency or in two.
+        gives: same ? "figure" : readingsOf(speaks).length ? "other" : "wording",
+      };
+    });
     return {
-      display: words,
+      display: quoted ? written(quoted) : "—",
       sources,
       disputed: agree < 0.6 && sources > 1,
       confidence: sources >= 3 && agree > 0.6 ? "high" : sources >= 2 ? "medium" : "low",
@@ -1063,16 +1114,33 @@ function aggregate(
           : asWritten()
         : one(central);
 
+  const isShown = (m: Point | Bound): boolean => {
+    if (readable.length === 1 || (!hasPoints && sameInterval)) return true;
+    const { lo, hi } = intervalOf(m);
+    if (boundsOnly)
+      return Number.isFinite(lo) ? lo === loosestLower : Number.isFinite(hi) && hi === loosestUpper;
+    return isPoint(m) && (m.unit ?? unit) === unit && near(m.value, central, SAME_FIGURE);
+  };
+  count(({ said, speaks }) =>
+    speaks
+      ? {
+          value: readingText(speaks.reading.m),
+          speaking: speaks.claims,
+          gives: isShown(speaks.reading.m) ? "figure" : "other",
+        }
+      : {
+          value: String(said[0]!.value),
+          speaking: said.filter((c) => String(c.value) === String(said[0]!.value)),
+          gives: "wording",
+        },
+  );
+
   const alsoStated = observed.flatMap(({ claim, speaks, values }) => {
     const rest = values
       .filter((v) => v !== speaks)
-      .map(({ reading: { m } }) => ({ m, ends: named(m), way: direction(m) }))
-      .sort((a, b) => compareText(a.m.unit ?? "", b.m.unit ?? "") || a.ends[0]! - b.ends[0]!)
-      .map(({ m, ends: [from, to], way }) => {
-        // Each in the scale that suits it: 30 min beside 5 d, not 0.02 d.
-        const write = writer(m.unit, from!);
-        return to === undefined ? way + write.one(from!) : write.span(from!, to);
-      })
+      .map(({ reading: { m } }) => m)
+      .sort((a, b) => compareText(a.unit ?? "", b.unit ?? "") || named(a)[0]! - named(b)[0]!)
+      .map(readingText)
       // What is shown already is no other value.
       .filter((text) => text !== display);
     return rest.length ? [{ source: claim.source, values: rest }] : [];

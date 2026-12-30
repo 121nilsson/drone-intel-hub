@@ -158,13 +158,18 @@ export interface VoiceGroup {
   why: string[];
 }
 
-/** The groups with the reasons their members are one, for the reader to check the count. */
+/**
+ * The groups with the reasons their members are one, for the reader to check the count. An outlet
+ * without a name goes by its key, or by `unnamed`: a key read from a post's wording may be no name
+ * at all.
+ */
 export function explainVoiceGroups(
   voices: readonly Voice[],
   ctx?: IndependenceContext,
+  unnamed?: string,
 ): VoiceGroup[] {
   const { groups, reasons, root } = linkVoices(voices, ctx);
-  const name = (key: string) => ctx?.names?.get(key) ?? key;
+  const name = (key: string) => ctx?.names?.get(key) ?? unnamed ?? key;
   const text = (w: Why) =>
     w.kind === "outlet"
       ? "same outlet"
@@ -196,13 +201,32 @@ export function clusterObservations(
   ctx?: IndependenceContext,
 ): SpecClaim[][] {
   const claims = stored.filter((c) => !withoutReport(c));
-  // A claim whose source names no outlet is not the same source as every other nameless claim:
-  // an unknown identity is its own, unless the post's content hash shows it is a repost.
-  const voices = claims.map((c, i) => {
+  return groupVoices(observationVoices(claims), ctx).map((group) => group.map((i) => claims[i]!));
+}
+
+// A claim whose source names no outlet is not the same source as every other nameless claim:
+// an unknown identity is its own, unless the post's content hash shows it is a repost.
+const observationVoices = (claims: readonly SpecClaim[]): Voice[] =>
+  claims.map((c, i) => {
     const v = voiceOf(c);
     return v.outlet ? v : { ...v, outlet: `\u0000unknown:${i}` };
   });
-  return groupVoices(voices, ctx).map((group) => group.map((i) => claims[i]!));
+
+/** The report a claim was read from. One that came from no post goes by its source and date. */
+export const reportOf = (c: SpecClaim) => c.sourceId ?? `${c.source}\u0000${c.date}`;
+
+/**
+ * Why the reports of one counted source (consensus.ts) are one, "" when there is nothing to join. The
+ * claims of one report are one by themselves, so that is never given as the reason for two.
+ */
+export function whyOneSource(
+  claims: readonly SpecClaim[],
+  names?: IndependenceContext["names"],
+): string {
+  const reports = [...new Map(claims.map((c) => [reportOf(c), c])).values()];
+  return explainVoiceGroups(observationVoices(reports), { names }, "another outlet")
+    .flatMap((g) => g.why)
+    .join("; ");
 }
 
 /**
