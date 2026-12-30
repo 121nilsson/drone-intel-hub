@@ -1,0 +1,183 @@
+# Radar: a page that shows the unexpected, and what else could explain it
+
+Written 2026-12-30 by one session with two reviewers: one built on the drafts, one (another model)
+tried to bring them down, in two rounds and a short third. The reviewer brought down the first two
+drafts; its last word was yes to step 0, and yes to step 1 once the recording rules below were
+fixed. Those fixes are in this text and were not reviewed again. Delete this file when the plan is
+done or dropped (AGENTS.md, "Working here").
+
+## What the owner asked for
+
+A page that actively shows the unexpected: emerging technology, a new entity, a reporting spike, a
+narrative shift, specification drift, source divergence, an information gap. Each signal shows its
+normal level, its present level, the number of observations and other possible explanations. A
+sudden rise may only mean that the app started reading more sources.
+
+## What the review established (checked in code)
+
+- The archive starts 2026-10-07: 11 whole weeks, of 900 to 1,900 analysed posts each. There is no
+  comparable baseline of 8 weeks yet.
+- The relevance gate was rewritten on 2026-12-30 without a new `PIPELINE_VERSION`, and it admits
+  posts by the catalogue's names; dropped text is erased after 14 days. The past cannot be measured
+  again as it was measured then.
+- A re-read makes a post `pending` and rewrites its `droneIds`: the past moves.
+- `eventId` is the same address, not the same story (`src/entities/dispatch/events.ts`). Nothing
+  detects "one story", so independence and a false-alarm rate cannot be stated.
+- `publishedAt` is not always when a post was published: Web posts have none, and X through Jina
+  gets the collection time (`provenance.sourceTimestamp.semantics` tells them apart on newer posts).
+- Events are read since 2026-12-11, parts are kept since 2026-12-25, an `RFLink` has no post or date.
+- 54 of 122 sources have an `alignment`; a discovered source has neither `kind` nor `alignment`.
+- 8.5 % of confirmed values were wrong (a variant's figure, a one-off event): a list of figures
+  that disagree is largely a list of our own misreadings.
+- The queue promotes a name as soon as two outlets weigh enough, so a new system leaves the list of
+  candidates quickly.
+
+## Design
+
+1. **No model, and nothing is computed when the page is opened.** Pure functions in a new entity
+   folder; a nightly job (`radar:scan`, switch `radar_scan`) counts and stores, the page reads.
+2. **One recorded row per post and subject** (table `radar_mentions`): the post, the subject, the
+   outlet and platform, `kind` and `alignment` as they were then, the publication time and how sure
+   it is, the gate version, whether our own search fetched the post, and the post's age when the
+   row was written. A row is written once, when the post is first analysed, and never changed.
+   Subjects come from `droneIds` and from the candidate's `resolvedInto` (a post filed from the
+   queue lacks the entry in `droneIds`); a re-read post keeps its old `droneIds` while it waits. A
+   row belongs to a week by the day the post was **collected**, and only posts collected within 48
+   hours of publication count in a level; the others are counted beside it. "The week" is the seven
+   days that ended two days ago. Posts that were never recorded are counted on the strip. Merged
+   entries are resolved when read (`canonicalId`) without counting a post twice; a split is named as
+   an explanation. The recording cannot be repaired afterwards, so these rules are tested first.
+3. **A gate version is stamped on every post from now on**
+   (`src/shared/infra/ingest/ingest-relevance.ts`). Weeks under different versions are not compared.
+   The gate also moves with the catalogue's names and learned terms without a code change, so the
+   strip shows the share of dropped posts a week as the measured effect. Changes before the stamp
+   (2026-12-30) stand in a short list of constants.
+4. **Voices are grouped per subject and day** with `groupVoices`
+   (`src/entities/drone/verification-sources.ts`), never over a whole week, which chains outlets
+   together. Verbatim copies (`duplicateOf`) are shown as "carried by n outlets", not as voices.
+5. **A row is a sentence of plain counts with their range**, with no hidden test: "6 sources on 4
+   days this week; in the four weeks before 1 to 3 a week". The rule for "more than usual": more
+   than in any comparable week, at least twice the median, at least 3 voice groups. The number of
+   weeks compared is printed. With four weeks the rule fires by chance in 6 to 15 % of system-weeks
+   (the reviewer's simulation), so the verdict needs eight recorded weeks; before that the page
+   says "highest in n weeks" as a plain fact.
+6. **"One story" is not claimed to be detected.** A row says "several events" when the week's posts
+   carry at least two `ReportedEvent`s that differ in country or by two days, otherwise "may be one
+   story". The side is stated (the platform when `kind` and `alignment` are unset); one-sided
+   reporting is said, not hidden.
+7. **A collection strip on top** answers the owner's example without a test: posts per source this
+   week against earlier weeks (which also catches a source that started working again), gate
+   changes, the backlog (`pending`, `failed`, `degradedRead`), reader versions, new entries, the
+   share without a sure publication time. Five whole-stream numbers go into the existing
+   `analytics_samples` (`src/shared/infra/analytics/sampler.server.ts`).
+8. **Other explanations have three values and carry their number**: "explains", "not seen in n of
+   m posts", "cannot tell" (the default when the field is missing). Never "ruled out". A row shows
+   those that explain or cannot be told; the rest are behind "all checks". The checks: more
+   sources, more volume, one voice group, one side, our own search, new in the catalogue, an
+   identity change (ledger), a roundup (a post naming 5 or more systems), a handout (a shared
+   picture, maker or official), a look back.
+9. **A signal that is not possible yet is shown as a promise**: a date computed from data, how far
+   it has come, what is shown until then, and that it turns on by itself.
+
+## The owner's seven signals
+
+| Asked for           | On the page                                                                                                                                                                                                                                                  | When                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| New entity          | **New entries and new names**: entries first reported in the week (not imported) that 3 or more voice groups name, and names with no entry that two outlets carry (step 0 found 4); voice groups, days, side, the nearest known name. No baseline is claimed | Step 1                                           |
+| Reporting spike     | **Most reported**: a table of weekly counts per system, without a verdict. It becomes **Reported more than usual** (rule 5) when eight recorded weeks under one gate version exist; silence then too                                                         | Step 1, verdict in step 3                        |
+| Information gap     | **Missing and looked for**: the gap search's own list and memory (`missingFigureTargets`, `gapMemory` in `src/entities/drone/collection-gaps.ts`): "one source short" against "searched n times, nothing found"                                              | Step 1                                           |
+| Narrative shift     | **Firsts**: the first strike, delivery or production after only an unveiling or test (needs an earlier event, 2 voice groups), the first new operator (`pictureChanges`). Labelled "first we have read; events read since 11 Dec"                            | Step 2                                           |
+| Specification drift | **Figures that changed or disagree**: the catalogue-wide list from `src/entities/drone/picture-changes.ts` and `findStepChange`, last 30 days, and a "pending step" (one later source). Labelled "may be an upgrade, a variant's figure or our misreading"   | Step 2                                           |
+| Source divergence   | **Maker against the rest**; more groupings when 60 % of claims have a known `kind` and `alignment` (the job counts the share and turns it on)                                                                                                                | Step 4                                           |
+| Emerging technology | **Technology spreading**: a dated tag on at most 2 systems gains 2 more systems or another origin within 28 days, 3 voice groups. Until then: new unmapped taxonomy terms of the month, with no claim of a trend                                             | Step 4, at the earliest 8 weeks after 2026-12-25 |
+
+Left out: free-text terms that rise (the attacker chooses what the page shows), p-values, false
+discovery rates, injected bursts, a gap-search kind of the radar's own (it would mostly repeat
+`missing_figure`), a model that words a shift.
+
+## What the radar steers
+
+- New names: the gap search already looks for a second source for a name in the queue; the row
+  shows it.
+- Figures that disagree: confirmed values whose attribute is disputed are read first in the second
+  reader's tail of confirmed values (`src/shared/infra/verification/entailment.server.ts`), after the
+  audited ones. There the reader only holds (`reader_hold`) while the checks pass the value; a
+  stored "supported" can confirm it later if the verifier makes it uncertain
+  (`src/entities/drone/claim-review.ts`). A row with one side held stays, marked "one side held".
+- Step 3: the week's attention becomes one more term in the order of `missingFigureTargets`. The
+  search stays `missing_figure`, so its ledger, undo and brake apply.
+- The radar changes no catalogue data itself.
+
+## How good it is
+
+Its precision is not measured, and the page says so. What is shown: how many rows each rule would
+have shown in each past week (a workload, not an error rate); the share of listed figures the
+second reader holds within 14 days; later, the lead of a new name over the day its Wikidata item
+was created.
+
+## Steps, first proofs, stop rules
+
+0. **Probe** (`scripts/radar-probe.ts`, read-only): the archive's span, the share of posts with a
+   sure publication time per platform, posts per source and week, outlets per system and week, rows
+   per rule and week at three thresholds, the share of claims with a known `kind` and `alignment`,
+   figure changes in 30 days. Stop rule: a rule that shows more than 15 rows a week, or none, is
+   changed before any page is built.
+1. **Recording and the first page**: a migration with `radar_mentions` and the night's result, the
+   gate version, the job and its switch, the strip, New names and new entries, Most reported,
+   Missing and looked for, the promises, the page under Intel. Proof: the strip shows from data the
+   jump in the dropped share on 30 December and the sources repaired on 29 December; tests on
+   constructed archives in which a new source, a gate change, a re-read, a late collection, a
+   waiting post, a post filed from the queue and a merge all land right.
+2. **Firsts, the figures list and the reading order.** Proof: the share of listed figures the second
+   reader holds.
+3. **Reported more than usual** when eight weeks under one gate exist (the end of February 2027 at
+   the earliest), with silence and the term in the gap search's order.
+4. **Maker against the rest, Technology spreading, a card on the Briefing.** Proof: the lead over
+   Wikidata.
+
+## Step 0: what the probe measured (2026-12-30)
+
+Run read-only against the live database; weeks end 2026-12-28. The probe is cruder than the plan:
+a voice is an outlet, and a system's mentions are today's `droneIds`. Its counts say what order of
+size to expect.
+
+- **The archive.** 25,006 posts since 2026-10-07, 16,103 analysed, 11 whole weeks. 900 to 1,900
+  analysed posts a week. The dropped share is 22 to 28 % in every week; the gate change of 30
+  December falls after the last whole week, so no number shows it yet.
+- **Publication time.** Telegram, RSS and Bluesky posts are dated and 95 to 97 % of them were
+  followed live (collected within 48 hours). None of the 893 analysed Web posts is dated. 290
+  analysed posts were fetched by our own search, 221 of them filed under a host no source stands
+  for; those are undated too.
+- **Sources.** 32 to 36 sources were steady in each week (posts followed live in 3 of the 4 weeks
+  before). 32 to 38 sources gave posts a week until the week of 21 December, when 57 did: 23 of
+  them had given none in the four weeks before.
+- **Counts are small.** A system named in a week is named by one outlet at the median, by 3 or 4
+  at the ninth decile, and by 17 at most. 145 to 343 systems are named a week.
+- **"More than usual" with four weeks: the stop rule is met.** Counting only entries older than
+  the four weeks, at 3 outlets the rule shows 4, 4, 6, 9, 17, 21 and 29 rows in the seven weeks it
+  can be run on. Counted on the steady sources only, the last week gives 16 and not 29: the 23
+  sources that started giving posts made 13 rows. At 4 outlets on steady sources it shows 0 to 11
+  rows. So the verdict waits for eight weeks (step 3), is counted on steady sources, and is
+  measured again then.
+- **New names: the list of candidates is empty as a signal.** Of 603 names that no entry has or is
+  tied to, on posts followed live, 600 come from one outlet, 3 from two and none from three: the
+  queue makes an entry of a name before it gets there. New entries carry the signal: 51 to 310
+  entries are first reported in a week, and 1 to 15 of them are named by 3 or more outlets in that
+  week (17 in the first whole week of the archive). **So the list is entries first reported in the
+  week that 3 or more outlets name**, and the names from two outlets beside it. 599 entries were
+  first reported in the 30 days to 28 December, 82 of them named by 3 or more outlets: a 30-day
+  list is too long with the bar and far too long without it.
+- **Whose word.** Of 8,657 claims from reports, 98 % point at a stored post, 69 % at a source with
+  a `kind` and 25 % at one with a `kind` and an `alignment` (88 and 54 of 122 sources). Maker
+  against the rest can be built; other groupings are far from the 60 % they wait for.
+- **Figures that changed: the stop rule is met.** In 30 days the history of headline figures has
+  102 lines where a figure replaced an earlier one (some of them disputed after the change) and 13
+  where one became disputed without moving (126 and 21 over every attribute): about 27 rows a week.
+  Step 2 narrows it before it is built.
+
+## Not answered
+
+- Three channels of one mind can still make a "new name"; the page says "one side only" and does
+  not prevent it.
+- Weeks before 2026-12-30 can never be compared with weeks after; the verdict waits for step 3.
+- The same gate version is not the same gate: the catalogue's names and learned terms move it.
