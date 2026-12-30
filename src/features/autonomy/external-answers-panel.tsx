@@ -10,6 +10,7 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { dateTime, pct, pctPrecise } from "@/shared/ui/format";
 import { CardGrid, Eyebrow, Panel, Tag } from "@/shared/ui/primitives";
 import { Explain } from "@/shared/ui/explain";
+import { ShownName } from "@/shared/ui/links";
 import { Stat } from "@/shared/ui/stat";
 import { TakeBackExternalAnswer } from "./take-back-external-answer";
 
@@ -58,7 +59,7 @@ export function ExternalAnswersPanel() {
       header: "System",
       cell: (a) => (
         <Link to="/systems/$id" params={{ id: a.droneId }} className="text-primary hover:underline">
-          {a.droneName}
+          <ShownName id={a.droneId} name={a.droneName} />
         </Link>
       ),
     },

@@ -1,5 +1,5 @@
 import { postTime } from "@/entities/dispatch/post-time";
-import type { Drone, SpecAttribute } from "@/entities/drone/types";
+import type { Drone, NameOf, SpecAttribute } from "@/entities/drone/types";
 import { hasDesignation } from "@/entities/drone/named-part";
 import { componentKey, makerKey } from "@/entities/drone/supply-pivot";
 import { resolveRelations, type ResolvedEdge } from "@/entities/drone/system-hierarchy";
@@ -33,6 +33,7 @@ export function computeRelatedIntel(
   drones: Drone[],
   dispatches: Dispatch[],
   _specs: SpecAttribute[], // reserved for future spec-key queries
+  nameOf: NameOf = (d) => d.name,
 ): RelatedIntel {
   const edges: GraphEdge[] = [];
 
@@ -43,28 +44,28 @@ export function computeRelatedIntel(
     // Relations resolved once: each resolution scans the whole catalogue.
     const relations = resolveRelations(sourceDrone, drones);
     // 1. Explicit counterparts
-    edges.push(...computeCounterpartEdges(relations, sourceDrone));
+    edges.push(...computeCounterpartEdges(relations, sourceDrone, nameOf));
 
     // 2. RF overlap (computed)
-    edges.push(...computeRfOverlapEdges(sourceDrone, drones));
+    edges.push(...computeRfOverlapEdges(sourceDrone, drones, nameOf));
 
     // 3. EW interactions (jammers/radars)
-    edges.push(...computeEwEdges(sourceDrone, drones));
+    edges.push(...computeEwEdges(sourceDrone, drones, nameOf));
 
     // 4. Shared components (supply chain)
-    edges.push(...computeComponentEdges(sourceDrone, drones));
+    edges.push(...computeComponentEdges(sourceDrone, drones, nameOf));
 
     // 5. Shared operators
-    edges.push(...computeOperatorEdges(sourceDrone, drones));
+    edges.push(...computeOperatorEdges(sourceDrone, drones, nameOf));
 
     // 6. Variant lineage (parent/variants)
-    edges.push(...computeLineageEdges(relations));
+    edges.push(...computeLineageEdges(relations, nameOf));
 
     // 7. Spec disputes
-    edges.push(...computeSpecDisputeEdges(sourceDrone));
+    edges.push(...computeSpecDisputeEdges(sourceDrone, nameOf));
 
     // 8. Shared reference (Wikipedia/Wikidata)
-    edges.push(...computeReferenceEdges(sourceDrone, drones));
+    edges.push(...computeReferenceEdges(sourceDrone, drones, nameOf));
   }
 
   // 9. Event correlation (if source is a dispatch)
@@ -84,7 +85,11 @@ export function computeRelatedIntel(
 }
 
 /** 1. Explicit counterpart links, from either side, through the one reader of relations. */
-function computeCounterpartEdges(relations: readonly ResolvedEdge[], source: Drone): GraphEdge[] {
+function computeCounterpartEdges(
+  relations: readonly ResolvedEdge[],
+  source: Drone,
+  nameOf: NameOf,
+): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   for (const e of relations) {
@@ -94,7 +99,7 @@ function computeCounterpartEdges(relations: readonly ResolvedEdge[], source: Dro
     edges.push({
       type: "counterpart",
       targetId: target.id,
-      targetLabel: target.name,
+      targetLabel: nameOf(target),
       strength: 1.0,
       evidence: ["Explicit counterpart link"],
       deepLink: makeCounterpartDeepLink(source.id, target.id),
@@ -105,7 +110,7 @@ function computeCounterpartEdges(relations: readonly ResolvedEdge[], source: Dro
 }
 
 /** 2. RF frequency overlap */
-function computeRfOverlapEdges(source: Drone, drones: Drone[]): GraphEdge[] {
+function computeRfOverlapEdges(source: Drone, drones: Drone[], nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   for (const target of drones) {
@@ -120,7 +125,7 @@ function computeRfOverlapEdges(source: Drone, drones: Drone[]): GraphEdge[] {
     edges.push({
       type: "rf-overlap",
       targetId: target.id,
-      targetLabel: target.name,
+      targetLabel: nameOf(target),
       strength: maxOverlap,
       evidence: overlaps.map(
         (o) =>
@@ -177,7 +182,7 @@ function findRfOverlaps(a: Drone, b: Drone): RfOverlap[] {
 }
 
 /** 3. EW interactions (jammer ↔ link, radar ↔ airframe) */
-function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
+function computeEwEdges(source: Drone, drones: Drone[], nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   for (const target of drones) {
@@ -194,9 +199,9 @@ function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
         edges.push({
           type: "ew-interaction",
           targetId: target.id,
-          targetLabel: target.name,
+          targetLabel: nameOf(target),
           strength: 0.9,
-          evidence: jammedRows.map((r) => `${r.role} jammed by ${target.name} (${r.rationale})`),
+          evidence: jammedRows.map((r) => `${r.role} jammed by ${nameOf(target)} (${r.rationale})`),
           deepLink: makeCounterpartDeepLink(source.id, target.id, "#ew"),
         });
       }
@@ -204,10 +209,10 @@ function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
         edges.push({
           type: "ew-interaction",
           targetId: target.id,
-          targetLabel: target.name,
+          targetLabel: nameOf(target),
           strength: 0.7,
           evidence: contestedRows.map(
-            (r) => `${r.role} contested by ${target.name} (${r.rationale})`,
+            (r) => `${r.role} contested by ${nameOf(target)} (${r.rationale})`,
           ),
           deepLink: makeCounterpartDeepLink(source.id, target.id, "#ew"),
         });
@@ -216,10 +221,10 @@ function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
         edges.push({
           type: "ew-interaction",
           targetId: target.id,
-          targetLabel: target.name,
+          targetLabel: nameOf(target),
           strength: 0.8,
           evidence: fiberRows.map(
-            (r) => `${r.role} uses fiber tether — immune to ${target.name} jamming`,
+            (r) => `${r.role} uses fiber tether — immune to ${nameOf(target)} jamming`,
           ),
           deepLink: makeCounterpartDeepLink(source.id, target.id, "#ew"),
         });
@@ -234,7 +239,7 @@ function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
       edges.push({
         type: "kinetic-envelope",
         targetId: target.id,
-        targetLabel: target.name,
+        targetLabel: nameOf(target),
         strength: 0.85,
         evidence: kinetic
           .filter((r) => r.verdict === "in_envelope")
@@ -248,7 +253,7 @@ function computeEwEdges(source: Drone, drones: Drone[]): GraphEdge[] {
 }
 
 /** 4. Shared components (supply chain) */
-function computeComponentEdges(source: Drone, drones: Drone[]): GraphEdge[] {
+function computeComponentEdges(source: Drone, drones: Drone[], nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   if (!source.components.length) return edges;
@@ -299,7 +304,7 @@ function computeComponentEdges(source: Drone, drones: Drone[]): GraphEdge[] {
       edges.push({
         type: "shared-component",
         targetId: target.id,
-        targetLabel: target.name,
+        targetLabel: nameOf(target),
         strength,
         evidence,
         deepLink: makeDossierDeepLink(target.id, "#supply"),
@@ -311,7 +316,7 @@ function computeComponentEdges(source: Drone, drones: Drone[]): GraphEdge[] {
 }
 
 /** 5. Shared operators */
-function computeOperatorEdges(source: Drone, drones: Drone[]): GraphEdge[] {
+function computeOperatorEdges(source: Drone, drones: Drone[], nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   if (!source.operators.length) return edges;
@@ -328,7 +333,7 @@ function computeOperatorEdges(source: Drone, drones: Drone[]): GraphEdge[] {
     edges.push({
       type: "shared-operator",
       targetId: target.id,
-      targetLabel: target.name,
+      targetLabel: nameOf(target),
       strength: Math.min(0.5 + shared.length * 0.1, 0.8),
       evidence: [`Shared operators: ${shared.join(", ")}`],
       deepLink: makeDossierDeepLink(target.id, "#specs"),
@@ -342,14 +347,14 @@ function computeOperatorEdges(source: Drone, drones: Drone[]): GraphEdge[] {
  * 6. Lineage and structure: family, derivation, subsystems, effectors, carriers - every typed
  * relation but counterparts, read through system-hierarchy.ts and named as the dossier names them.
  */
-function computeLineageEdges(relations: readonly ResolvedEdge[]): GraphEdge[] {
+function computeLineageEdges(relations: readonly ResolvedEdge[], nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
   for (const e of relations) {
     if (e.kind === "counterpart_to") continue;
     edges.push({
       type: "lineage",
       targetId: e.target.id,
-      targetLabel: e.target.name,
+      targetLabel: nameOf(e.target),
       // The family a system belongs to is the closest relation there is.
       strength: e.displayKind === "variant_of" ? 0.95 : 0.9,
       evidence: [RELATION_LABEL[e.displayKind].one],
@@ -360,7 +365,7 @@ function computeLineageEdges(relations: readonly ResolvedEdge[]): GraphEdge[] {
 }
 
 /** 7. Spec disputes */
-function computeSpecDisputeEdges(source: Drone): GraphEdge[] {
+function computeSpecDisputeEdges(source: Drone, nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   for (const spec of source.specs) {
@@ -373,7 +378,7 @@ function computeSpecDisputeEdges(source: Drone): GraphEdge[] {
     edges.push({
       type: "spec-dispute",
       targetId: `spec:${source.id}:${spec.key}`,
-      targetLabel: `${source.name} — ${spec.label}`,
+      targetLabel: `${nameOf(source)} — ${spec.label}`,
       strength: 0.75,
       evidence: [`${spec.label} disputed across ${spec.claims.length} sources`],
       deepLink: makeSpecsDeepLink(source.id, spec.key),
@@ -384,7 +389,7 @@ function computeSpecDisputeEdges(source: Drone): GraphEdge[] {
 }
 
 /** 8. Shared reference (Wikipedia/Wikidata) */
-function computeReferenceEdges(source: Drone, drones: Drone[]): GraphEdge[] {
+function computeReferenceEdges(source: Drone, drones: Drone[], nameOf: NameOf): GraphEdge[] {
   const edges: GraphEdge[] = [];
 
   if (!source.reference?.url) return edges;
@@ -420,7 +425,7 @@ function computeReferenceEdges(source: Drone, drones: Drone[]): GraphEdge[] {
       edges.push({
         type: "reference-shared",
         targetId: target.id,
-        targetLabel: target.name,
+        targetLabel: nameOf(target),
         strength: 0.5,
         evidence: [evidence],
         deepLink: makeDossierDeepLink(target.id, "#specs"),

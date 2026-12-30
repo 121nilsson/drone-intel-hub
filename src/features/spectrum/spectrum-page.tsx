@@ -14,7 +14,7 @@ import {
   type SpectrumEntry,
   type SpectrumKind,
 } from "@/entities/normalization/spectrum-bands";
-import { useDrones, useAttached } from "@/shared/infra/use-services";
+import { useDrones, useAttached, useSystemNames } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Select } from "@/shared/ui/fields";
 import {
@@ -232,7 +232,8 @@ interface SpectrumPageProps {
 export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPageProps = {}) {
   const drones = useDrones();
   const attached = useAttached();
-  const entries = useMemo(() => spectrumEntries(drones), [drones]);
+  const names = useSystemNames();
+  const entries = useMemo(() => spectrumEntries(drones, names.of), [drones, names]);
   const segments = useMemo(() => segmentStatus(entries), [entries]);
   const radars = radarSystems(entries);
   const cover = useMemo(() => spectrumCover(entries), [entries]);
@@ -250,8 +251,8 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
     () =>
       drones
         .filter((d) => d.id === focus || cover.withFrequency.includes(d.id))
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [drones, cover, focus],
+        .sort((a, b) => names.of(a).localeCompare(names.of(b))),
+    [drones, cover, focus, names],
   );
   const otherBands = entries.filter((e) => e.systemId === focus && e.kind !== "link");
   const exposure = focused ? linkExposure(focused, entries) : [];
@@ -325,7 +326,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
           <option value="">-- All systems --</option>
           {systems.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name}
+              {names.text(d)}
             </option>
           ))}
         </Select>
@@ -378,7 +379,7 @@ export function SpectrumPage({ focus: focusProp, onFocusChange }: SpectrumPagePr
               <div className="mt-4 pt-4 border-t border-border">
                 <RelatedRail
                   edges={relatedIntel?.edges ?? []}
-                  title={`Related to ${focused.name}`}
+                  title={`Related to ${names.of(focused)}`}
                   maxItems={8}
                 />
               </div>

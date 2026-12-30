@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
+import { systemNamed } from "@/entities/drone/find-systems";
 import type { LedgerState } from "@/shared/contracts/ledger-repo";
-import { useDrones } from "@/shared/infra/use-services";
+import { useDrones, useSystemNames } from "@/shared/infra/use-services";
 import { Field, Input, Select } from "@/shared/ui/fields";
 
 const STATES: { value: LedgerState | ""; label: string }[] = [
@@ -19,11 +20,13 @@ function SystemField({
   onChange: (target: string | undefined) => void;
 }) {
   const drones = useDrones();
-  const known = target ? drones.find((d) => d.id === target)?.name : undefined;
+  const shown = useSystemNames();
+  const entry = target ? drones.find((d) => d.id === target) : undefined;
+  const known = entry && shown.text(entry);
   const [typed, setTyped] = useState<string | null>(null);
   const names = useMemo(
-    () => [...new Set(drones.map((d) => d.name))].sort((a, b) => a.localeCompare(b)),
-    [drones],
+    () => [...new Set(drones.map(shown.text))].sort((a, b) => a.localeCompare(b)),
+    [drones, shown],
   );
   const pick = (text: string) => {
     if (!text.trim()) {
@@ -31,8 +34,7 @@ function SystemField({
       onChange(undefined);
       return;
     }
-    const wanted = text.trim().toLowerCase();
-    const hit = drones.find((d) => d.name.toLowerCase() === wanted);
+    const hit = systemNamed(drones, text, shown);
     setTyped(hit ? null : text);
     if (hit) onChange(hit.id);
   };

@@ -13,6 +13,7 @@ import {
   useServices,
   useTaxonomies,
   useTaxonomyCandidates,
+  useSystemNames,
 } from "@/shared/infra/use-services";
 import { SearchInput } from "@/shared/ui/fields";
 import { Btn, EmptyState, Loading, PageTitle, Panel } from "@/shared/ui/primitives";
@@ -38,6 +39,7 @@ export function TaxonomyPage() {
   const terms = useTaxonomies();
   const candidates = useTaxonomyCandidates();
   const drones = useDrones();
+  const names = useSystemNames();
   const { taxonomies, taxonomyCandidates, attached } = useServices();
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -52,14 +54,14 @@ export function TaxonomyPage() {
         [
           c.rawTerm,
           ...c.sources.map((s) => s.source),
-          ...reach.get(c.id)!.systems.map((s) => s.name),
+          ...reach.get(c.id)!.systems.flatMap((s) => [s.name, names.of(s)]),
         ]
           .join(" ")
           .toLowerCase()
           .includes(q),
       )
       .sort(byReach(reach));
-  }, [open, query, reach]);
+  }, [open, query, reach, names]);
   const shown = found.slice(0, limit);
   const evidence = useTermEvidence(attached ? shown.map((c) => c.id) : []);
 

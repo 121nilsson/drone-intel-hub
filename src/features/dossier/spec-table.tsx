@@ -4,6 +4,7 @@ import { familyFigures, familyGroups } from "@/entities/drone/family-figures";
 import { groupSpecs } from "@/entities/drone/spec-groups";
 import { specIdentity } from "@/entities/drone/claim-review";
 import { type Drone, type SpecAttribute } from "@/entities/drone/types";
+import { useSystemNames } from "@/shared/infra/use-services";
 import { Eyebrow } from "@/shared/ui/primitives";
 import { KeyFigures } from "./key-figures";
 import { rangeText } from "./family-figures-text";
@@ -19,7 +20,11 @@ import { useClaimSheet } from "./use-claim-sheet";
  */
 export function SpecTable({ drone, catalog = [] }: { drone: Drone; catalog?: readonly Drone[] }) {
   const options = useConsensusOptions(drone);
-  const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
+  const names = useSystemNames();
+  const family = useMemo(
+    () => familyFigures(drone, catalog, options, names.of),
+    [drone, catalog, options, names.of],
+  );
   if (!family) return <OwnSpecTable drone={drone} />;
   return (
     <div className="space-y-6" data-testid="family-specs">

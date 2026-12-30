@@ -5,6 +5,7 @@ import {
   useDispatches,
   useDrones,
   useServices,
+  useSystemNames,
 } from "@/shared/infra/use-services";
 import {
   QUEUE_STANDINGS,
@@ -23,7 +24,7 @@ import {
   PageTitle,
   Panel,
 } from "@/shared/ui/primitives";
-import type { Candidate } from "@/entities/drone/types";
+import type { Candidate, NameOf } from "@/entities/drone/types";
 import { evidencePhotos } from "@/entities/media/types";
 import { ageInDays, ageText, likelySystem, outletsReporting } from "./candidate-facts";
 import { CandidateRow } from "./candidate-row";
@@ -48,13 +49,10 @@ function familyNames(family: readonly Candidate[]): string[] {
 }
 
 /** How the systems of a family group relate, as the report has it. */
-function familyRelation(
-  family: readonly Candidate[],
-  byId: ReadonlyMap<string, { name: string }>,
-): string {
+function familyRelation(family: readonly Candidate[], nameOf: NameOf): string {
   const bases = family.flatMap((c) =>
     (c.extraction.systems ?? []).flatMap((s) =>
-      s.variantOf ? [byId.get(s.variantOf)?.name ?? s.variantOf] : [],
+      s.variantOf ? [nameOf({ id: s.variantOf, name: s.variantOf })] : [],
     ),
   );
   return bases.length
@@ -94,6 +92,7 @@ export function IntakePage({
   // catalogue is the stored list, merge redirects included; the hook only re-renders on a change.
   useDrones();
   const stored = svc.drones.list();
+  const names = useSystemNames();
   // The queue drain switch, read from the server. Unknown (the call failed, or has not come back)
   // reads as on, the wording the page had before it could ask.
   const [drainOn, setDrainOn] = useState<boolean | null>(null);
@@ -115,6 +114,7 @@ export function IntakePage({
     return queueStandings({
       candidates,
       drones: stored,
+      nameOf: names.of,
       now,
       drain: drainOn !== false,
       posts: (id) => {
@@ -129,7 +129,7 @@ export function IntakePage({
         };
       },
     });
-  }, [candidates, dispatches, stored, drainOn, now]);
+  }, [candidates, dispatches, stored, drainOn, now, names.of]);
   const byId = useMemo(() => new Map(stored.map((d) => [d.id, d])), [stored]);
   const outletsOf = useMemo(() => outletsReporting(candidates), [candidates]);
   const oldest = useMemo(
@@ -247,7 +247,7 @@ export function IntakePage({
                           {familyNames(family).join(" / ")}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {familyRelation(family, byId)}
+                          {familyRelation(family, names.of)}
                         </span>
                       </p>
                       <ul className="space-y-1.5">

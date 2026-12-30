@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 import { shortUrl } from "./link-text";
 
@@ -47,7 +48,19 @@ export function ExternalSourceLink({
 export const chipLinkClass =
   "inline-flex min-w-0 max-w-full items-center rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/25 hover:bg-selected hover:text-primary pointer-coarse:min-h-8";
 
-/** Compact chip linking to a system dossier; long names truncate. */
+/**
+ * A system's name as the pages show it, where no hook can be called: in a table's columns. `name` is
+ * for an entry the catalogue does not hold.
+ */
+export function ShownName({ id, name }: { id: string; name: string }) {
+  return useSystemNames().of({ id, name });
+}
+
+/**
+ * Compact chip linking to a system dossier; long names truncate. It shows what the catalogue calls the
+ * entry today, and the name it is given only for one the catalogue does not hold. The original
+ * is written out where another entry is shown alike: a chip may say which of two is kept.
+ */
 export function SystemChip({
   id,
   name,
@@ -57,9 +70,17 @@ export function SystemChip({
   name: string;
   className?: string | undefined;
 }) {
+  const names = useSystemNames();
+  const shown = names.of({ id, name });
+  const original = names.original(id);
   return (
-    <Link to="/systems/$id" params={{ id }} title={name} className={cn(chipLinkClass, className)}>
-      <span className="truncate">{name}</span>
+    <Link
+      to="/systems/$id"
+      params={{ id }}
+      title={original ? `${shown} (${original})` : shown}
+      className={cn(chipLinkClass, className)}
+    >
+      <span className="truncate">{names.text({ id, name })}</span>
     </Link>
   );
 }

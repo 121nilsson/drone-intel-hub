@@ -3,6 +3,7 @@ import { roleFacetsOf } from "@/entities/drone/role-class";
 import { organizationKey, type Drone } from "@/entities/drone/types";
 import { ensureClaimIds } from "@/entities/drone/claim-review";
 import { catalogueView, isVirtual } from "@/entities/drone/identity-group";
+import { systemNames } from "@/entities/drone/system-label";
 import { ACTIVE_SEED_DRONES, SEED_DRONES } from "@/entities/drone/seed";
 import { effectiveInstallationId, effectivePropulsionId } from "@/entities/normalization/taxonomy";
 import { rfBandKey } from "@/entities/normalization/rf-band";
@@ -22,9 +23,11 @@ import { CachedRepository } from "./cached-repository";
 
 const norm = (s: string) => s.toLowerCase().normalize("NFKD");
 
-export function droneHaystack(d: Drone) {
+/** What a search looks in. `shown` is the name the pages show the entry by. */
+export function droneHaystack(d: Drone, shown = "") {
   return norm(
     [
+      shown,
       d.name,
       d.cyrillic ?? "",
       ...d.aliases,
@@ -113,8 +116,9 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
   search(query: string, f: CatalogFacets = {}) {
     const q = norm(query.trim());
     const figures = parseFigureFilters(f.figures ?? []);
+    const names = systemNames(this.items);
     return this.catalogue().filter((d) => {
-      if (q && !droneHaystack(d).includes(q)) return false;
+      if (q && !droneHaystack(d, names.of(d)).includes(q)) return false;
       if (f.domains?.length && !f.domains.includes(d.domain)) return false;
       if (f.origin?.length && !f.origin.includes(d.origin)) return false;
       if (f.operators?.length && !d.operators.some((o) => f.operators!.includes(o))) return false;

@@ -1,7 +1,7 @@
 import { postTime } from "@/entities/dispatch/post-time";
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
-import type { Drone } from "@/entities/drone/types";
+import type { Drone, NameOf } from "@/entities/drone/types";
 import type { FigureChange } from "@/features/briefing/week-figures";
 import type { EventRow } from "@/features/briefing/week-events";
 import { distinctOutlets } from "@/features/briefing/outlets";
@@ -56,13 +56,18 @@ const postsOf = (row: EventRow): string[] => [
   ),
 ];
 
-function said(systems: readonly Drone[], figures: readonly FigureChange[], events: EventRow[]) {
+function said(
+  systems: readonly Drone[],
+  figures: readonly FigureChange[],
+  events: EventRow[],
+  nameOf: NameOf,
+) {
   const parts = [
-    ...figures.slice(0, 2).map((f) => `${f.drone.name} ${f.spec.label.toLowerCase()} ${f.now}`),
+    ...figures.slice(0, 2).map((f) => `${nameOf(f.drone)} ${f.spec.label.toLowerCase()} ${f.now}`),
     ...events.slice(0, 2).map(eventWords),
   ];
   if (parts.length) return parts.join("; ");
-  const names = systems.slice(0, 3).map((s) => s.name);
+  const names = systems.slice(0, 3).map(nameOf);
   return `Names ${names.join(", ")}${systems.length > 3 ? ` and ${systems.length - 3} more` : ""}`;
 }
 
@@ -73,6 +78,7 @@ export function weekReports({
   drones,
   figures,
   events,
+  nameOf = (d) => d.name,
 }: {
   /** The loaded posts, duplicates included: a duplicate is another outlet with the same story. */
   posts: readonly RawDispatch[];
@@ -81,6 +87,8 @@ export function weekReports({
   drones: readonly Drone[];
   figures: readonly FigureChange[];
   events: readonly EventRow[];
+  /** What a line made up here calls a system. */
+  nameOf?: NameOf;
 }): WeekReport[] {
   const byId = new Map(drones.map((d) => [d.id, d]));
   const push = <T>(map: Map<string, T[]>, key: string, value: T) => {
@@ -126,7 +134,7 @@ export function weekReports({
         ...story.flatMap(sourcesOf),
       ]),
       systems,
-      headline: cut(line || said(systems, mine, happened), HEADLINE_CHARS),
+      headline: cut(line || said(systems, mine, happened, nameOf), HEADLINE_CHARS),
       own: !!line,
       original: cut(p.text.trim(), ORIGINAL_CHARS),
       gave: mine.length + happened.length > 0,

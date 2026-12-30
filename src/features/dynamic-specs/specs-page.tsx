@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { measures, measureSections, type Measure } from "@/entities/drone/measure-summary";
 import { semanticGroups } from "@/entities/drone/spec-key-healing";
 import { displayUnit } from "@/entities/normalization/units";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SearchInput } from "@/shared/ui/fields";
 import { grouped, pct } from "@/shared/ui/format";
@@ -31,6 +31,7 @@ const none = <span className="text-xs text-muted-foreground">—</span>;
 
 export function SpecsPage() {
   const drones = useDrones();
+  const names = useSystemNames();
   const { catalog } = useServices();
   const attached = useAttached();
   const all = useMemo(() => measures(drones), [drones]);
@@ -40,7 +41,7 @@ export function SpecsPage() {
   const [single, setSingle] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
 
-  const found = useMemo(() => filterMeasures(all, query), [all, query]);
+  const found = useMemo(() => filterMeasures(all, query, names.of), [all, query, names]);
   // A search looks everywhere; without one, what a single system has is left out until asked for.
   const alone = query.trim() ? 0 : found.filter((m) => m.systems === 1).length;
   const sections = useMemo(

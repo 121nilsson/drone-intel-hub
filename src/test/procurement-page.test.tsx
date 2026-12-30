@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Procurement } from "@/entities/procurement/types";
 import { ProcurementPage } from "@/features/procurement/procurement-page";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const rec = (id: string, over: Partial<Procurement>): Procurement => ({
   id,
@@ -26,7 +27,11 @@ const records = [
   rec("budget", { notes: "Contract value: a $2 billion defence budget", company: "Unknown" }),
 ];
 vi.mock("@/shared/infra/use-procurements", () => ({ useProcurements: () => records }));
-vi.mock("@/shared/infra/use-services", () => ({ useDrones: () => [], useAttached: () => true }));
+vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
+  useDrones: () => [],
+  useAttached: () => true,
+}));
 vi.mock("@/shared/infra/storage/store.functions", () => ({
   fetchPostTimes: vi.fn(async () => null),
 }));

@@ -1,5 +1,6 @@
 import { CONTROL_WINDOW } from "@/entities/drone/audit";
 import type { AuditFailedControl } from "@/shared/contracts/verification";
+import { useDrones, useSystemNames } from "@/shared/infra/use-services";
 import { Btn, Tag } from "@/shared/ui/primitives";
 import { SourceRef } from "@/shared/ui/links";
 
@@ -19,6 +20,13 @@ export function FailedControls({
   busy: boolean;
   onDispute: (id: string, disputed: boolean) => void;
 }) {
+  const drones = useDrones();
+  const names = useSystemNames();
+  // A control keeps the name the entry had, and not its id.
+  const shown = (name: string) => {
+    const entry = drones.find((d) => d.name === name);
+    return entry ? names.of(entry) : name;
+  };
   if (!controls.length) return null;
   const standing = controls.filter((c) => !c.disputed).length;
   return (
@@ -32,7 +40,7 @@ export function FailedControls({
         {controls.map((c) => (
           <li key={c.id} className="inset-panel p-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{c.droneName}</span>
+              <span className="font-medium">{shown(c.droneName)}</span>
               <span className="text-muted-foreground">
                 {c.specLabel}: {c.value}
               </span>

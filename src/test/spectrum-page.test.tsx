@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import { SpectrumPage } from "@/features/spectrum/spectrum-page";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const system = (name: string, rf: Drone["rf"] = []): Drone => ({
   id: name,
@@ -28,6 +29,7 @@ const catalog = [
   system("Silent"),
 ];
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useDrones: () => catalog,
   useAttached: () => true,
 }));

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { evidenceOf, evidenceText } from "@/entities/drone/evidence";
 import { findSystems } from "@/entities/drone/find-systems";
 import type { Drone } from "@/entities/drone/types";
+import { useSystemNames } from "@/shared/infra/use-services";
 import { SearchInput } from "./fields";
 import { Btn } from "./primitives";
 
@@ -18,7 +19,11 @@ export function SystemPicker({
   placeholder?: string;
 }) {
   const [typed, setTyped] = useState("");
-  const found = useMemo(() => findSystems(options, typed), [options, typed]);
+  const names = useSystemNames();
+  const found = useMemo(
+    () => findSystems(options, typed, { nameOf: names.of }),
+    [options, typed, names],
+  );
   return (
     <div className="space-y-1.5">
       <SearchInput label={label} value={typed} onChange={setTyped} placeholder={placeholder} />
@@ -35,10 +40,10 @@ export function SystemPicker({
                 className="h-auto w-full flex-wrap justify-between gap-x-3 py-1.5 text-left whitespace-normal"
               >
                 <span className="min-w-0 font-medium">
-                  {d.name}
-                  {d.cyrillic && (
+                  {names.of(d)}
+                  {names.original(d.id) && (
                     <span className="ml-2 font-mono text-xs text-muted-foreground">
-                      {d.cyrillic}
+                      {names.original(d.id)}
                     </span>
                   )}
                 </span>

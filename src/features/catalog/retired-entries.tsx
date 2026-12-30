@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { retiredInForce } from "@/entities/drone/identity-group";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, Tag } from "@/shared/ui/primitives";
 
@@ -14,6 +14,7 @@ import { Btn, Tag } from "@/shared/ui/primitives";
 export function RetiredEntries() {
   const svc = useServices();
   const attached = useAttached();
+  const names = useSystemNames();
   // Subscribes to the repository, so a restore redraws the list.
   useDrones();
   const [open, setOpen] = useState(false);
@@ -26,7 +27,7 @@ export function RetiredEntries() {
 
   const restore = (id: string) => {
     const back = svc.catalog.restoreEntry(id);
-    if (back) toast(`${back.name} is in the catalogue again`);
+    if (back) toast(`${names.of(back)} is in the catalogue again`);
     else toast.error("That entry is not retired.");
   };
 
@@ -52,7 +53,7 @@ export function RetiredEntries() {
                 params={{ id: d.id }}
                 className="font-semibold text-primary hover:underline"
               >
-                {d.name}
+                {names.of(d)}
               </Link>
               <Tag caps={false}>{d.retiredAuto?.rule}</Tag>
               <span className="font-mono text-muted-foreground">

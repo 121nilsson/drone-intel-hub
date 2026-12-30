@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { FAMILY_WORK, familyProposals } from "@/entities/drone/family-audit";
 import { familyTrees, type FamilyNode, type FamilyTree } from "@/entities/drone/family-tree";
+import type { NameOf } from "@/entities/drone/types";
 import { systemNodeId } from "@/entities/link-graph/address";
 import type { VariantSupport } from "@/shared/contracts/variant-support";
 import { fetchVariantSupport } from "@/shared/infra/identity/variant-support.functions";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { SearchInput } from "@/shared/ui/fields";
 import { FilterChip } from "@/shared/ui/filters";
@@ -20,7 +21,7 @@ import {
   Panel,
   Tag,
 } from "@/shared/ui/primitives";
-import { VariantList, type NodeActions } from "./family-tree-view";
+import { Original, VariantList, type NodeActions } from "./family-tree-view";
 import { useAct } from "./use-act";
 
 /**
@@ -55,11 +56,12 @@ function useVariantSupport(wanted: boolean) {
   }, [rows]);
 }
 
-const namesOf = (n: FamilyNode): string[] => [
+const namesOf = (n: FamilyNode, nameOf: NameOf): string[] => [
+  nameOf(n.drone),
   n.drone.name,
   n.drone.cyrillic ?? "",
   ...n.drone.aliases,
-  ...n.children.flatMap(namesOf),
+  ...n.children.flatMap((c) => namesOf(c, nameOf)),
 ];
 
 const classings = (n: FamilyNode): FamilyNode[] => [
@@ -82,11 +84,12 @@ export function FamiliesPage() {
   const attached = useAttached();
   const drones = useDrones();
   const { busy, act } = useAct();
+  const names = useSystemNames();
   const [q, setQ] = useState("");
   const [onlySuggested, setOnlySuggested] = useState(false);
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
-  const proposals = useMemo(() => familyProposals(drones), [drones]);
-  const trees = useMemo(() => familyTrees(drones, proposals), [drones, proposals]);
+  const proposals = useMemo(() => familyProposals(drones, names.text), [drones, names]);
+  const trees = useMemo(() => familyTrees(drones, proposals, names.of), [drones, proposals, names]);
   const byId = useMemo(() => new Map(drones.map((d) => [d.id, d])), [drones]);
   const suggested = trees.reduce((n, t) => n + t.suggested, 0);
   const supportOf = useVariantSupport(attached && suggested > 0);
@@ -94,7 +97,7 @@ export function FamiliesPage() {
   const shown = trees.filter(
     (t) =>
       (!onlySuggested || t.suggested > 0) &&
-      (!needle || namesOf(t.root).some((n) => n.toLowerCase().includes(needle))),
+      (!needle || namesOf(t.root, names.of).some((n) => n.toLowerCase().includes(needle))),
   );
   const openFirst = new Set(shown.slice(0, needle ? shown.length : OPEN_FIRST).map(idOf));
   const merges = proposals.filter((p) => p.kind === "merge");
@@ -176,7 +179,12 @@ export function FamiliesPage() {
           {shown.map((t) => (
             <DisclosureRow
               key={idOf(t)}
-              title={t.root.drone.name}
+              title={
+                <>
+                  {names.of(t.root.drone)}
+                  <Original of={names.original(idOf(t))} />
+                </>
+              }
               meta={summary(t)}
               open={openFirst.has(idOf(t)) !== flipped.has(idOf(t))}
               onToggle={() => flip(idOf(t))}
@@ -190,7 +198,7 @@ export function FamiliesPage() {
                 {classings(t.root).map((n) => (
                   <div key={n.drone.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                     <span className="min-w-0 text-xs text-muted-foreground">
-                      {n.drone.name} may be a family: {n.classing!.reason}. Worked by{" "}
+                      {names.of(n.drone)} may be a family: {n.classing!.reason}. Worked by{" "}
                       {FAMILY_WORK.family_class.by}, which waits for{" "}
                       {FAMILY_WORK.family_class.waitsFor}.
                     </span>

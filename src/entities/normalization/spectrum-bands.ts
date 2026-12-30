@@ -1,4 +1,4 @@
-import type { Drone, RFLink } from "@/entities/drone/types";
+import type { Drone, NameOf, RFLink } from "@/entities/drone/types";
 import { bandRange, emitterRole, isOwnLink, type EmitterRole } from "./emitter-role";
 import { intersectBands, linkIsFiber, namedIeee } from "./rf";
 
@@ -52,7 +52,7 @@ function classifyLink(r: RFLink, d: Drone, system: EmitterRole | undefined): Spe
   return isOwnLink(r, d) ? "link" : "unstated";
 }
 
-export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
+export function spectrumEntries(drones: Drone[], nameOf: NameOf = (d) => d.name): SpectrumEntry[] {
   const out: SpectrumEntry[] = [];
   const seen = new Set<string>();
   for (const d of drones) {
@@ -65,7 +65,7 @@ export function spectrumEntries(drones: Drone[]): SpectrumEntry[] {
         range || fiber ? [] : [...new Set([...(r.ieeeBands ?? []), ...namedIeee(r.band)])];
       const entry: SpectrumEntry = {
         systemId: d.id,
-        system: d.name,
+        system: nameOf(d),
         // Anti-jam is protection, not a transmitter: it gets its own kind instead of being dropped.
         kind: fiber ? "link" : classifyLink(r, d, system),
         label: r.band,

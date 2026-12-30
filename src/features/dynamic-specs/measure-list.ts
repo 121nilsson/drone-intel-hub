@@ -1,3 +1,4 @@
+import type { NameOf } from "@/entities/drone/types";
 import type { Measure } from "@/entities/drone/measure-summary";
 
 export type SortKey = "label" | "systems" | "median" | "confirmed";
@@ -11,7 +12,11 @@ export const confirmedShare = (m: Measure): number | undefined =>
   m.span && m.span.confirmed / m.span.systems;
 
 /** By what the measure is called, by any key filed under it, or by the systems at its ends. */
-export function filterMeasures(rows: readonly Measure[], query: string): Measure[] {
+export function filterMeasures(
+  rows: readonly Measure[],
+  query: string,
+  nameOf: NameOf = (d) => d.name,
+): Measure[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...rows];
   return rows.filter((m) =>
@@ -19,8 +24,7 @@ export function filterMeasures(rows: readonly Measure[], query: string): Measure
       m.label,
       m.semantic,
       m.span?.unit ?? "",
-      m.lowest?.name ?? "",
-      m.highest?.name ?? "",
+      ...[m.lowest, m.highest].flatMap((end) => (end ? [end.name, nameOf(end)] : [])),
       ...m.keys.flatMap((k) => [k.key, k.label]),
     ].some((t) => t.toLowerCase().includes(q)),
   );

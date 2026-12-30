@@ -16,6 +16,7 @@ import { TimeAgo } from "@/shared/ui/time-ago";
 import { useSeen } from "@/shared/ui/use-seen";
 import { figureParts, sourcesText } from "./card-figures";
 import { cardLine, systemLine } from "./catalog-list";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 /** How firmly a figure stands, in words: the same on a card as in the list. */
 function FigureStanding({ f }: { f: HeadlineFigure }) {
@@ -79,15 +80,15 @@ export function EvidenceCell({ d }: { d: Drone }) {
 }
 
 export function SystemName({ d }: { d: Drone }) {
+  const names = useSystemNames();
+  const original = names.original(d.id);
   return (
     <span className="block min-w-0">
       <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <Link to="/systems/$id" params={{ id: d.id }} className="font-semibold hover:text-primary">
-          {d.name}
+          {names.of(d)}
         </Link>
-        {d.cyrillic && (
-          <span className="font-mono text-xs text-muted-foreground">{d.cyrillic}</span>
-        )}
+        {original && <span className="font-mono text-xs text-muted-foreground">{original}</span>}
         {d.systemClass === "family" && (
           <Eyebrow as="span" title="A family: the umbrella its variants point at">
             family
@@ -227,6 +228,7 @@ export const CatalogCard = memo(function CatalogCard({
   asked?: readonly HeadlineFigure[] | undefined;
   pictures: readonly SystemPicture[] | undefined;
 }) {
+  const names = useSystemNames();
   const figures = asked ?? headlineFigures(d, 2);
   return (
     <Card interactive as="article" className="relative flex-row">
@@ -239,7 +241,7 @@ export const CatalogCard = memo(function CatalogCard({
               params={{ id: d.id }}
               className="after:absolute after:inset-0 hover:text-primary"
             >
-              {d.name}
+              {names.of(d)}
             </Link>
           </h3>
           <p className="text-xs text-muted-foreground">

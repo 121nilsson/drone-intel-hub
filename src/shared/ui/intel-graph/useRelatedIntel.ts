@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useDrones, useDispatches } from "@/shared/infra/use-services";
+import { useDrones, useDispatches, useSystemNames } from "@/shared/infra/use-services";
 import { computeRelatedIntel } from "./intel-graph.service";
 import type { RelatedIntel, GraphEdgeType } from "./intel-graph.contracts";
 
@@ -24,11 +24,12 @@ export function useRelatedIntel(
 
   const drones = useDrones();
   const dispatches = useDispatches();
+  const names = useSystemNames();
 
   const intel = useMemo(() => {
     if (!enabled || !sourceId) return null;
 
-    const result = computeRelatedIntel(sourceId, drones, dispatches, []);
+    const result = computeRelatedIntel(sourceId, drones, dispatches, [], names.of);
 
     // Apply type filter
     let edges = result.edges;
@@ -46,7 +47,7 @@ export function useRelatedIntel(
       ...result,
       edges,
     };
-  }, [sourceId, drones, dispatches, types, limit, enabled]);
+  }, [sourceId, drones, dispatches, names, types, limit, enabled]);
 
   return intel;
 }

@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Drone } from "@/entities/drone/types";
 import { buttonClass } from "@/shared/ui/button-class";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 /** Opens the comparison with the counterpart that shares most measures, or with this system alone. */
 export function CompareLink({
@@ -19,12 +20,13 @@ export function CompareLink({
   counterpart: Drone | undefined;
   className?: string;
 }) {
+  const names = useSystemNames();
   return (
     <Link
       data-testid="compare-link"
       to="/counterparts"
       search={{ a: drone.id, ...(counterpart ? { b: counterpart.id } : {}) }}
-      title={counterpart ? `Compare with ${counterpart.name}` : "Compare with another system"}
+      title={counterpart ? `Compare with ${names.of(counterpart)}` : "Compare with another system"}
       className={buttonClass({ className })}
     >
       Compare

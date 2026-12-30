@@ -4,7 +4,7 @@ import {
   type QueueStanding,
   type QueueStandingKind,
 } from "@/entities/drone/queue-standing";
-import type { Candidate } from "@/entities/drone/types";
+import type { Candidate, NameOf } from "@/entities/drone/types";
 import { outletsText } from "@/shared/ui/event-labels";
 import { RECENT_DAYS, ageInDays, ageText, type LikelySystem } from "./candidate-facts";
 
@@ -134,9 +134,10 @@ export function rowSummary(
   outlets: number,
   standing: QueueStanding | undefined,
   now: number,
+  nameOf: NameOf = (d) => d.name,
 ): RowSummary {
   return {
-    name: system.entry?.name ?? system.name,
+    name: system.entry ? nameOf(system.entry) : system.name,
     reportedBy: outlets > 1 ? outletsText(outlets) : c.source.split(" · ")[0] || c.source,
     age: ageText(ageInDays(c, now)),
     when: standing ? resolvesAtShort(resolvesAt(standing, now)) : "",

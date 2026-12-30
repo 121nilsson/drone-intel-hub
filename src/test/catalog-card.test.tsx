@@ -7,8 +7,10 @@ import { figureParts } from "@/features/catalog/card-figures";
 import { cardLine } from "@/features/catalog/catalog-list";
 import { CatalogCard } from "@/features/catalog/catalog-rows";
 import { CountryBadge, CountryFlag } from "@/shared/ui/country-badge";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 vi.mock("@/shared/infra/media/media.functions", () => ({ fetchMediaAssets: vi.fn() }));
+vi.mock("@/shared/infra/use-services", () => ({ useSystemNames: () => STORED_NAMES }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }));

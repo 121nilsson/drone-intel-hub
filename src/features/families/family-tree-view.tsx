@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { VariantSupport } from "@/shared/contracts/variant-support";
 import { grouped } from "@/shared/ui/format";
 import { Btn, StandingTag, Tag } from "@/shared/ui/primitives";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 /** The variant's leading figure with its standing, and how many of its figures are confirmed. */
 function Figures({ d }: { d: Drone }) {
@@ -72,6 +73,13 @@ function Suggestion({
   );
 }
 
+/** The Cyrillic spelling beside a shown name, where there is one. */
+export function Original({ of }: { of: string | undefined }) {
+  return of ? (
+    <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">{of}</span>
+  ) : null;
+}
+
 /** The variants under an entry, each under the one it descends from. */
 export function VariantList({
   nodes,
@@ -82,6 +90,7 @@ export function VariantList({
   supportOf: (childId: string, parentId: string) => VariantSupport | undefined;
   actions: NodeActions;
 }) {
+  const names = useSystemNames();
   return (
     <ul className="space-y-1.5 border-l border-border pl-3 sm:pl-4">
       {nodes.map((n) => (
@@ -98,7 +107,8 @@ export function VariantList({
                 params={{ id: n.drone.id }}
                 className="font-medium hover:text-primary"
               >
-                {n.drone.name}
+                {names.of(n.drone)}
+                <Original of={names.original(n.drone.id)} />
               </Link>
               {n.drone.systemClass === "family" && <Tag>family</Tag>}
             </span>

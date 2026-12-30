@@ -21,7 +21,7 @@ import {
 } from "@/entities/normalization/ew-matrix";
 import { intersectBands, linkIsFiber } from "@/entities/normalization/rf";
 import { cn } from "@/lib/utils";
-import { useAttached, useDrones } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useSystemNames } from "@/shared/infra/use-services";
 import { DataTable } from "@/shared/ui/data-table";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { grouped } from "@/shared/ui/format";
@@ -60,15 +60,16 @@ const VERDICT: Record<ThreatVerdict, { label: string; cls: string }> = {
 };
 
 function EwColumn({ target, attacker }: { target: Drone; attacker: Drone }) {
+  const names = useSystemNames();
   const m = ewMatrix(target, attacker);
   return (
     <div>
       <Eyebrow className="mb-2">
-        {target.name} vs {attacker.name} EW
+        {names.of(target)} vs {names.of(attacker)} EW
         {m.antiJam && <span className="ml-2 text-accent">· anti-jam fitted</span>}
       </Eyebrow>
       {!m.rows.length ? (
-        <EmptyNote>No jammer recorded on {attacker.name}.</EmptyNote>
+        <EmptyNote>No jammer recorded on {names.of(attacker)}.</EmptyNote>
       ) : (
         <ul className="space-y-2">
           {m.rows.map((r, i) => (
@@ -96,12 +97,13 @@ const KINETIC: Record<KineticVerdict, { label: string; cls: string }> = {
 };
 
 function KineticColumn({ target, defender }: { target: Drone; defender: Drone }) {
+  const names = useSystemNames();
   const rows = kineticEnvelope(target, defender);
   if (!rows.length) return null;
   return (
     <div>
       <Eyebrow className="mb-2">
-        {target.name} vs {defender.name} kinetic envelope
+        {names.of(target)} vs {names.of(defender)} kinetic envelope
       </Eyebrow>
       <ul className="space-y-2">
         {rows.map((r) => (
@@ -122,7 +124,10 @@ function KineticColumn({ target, defender }: { target: Drone; defender: Drone })
 
 /** Both directions in one sentence each, then the checks behind them. */
 function ThreatPanel({ a, b }: { a: Drone; b: Drone }) {
-  const conclusions = [threatConclusion(a, b), threatConclusion(b, a)].filter((c) => !!c);
+  const names = useSystemNames();
+  const conclusions = [threatConclusion(a, b, names.of), threatConclusion(b, a, names.of)].filter(
+    (c) => !!c,
+  );
   const fibre = [a, b].some((d) => d.rf.some((r) => linkIsFiber(r)));
   if (!conclusions.length && !fibre)
     return (
@@ -157,6 +162,7 @@ const hasFrequency = (d: Drone) => d.rf.some((r) => r.freqMHz && !linkIsFiber(r)
 function OverlapPanel({ a, b }: { a: Drone; b: Drone }) {
   const shared = overlap(a, b);
   const fiberLinked = [a, b].filter((d) => d.rf.some((r) => linkIsFiber(r)));
+  const names = useSystemNames();
   const missing = [a, b].filter((d) => !hasFrequency(d));
   return (
     <Panel title="Potential frequency overlap">
@@ -171,13 +177,13 @@ function OverlapPanel({ a, b }: { a: Drone; b: Drone }) {
       ) : (
         <p className="text-sm text-muted-foreground">
           {missing.length
-            ? `No frequency recorded for ${missing.map((d) => d.name).join(" or ")}, so an overlap cannot be told.`
+            ? `No frequency recorded for ${missing.map(names.of).join(" or ")}, so an overlap cannot be told.`
             : "No overlapping frequencies in the recorded links."}
         </p>
       )}
       {fiberLinked.length > 0 && (
         <p className="mt-3 text-sm text-accent">
-          {fiberLinked.map((d) => d.name).join(", ")} {fiberLinked.length > 1 ? "use" : "uses"} a
+          {fiberLinked.map(names.of).join(", ")} {fiberLinked.length > 1 ? "use" : "uses"} a
           fiber-optic link, so that link has no radio frequency to compare.
         </p>
       )}
@@ -240,7 +246,8 @@ function SpecPanel({ a, b }: { a: Drone; b: Drone }) {
   const comparison = useMemo(() => compareSystems(a, b), [a, b]);
   const [open, setOpen] = useState(false);
   const { shared, oneSided } = comparison;
-  const names = { a: a.name, b: b.name };
+  const called = useSystemNames();
+  const names = { a: called.text(a), b: called.text(b) };
   return (
     <Panel title="Specifications" contentClassName="space-y-4">
       {shared.length > 0 ? (
@@ -328,6 +335,7 @@ function Suggestions({
   pairs: readonly SuggestedPair[];
   onPick: (a: string, b: string) => void;
 }) {
+  const names = useSystemNames();
   if (!pairs.length) return null;
   return (
     <section aria-label="Suggested pairs" className="space-y-2">
@@ -341,7 +349,7 @@ function Suggestions({
               className="h-full w-full flex-col items-start gap-0.5 py-2 text-left whitespace-normal"
             >
               <span className="block text-sm font-medium">
-                {p.a.name} and {p.b.name}
+                {names.text(p.a)} and {names.text(p.b)}
               </span>
               <span className="block text-xs text-muted-foreground">
                 {PAIR_WHY[p.why](p.basis)}
@@ -357,6 +365,7 @@ function Suggestions({
 export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string | undefined }) {
   const drones = useDrones();
   const attached = useAttached();
+  const names = useSystemNames();
   const nav = useNavigate();
   const [more, setMore] = useState(false);
   const byId = (id: string | undefined) =>
@@ -386,8 +395,8 @@ export function CounterpartsPage({ a, b }: { a?: string | undefined; b?: string 
     );
   const show = (x: string, y: string) => nav({ to: "/counterparts", search: { a: x, b: y } });
   const summary = comparisonSummary(compareSystems(first, second), {
-    a: first.name,
-    b: second.name,
+    a: names.text(first),
+    b: names.text(second),
   });
 
   return (

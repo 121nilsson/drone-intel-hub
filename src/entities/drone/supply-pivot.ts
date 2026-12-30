@@ -9,7 +9,7 @@ import {
 } from "./organisation-country";
 import { isAirframeFeature, isNamedPart, systemNameKeys } from "./named-part";
 import { spellingGroups } from "./spelling-groups";
-import { type Drone, type OrganizationRole, organizationKey } from "./types";
+import { type Drone, type NameOf, type OrganizationRole, organizationKey } from "./types";
 
 /**
  * The reverse of the dossier's supply panel: which systems use a component, which maker's parts
@@ -195,8 +195,8 @@ function countryOf(a: Acc, orgs: OrganisationIndex): OrganisationCountry | undef
   return found.every((c) => c.country === found[0]!.country) ? found[0] : undefined;
 }
 
-function finish(a: Acc, orgs: OrganisationIndex): PivotRow {
-  const systems = [...a.systems.values()].sort((x, y) => x.name.localeCompare(y.name));
+function finish(a: Acc, orgs: OrganisationIndex, nameOf: NameOf): PivotRow {
+  const systems = [...a.systems.values()].sort((x, y) => nameOf(x).localeCompare(nameOf(y)));
   const origins = [...new Set(systems.map((s) => s.origin).filter((o) => !noOrigin(o)))].sort();
   // An organisation is the entry's own maker or operator, which carries no report of its own.
   const counted = a.kind === "organisation" ? systems : systems.filter((s) => a.reported.has(s.id));
@@ -239,7 +239,7 @@ const evidenceOf = (sourceId?: string, evidence?: string): string | undefined =>
 
 export function supplyPivot(
   raw: readonly Drone[],
-  opts: { joinSpellings?: boolean } = {},
+  opts: { joinSpellings?: boolean; nameOf?: NameOf } = {},
 ): SupplyPivot {
   const drones = catalogueView(raw);
   const systemKeys = systemNameKeys(drones);
@@ -307,7 +307,8 @@ export function supplyPivot(
   }
 
   const index = organisationIndex(drones);
-  const out = (m: Map<string, Acc>) => [...m.values()].map((a) => finish(a, index)).sort(order);
+  const out = (m: Map<string, Acc>) =>
+    [...m.values()].map((a) => finish(a, index, opts.nameOf ?? ((d) => d.name))).sort(order);
   const joined = (m: Map<string, Acc>) => out(opts.joinSpellings ? joinSpellings(m) : m);
   return { components: out(components), makers: joined(makers), organisations: joined(orgs) };
 }

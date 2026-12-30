@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { useAttached, useDrones } from "@/shared/infra/use-services";
+import type { NameOf } from "@/entities/drone/types";
+import { useAttached, useDrones, useSystemNames } from "@/shared/infra/use-services";
 import { supplyPivot, type PivotRow, type PivotSystem } from "@/entities/drone/supply-pivot";
 import { organisationBasis } from "@/entities/drone/organisation-country";
 import { organisationNodeId, partNodeId } from "@/entities/link-graph/address";
@@ -22,11 +23,12 @@ const TABS: Array<{ id: SupplyTab; label: string }> = [
 const nodeIdOf = (r: PivotRow) =>
   r.kind !== "component" ? organisationNodeId(r.label) : r.feature ? undefined : partNodeId(r.key);
 
-const matches = (r: PivotRow, q: string) => {
+const matches = (r: PivotRow, q: string, nameOf: NameOf) => {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
   const spelled = r.spellings.map((s) => s.label);
-  return [r.label, r.key, ...spelled, ...r.makers, ...r.parts, ...r.systems.map((s) => s.name)]
+  const systems = r.systems.flatMap((s) => [s.name, nameOf(s)]);
+  return [r.label, r.key, ...spelled, ...r.makers, ...r.parts, ...systems]
     .join(" ")
     .toLowerCase()
     .includes(needle);
@@ -216,8 +218,12 @@ export function SupplyChainPage({
   setUrl: (next: SupplySearch) => void;
 }) {
   const drones = useDrones();
+  const names = useSystemNames();
   const attached = useAttached();
-  const pivot = useMemo(() => supplyPivot(drones, { joinSpellings: true }), [drones]);
+  const pivot = useMemo(
+    () => supplyPivot(drones, { joinSpellings: true, nameOf: names.of }),
+    [drones, names.of],
+  );
   const tab = tabOf(url, pivot);
   const q = url.q ?? "";
   const set = (patch: Partial<Record<keyof SupplySearch, unknown>>) => {
@@ -230,8 +236,8 @@ export function SupplyChainPage({
 
   const all = pivot[tab];
   const found = useMemo(
-    () => all.filter((r) => matches(r, q) && (!url.multi || r.systems.length >= 2)),
-    [all, q, url.multi],
+    () => all.filter((r) => matches(r, q, names.of) && (!url.multi || r.systems.length >= 2)),
+    [all, q, url.multi, names.of],
   );
   // A component no report names, on one system, says only that the system has such a part.
   // A radome or a weapons bay is no part of its own, on however many systems.

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { Eyebrow, Panel, EmptyNote } from "@/shared/ui/primitives";
 import { CountryBadge } from "@/shared/ui/country-badge";
-import { useDrones } from "@/shared/infra/use-services";
+import { useDrones, useSystemNames } from "@/shared/infra/use-services";
 import { countryName } from "@/entities/normalization/country";
 import { onlyEarlier } from "@/entities/drone/earlier-use";
 import { type Drone } from "@/entities/drone/types";
@@ -20,7 +20,8 @@ const indexByKey = (rows: PivotRow[]) => new Map(rows.map((r) => [r.key, r]));
 
 export function SupplyPanel({ drone: d }: { drone: Drone }) {
   const drones = useDrones();
-  const pivot = useMemo(() => supplyPivot(drones), [drones]);
+  const names = useSystemNames();
+  const pivot = useMemo(() => supplyPivot(drones, { nameOf: names.of }), [drones, names.of]);
   const components = useMemo(() => indexByKey(pivot.components), [pivot]);
   const makers = useMemo(() => indexByKey(pivot.makers), [pivot]);
 

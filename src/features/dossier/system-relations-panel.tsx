@@ -8,6 +8,7 @@ import {
   relationProblem,
   resolveRelations,
 } from "@/entities/drone/system-hierarchy";
+import { systemNamed } from "@/entities/drone/find-systems";
 import { isDisputed } from "@/entities/drone/reapply";
 import { relationDemotionInForce } from "@/entities/drone/relation-auto";
 import { SCOPES, SCOPE_LABEL } from "@/entities/drone/scope-class";
@@ -18,7 +19,7 @@ import type {
   RelationKind,
   SystemClass,
 } from "@/entities/drone/types";
-import { useServices } from "@/shared/infra/use-services";
+import { useServices, useSystemNames } from "@/shared/infra/use-services";
 import { Btn, EmptyNote, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { SystemChip } from "@/shared/ui/links";
 import { Input, Select } from "@/shared/ui/fields";
@@ -38,6 +39,7 @@ import {
 
 /** The entry's place in its family, top first: [Geran] → Geran-3. */
 export function FamilyBreadcrumb({ drone, catalog }: { drone: Drone; catalog: readonly Drone[] }) {
+  const names = useSystemNames();
   const chain = useMemo(() => lineage(drone, catalog).reverse(), [drone, catalog]);
   if (!chain.length && !drone.systemClass) return null;
   return (
@@ -46,12 +48,12 @@ export function FamilyBreadcrumb({ drone, catalog }: { drone: Drone; catalog: re
       {chain.map((d) => (
         <span key={d.id} className="inline-flex items-center gap-1.5">
           <Link to="/systems/$id" params={{ id: d.id }} className="hover:text-primary">
-            {d.name}
+            {names.of(d)}
           </Link>
           <span aria-hidden>→</span>
         </span>
       ))}
-      {chain.length > 0 && <span className="text-foreground">{drone.name}</span>}
+      {chain.length > 0 && <span className="text-foreground">{names.of(drone)}</span>}
     </p>
   );
 }
@@ -64,6 +66,7 @@ export function SystemRelationsPanel({
   catalog: readonly Drone[];
 }) {
   const svc = useServices();
+  const names = useSystemNames();
   const [busy, setBusy] = useState(false);
   const [targetName, setTargetName] = useState("");
   const [kind, setKind] = useState<RelationKind>("variant_of");
@@ -73,10 +76,10 @@ export function SystemRelationsPanel({
   );
   const byId = useMemo(() => new Map(catalog.map((d) => [d.id, d])), [catalog]);
   const target = useMemo(
-    () => catalog.find((d) => d.name.toLowerCase() === targetName.trim().toLowerCase()),
-    [catalog, targetName],
+    () => systemNamed(catalog, targetName, names),
+    [catalog, targetName, names],
   );
-  const problem = target ? relationProblem(drone, target, kind, catalog) : undefined;
+  const problem = target ? relationProblem(drone, target, kind, catalog, names.of) : undefined;
 
   // Who set the flight profile: it changes the bounds, so the page says what it rests on.
   const profileAuto = drone.flightProfileAuto;
@@ -302,7 +305,7 @@ export function SystemRelationsPanel({
           }}
         >
           <p className="text-xs text-muted-foreground">
-            Link from this entry: {drone.name} is <em>{STORED_KIND_HINT[kind]}</em>.
+            Link from this entry: {names.of(drone)} is <em>{STORED_KIND_HINT[kind]}</em>.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -329,7 +332,7 @@ export function SystemRelationsPanel({
               {catalog
                 .filter((d) => d.id !== drone.id)
                 .map((d) => (
-                  <option key={d.id} value={d.name} />
+                  <option key={d.id} value={names.text(d)} />
                 ))}
             </datalist>
             <Btn size="sm" type="submit" disabled={busy || !target || !!problem}>

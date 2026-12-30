@@ -11,7 +11,7 @@ import {
 } from "@/shared/contracts/image-library";
 import { MAX_RESEMBLING_IDS } from "@/shared/contracts/media-report";
 import { fetchImagePage } from "@/shared/infra/media/media.functions";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { FilterChip } from "@/shared/ui/filters";
 import { ImageBlurToggle, MediaLightbox, useImageBlur } from "@/shared/ui/media";
 import { Btn, EmptyState, Loading, PageTitle, Panel, Segmented } from "@/shared/ui/primitives";
@@ -120,16 +120,17 @@ function Pictures({
   const attached = useAttached();
   const drones = useDrones();
   const svc = useServices();
+  const names = useSystemNames();
   const [blur] = useImageBlur();
   const nameOf = useMemo(() => {
     const byId = new Map(svc.drones.list().map((d) => [d.id, d]));
     return (id: string) => {
       const d = byId.get(canonicalId(id, byId));
-      return d && { id: d.id, name: d.name };
+      return d && { id: d.id, name: names.of(d) };
     };
     // The repository is one object; `drones` says when what it holds has changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [svc, drones]);
+  }, [svc, drones, names]);
   // A merged entry answers to several ids; posts were filed under whichever one named the system.
   const droneIds = useMemo(
     () =>

@@ -2,7 +2,7 @@ import { consensus, type Consensus, type ConsensusOptions } from "./consensus";
 import { familyIndex } from "./relations";
 import { groupSpecs, topSpecs, type SpecGroupId } from "./spec-groups";
 import { sameAttribute } from "./spec-engine";
-import type { Drone, SpecAttribute } from "./types";
+import type { Drone, NameOf, SpecAttribute } from "./types";
 
 /**
  * What a family's dossier shows instead of one blended figure. A family (Geran) is reported under
@@ -39,9 +39,6 @@ export interface FamilyFigures {
   own: SpecAttribute[];
 }
 
-const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, undefined, { numeric: true });
-
 /**
  * The family's figures by variant, or undefined when the entry is not classed family or none of its
  * variants holds a figure: the page then looks as it does for any entry.
@@ -50,13 +47,14 @@ export function familyFigures(
   family: Drone,
   catalog: readonly Drone[],
   options: ConsensusOptions = {},
+  nameOf: NameOf = (d) => d.name,
 ): FamilyFigures | undefined {
   if (family.systemClass !== "family") return undefined;
   const byId = new Map(catalog.map((d) => [d.id, d]));
   const variants = [...familyIndex(catalog).variantsOf(family.id)]
     .map((id) => byId.get(id))
     .filter((d): d is Drone => !!d && d.id !== family.id && d.specs.length > 0)
-    .sort(byName);
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true }));
   if (!variants.length) return undefined;
 
   const attributes: FamilyAttribute[] = [];
@@ -65,7 +63,7 @@ export function familyFigures(
       if (!spec.claims.length) continue;
       const line: VariantLine = {
         id: v.id,
-        name: v.name,
+        name: nameOf(v),
         spec,
         consensus: consensus(spec, options),
       };

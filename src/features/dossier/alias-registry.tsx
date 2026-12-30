@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, ListRow, Panel, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { SourceRef } from "@/shared/ui/links";
-import { useServices } from "@/shared/infra/use-services";
+import { useServices, useSystemNames } from "@/shared/infra/use-services";
 import { aliasFold, isFamilyAlias, isGenericAlias } from "@/entities/drone/alias-policy";
 import { buildConflictMap, conflictOwners } from "@/entities/drone/alias-claims";
 import { demotionInForce } from "@/entities/drone/alias-demotion";
@@ -267,6 +267,7 @@ function AliasRow({
 
 export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone[] }) {
   const svc = useServices();
+  const names = useSystemNames();
   const claims = drone.aliasClaims ?? [];
   const [showRejected, setShowRejected] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -298,9 +299,9 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
     () =>
       catalog
         .filter((x) => x.id !== drone.id)
-        .map((x) => ({ id: x.id, name: x.name }))
+        .map((x) => ({ id: x.id, name: names.text(x) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [catalog, drone.id],
+    [catalog, drone.id, names],
   );
   const nameById = useMemo(() => new Map(others.map((x) => [x.id, x.name])), [others]);
   // Read live as well as from the claim: a collision recorded at intake misses an entry that
@@ -505,7 +506,7 @@ export function AliasRegistry({ drone, catalog }: { drone: Drone; catalog: Drone
             {familyText && (
               <p className="text-xs text-warning">
                 This is the family name without the variant letter - it fits every sibling of{" "}
-                {drone.name} too. Put it on a parent entry instead.
+                {names.of(drone)} too. Put it on a parent entry instead.
               </p>
             )}
             <div className="flex min-w-0 flex-wrap gap-2">

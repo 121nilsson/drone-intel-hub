@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Btn } from "@/shared/ui/primitives";
-import { useCandidatesStatus, useServices } from "@/shared/infra/use-services";
+import { useCandidatesStatus, useServices, useSystemNames } from "@/shared/infra/use-services";
 import type { Drone } from "@/entities/drone/types";
 
 /**
@@ -10,6 +10,7 @@ import type { Drone } from "@/entities/drone/types";
  */
 export function DeleteSystem({ drone, onCancel }: { drone: Drone; onCancel: () => void }) {
   const svc = useServices();
+  const names = useSystemNames();
   const navigate = useNavigate();
   // Removing marks the entry's candidates as discarded by an analyst, which is what keeps the name
   // out, so there is nothing to confirm before they are here.
@@ -32,7 +33,7 @@ export function DeleteSystem({ drone, onCancel }: { drone: Drone; onCancel: () =
       className="flex flex-wrap items-center gap-2 border border-destructive/60 px-3 py-2 text-sm"
     >
       <span>
-        Delete <strong>{drone.name}</strong> and its {drone.specs.length} spec
+        Delete <strong>{names.text(drone)}</strong> and its {drone.specs.length} spec
         {drone.specs.length === 1 ? "" : "s"}?{effects?.length ? ` ${effects.join(", ")}.` : ""} The
         name will not be auto-promoted again.
         {status === "loading" && " Reading what else it touches…"}

@@ -9,6 +9,7 @@ import type { WeekTally } from "@/features/briefing/week-tally";
 import { CompactList, CompactRow, RowBar } from "@/shared/ui/compact-list";
 import { CountryFlag } from "@/shared/ui/country-badge";
 import { Btn, EmptyNote, Panel } from "@/shared/ui/primitives";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 const SHOWN = 12;
 
@@ -30,6 +31,7 @@ export function MostReportedPanel({
   before: WeekTally | null;
   why: (id: string) => string;
 }) {
+  const names = useSystemNames();
   const rows = reported.slice(0, SHOWN);
   const max = Math.max(0, ...rows.map((r) => r.outlets.length));
   return (
@@ -71,7 +73,7 @@ export function MostReportedPanel({
                     )}
                   </span>
                 }
-                label={`Outlets that named ${r.drone.name}`}
+                label={`Outlets that named ${names.of(r.drone)}`}
               >
                 <ul className="pb-1.5">
                   <CompactRow

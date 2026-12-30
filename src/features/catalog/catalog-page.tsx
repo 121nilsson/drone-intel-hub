@@ -48,7 +48,13 @@ import { withBound } from "@/features/catalog/figure-bounds";
 import { FigureFilters } from "@/features/catalog/figure-filters";
 import { postTime } from "@/entities/dispatch/post-time";
 import { lastReports } from "@/features/catalog/last-report";
-import { useAttached, useDispatches, useDrones, useServices } from "@/shared/infra/use-services";
+import {
+  useAttached,
+  useDispatches,
+  useDrones,
+  useServices,
+  useSystemNames,
+} from "@/shared/infra/use-services";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { byFrequency } from "@/shared/ui/facets";
@@ -189,6 +195,7 @@ export function CatalogPage({
   const drones = useDrones();
   const dispatches = useDispatches();
   const svc = useServices();
+  const names = useSystemNames();
   const attached = useAttached();
   const { drones: repo } = svc;
   // Search, sort and facets are URL state: the URL is the single truth, changes navigate with a
@@ -309,8 +316,9 @@ export function CatalogPage({
   );
   const sorted = useMemo(() => {
     const { sort } = search;
+    const byName = (a: Drone, b: Drone) => names.of(a).localeCompare(names.of(b));
     const list = [...results];
-    if (sort === "name") list.sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === "name") list.sort(byName);
     else if (sort === "updated") list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     else if (sort === "reported")
       list.sort((a, b) => (lastReport.get(b.id) ?? "").localeCompare(lastReport.get(a.id) ?? ""));
@@ -319,11 +327,11 @@ export function CatalogPage({
         (a, b) =>
           evidenceOf(b).confirmed - evidenceOf(a).confirmed ||
           evidenceOf(b).figures - evidenceOf(a).figures ||
-          a.name.localeCompare(b.name),
+          byName(a, b),
       );
-    else list.sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name));
+    else list.sort((a, b) => a.domain.localeCompare(b.domain) || byName(a, b));
     return list;
-  }, [results, search, lastReport]);
+  }, [results, search, lastReport, names]);
   const active = useMemo(
     () => activeFilters(f, setF, (k) => opts.makers.label.get(k) ?? k),
     [f, setF, opts],

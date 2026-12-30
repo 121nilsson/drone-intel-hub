@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { relationDemotionInForce } from "@/entities/drone/relation-auto";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { Btn } from "@/shared/ui/primitives";
 
 /**
@@ -11,6 +11,7 @@ import { Btn } from "@/shared/ui/primitives";
 export function PutBackRelation({ target }: { target: string }) {
   const svc = useServices();
   const attached = useAttached();
+  const names = useSystemNames();
   const cut = target.lastIndexOf("/");
   const [droneId, claimId] = [target.slice(0, cut), target.slice(cut + 1)];
   const claim = useDrones()
@@ -24,7 +25,8 @@ export function PutBackRelation({ target }: { target: string }) {
       disabled={!attached}
       onClick={() => {
         const back = svc.catalog.restoreRelation(droneId, claimId);
-        if (back) toast.success(`Put back on ${back.name}. It is yours: the system leaves it.`);
+        if (back)
+          toast.success(`Put back on ${names.of(back)}. It is yours: the system leaves it.`);
         else toast.error("Not put back: the relation has changed, or an entry is gone.");
       }}
     >

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import { CounterpartsPage } from "@/features/counterparts/counterparts-page";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const drone = (id: string, over: Partial<Drone> = {}): Drone => ({
   id,
@@ -25,6 +26,7 @@ const drone = (id: string, over: Partial<Drone> = {}): Drone => ({
 const catalog = [drone("Alpha"), drone("Bravo", { counterpartIds: ["Delta"] }), drone("Delta")];
 const nav = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useDrones: () => catalog,
   useDispatches: () => [],
   useAttached: () => true,

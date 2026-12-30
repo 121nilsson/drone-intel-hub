@@ -38,6 +38,7 @@ import {
   type EventsSearch,
   type MinOutlets,
 } from "./search";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 const NONE: readonly Incident[] = [];
 
@@ -364,6 +365,7 @@ function FilterBar({
   onChange: (c: Parameters<typeof withSearch>[1]) => void;
   onClear: (() => void) | undefined;
 }) {
+  const called = useSystemNames();
   const { kinds, weapons, countries, systems, outlets } = useMemo(
     () => filterOptions(all ?? NONE, filters),
     [all, filters],
@@ -436,7 +438,7 @@ function FilterBar({
           <option value="">Any system, or none linked</option>
           {withChosen(systems, filters.system).map((o) => (
             <option key={o.value} value={o.value}>
-              {names.get(o.value) ?? o.value} ({o.n})
+              {called.text({ id: o.value, name: names.get(o.value) ?? o.value })} ({o.n})
             </option>
           ))}
         </Select>

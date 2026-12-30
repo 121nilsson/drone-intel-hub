@@ -11,6 +11,7 @@ import {
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { undoVerifierPathHold } from "@/shared/infra/verification/verifier-paths.functions";
 import { LedgerPage, type LedgerFilter } from "@/features/autonomy/ledger-page";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 vi.mock("@/shared/infra/autonomy/autonomy.functions", () => ({
   fetchLedgerPage: vi.fn(),
@@ -31,6 +32,7 @@ const restoreOperator = vi.fn();
 const reviewClaim = vi.fn();
 const getDrone = vi.fn();
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useServices: () => ({
     catalog: {
       restoreCounterpart,

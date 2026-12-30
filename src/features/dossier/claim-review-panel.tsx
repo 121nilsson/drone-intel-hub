@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ClaimIssue, SpecAttribute } from "@/entities/drone/types";
 import { specIdentity } from "@/entities/drone/claim-review";
-import { useDrones, useServices } from "@/shared/infra/use-services";
+import { useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { correctionMark, describeCorrection } from "@/shared/ui/correction";
@@ -28,6 +28,7 @@ export function ClaimReviewPanel({
 }) {
   const svc = useServices();
   const drones = useDrones();
+  const names = useSystemNames();
   const [issue, setIssue] = useState<ClaimIssue | null>(null);
   const [correct, setCorrect] = useState("");
   const [target, setTarget] = useState("");
@@ -189,7 +190,7 @@ export function ClaimReviewPanel({
               filed under{" "}
               {movedToDrone && (
                 <>
-                  {movedToDrone.name}
+                  {names.of(movedToDrone)}
                   {" · "}
                 </>
               )}
@@ -228,7 +229,7 @@ export function ClaimReviewPanel({
                 .filter((d) => d.id !== droneId)
                 .map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name}
+                    {names.text(d)}
                   </option>
                 ))}
             </Select>

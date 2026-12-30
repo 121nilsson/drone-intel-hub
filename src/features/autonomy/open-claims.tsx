@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { useDrones } from "@/shared/infra/use-services";
 import { DataTable, type Column } from "@/shared/ui/data-table";
-import { SourceRef } from "@/shared/ui/links";
+import { ShownName, SourceRef } from "@/shared/ui/links";
 import { Panel, StandingTag, Tag } from "@/shared/ui/primitives";
 import { splitSourceLabel } from "@/shared/ui/source-label";
 import { claimsWithMostEffect, WAIT, type OpenClaim } from "./uncertain-claims";
@@ -31,7 +31,7 @@ const columns: readonly Column<OpenClaim>[] = [
           params={{ id: c.droneId }}
           className="hover:text-primary hover:underline"
         >
-          {c.droneName}
+          <ShownName id={c.droneId} name={c.droneName} />
         </Link>{" "}
         <span className="text-muted-foreground">· {c.specLabel}</span>
         <span className="block text-xs font-normal text-muted-foreground">

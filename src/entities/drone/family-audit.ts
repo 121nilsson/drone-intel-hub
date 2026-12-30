@@ -1,6 +1,6 @@
 import { phoneticKey, phoneticText } from "./name-key";
 import { declined, parentListing, storedEdges } from "./system-hierarchy";
-import type { AliasClaim, Drone } from "./types";
+import type { AliasClaim, Drone, NameOf } from "./types";
 
 /**
  * What the catalogue's families look like they should be, read from its names alone. Nothing is
@@ -93,7 +93,11 @@ const isDesignation = (alias: string) => /\p{L}[\s-]?\d{2,}/u.test(alias);
 const openAliases = (d: Drone): AliasClaim[] =>
   (d.aliasClaims ?? []).filter((c) => !c.review && c.status === "verified");
 
-export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
+export function familyProposals(
+  catalog: readonly Drone[],
+  /** What the reasons call an entry. The names themselves are always read as stored. */
+  nameOf: NameOf = (d) => d.name,
+): FamilyProposal[] {
   const out: FamilyProposal[] = [];
   const families = new Map<string, Drone[]>();
 
@@ -132,7 +136,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
         kind: "family_class",
         id: `family_class:${f.id}`,
         droneId: f.id,
-        reason: `${variants.map((v) => v.name).join(", ")} are numbered after it`,
+        reason: `${variants.map(nameOf).join(", ")} are numbered after it`,
       });
   }
 
@@ -147,7 +151,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
         id: `variant_link:${v.id}:${f.id}`,
         sourceId: v.id,
         targetId: f.id,
-        reason: `${v.name} is numbered after ${f.name}`,
+        reason: `${nameOf(v)} is numbered after ${nameOf(f)}`,
       });
     }
   }
@@ -171,7 +175,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
           alias: c.alias,
           cause: "other_entry",
           ...(c.auto || c.demotedAuto ? { held: true as const } : {}),
-          reason: `"${c.alias}" is the name of ${owner.name}; filed here, its reports land on ${d.name}`,
+          reason: `"${c.alias}" is the name of ${nameOf(owner)}; filed here, its reports land on ${nameOf(d)}`,
         });
       } else if (family && isDesignation(c.alias)) {
         out.push({
@@ -181,7 +185,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
           aliasClaimId: c.id,
           alias: c.alias,
           cause: "designation",
-          reason: `"${c.alias}" is a designation; on the ${d.name} family it files that model's reports under the whole family`,
+          reason: `"${c.alias}" is a designation; on the ${nameOf(d)} family it files that model's reports under the whole family`,
         });
       }
     }
@@ -224,7 +228,7 @@ export function familyProposals(catalog: readonly Drone[]): FamilyProposal[] {
         id: `merge:${keep.id}:${merge.id}`,
         keepId: keep.id,
         mergeId: merge.id,
-        reason: `${merge.name} answers to ${shared} of the same names as ${keep.name}`,
+        reason: `${nameOf(merge)} answers to ${shared} of the same names as ${nameOf(keep)}`,
       });
     }
   }

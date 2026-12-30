@@ -23,7 +23,7 @@ import { undoArchiveLook } from "@/shared/infra/ingest/archive-look.functions";
 import { undoMakerQuote } from "@/shared/infra/identity/maker-quotes.functions";
 import { releaseReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
-import { useDrones, useSources } from "@/shared/infra/use-services";
+import { useDrones, useSources, useSystemNames } from "@/shared/infra/use-services";
 import type { LedgerFacets, LedgerState } from "@/shared/contracts/ledger-repo";
 import { HEARTBEAT_EVENT_KINDS } from "@/shared/contracts/verification";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
@@ -103,7 +103,9 @@ export function LedgerPage({
   // Asking for a kind of run by name asks to see its runs.
   const changesOnly = !runs && !isHeartbeat(kind);
   const drones = useDrones();
-  const targetName = target ? drones.find((d) => d.id === target)?.name : undefined;
+  const names = useSystemNames();
+  const targetEntry = target ? drones.find((d) => d.id === target) : undefined;
+  const targetName = targetEntry && names.of(targetEntry);
   const [facets, setFacets] = useState<LedgerFacets | null>(null);
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [events, setEvents] = useState<AutonomyEvent[]>([]);

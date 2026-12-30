@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
 import { SpecTable } from "@/features/dossier/spec-table";
 import type { ClaimSelection } from "@/features/dossier/provenance-types";
+import { STORED_NAMES } from "./fixtures/stored-names";
+
+vi.mock("@/shared/infra/use-services", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSystemNames: () => STORED_NAMES,
+}));
 
 vi.mock("@/features/dossier/provenance-sheet", () => ({
   ProvenanceSheet: ({ selection }: { selection: ClaimSelection | null }) =>

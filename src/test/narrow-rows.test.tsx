@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Procurement } from "@/entities/procurement/types";
 import { ProcurementPage } from "@/features/procurement/procurement-page";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const state = vi.hoisted(() => ({ procurements: [] as unknown[] }));
 
@@ -17,6 +18,7 @@ vi.mock("@/shared/infra/use-procurements", () => ({
 }));
 vi.mock("@/shared/infra/use-services", async (original) => ({
   ...(await original<object>()),
+  useSystemNames: () => STORED_NAMES,
   useDrones: () => [],
   useDispatches: () => [],
   useAttached: () => true,

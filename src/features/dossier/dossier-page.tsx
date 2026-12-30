@@ -12,6 +12,7 @@ import {
   useAttached,
   useDispatches,
   useHydrated,
+  useSystemNames,
 } from "@/shared/infra/use-services";
 import { useProcurements } from "@/shared/infra/use-procurements";
 import { resolveRelations } from "@/entities/drone/system-hierarchy";
@@ -78,6 +79,7 @@ export function DossierPage({ id }: { id: string }) {
   const procurements = useProcurements();
   const svc = useServices();
   const attached = useAttached();
+  const names = useSystemNames();
   // A link to an entry that was merged into another opens the entry it answers to.
   const stored = svc.drones.list();
   const shown = useMemo(() => canonicalId(id, new Map(stored.map((x) => [x.id, x]))), [id, stored]);
@@ -121,6 +123,7 @@ export function DossierPage({ id }: { id: string }) {
       // store has actually been read.
       <Loading label="Loading system…" />
     );
+  const original = names.original(d.id);
   return (
     <DossierImages>
       <div
@@ -140,7 +143,7 @@ export function DossierPage({ id }: { id: string }) {
                 />
               }
             >
-              {d.name} {d.cyrillic && <span className="text-muted-foreground">{d.cyrillic}</span>}
+              {names.of(d)} {original && <span className="text-muted-foreground">{original}</span>}
             </PageTitle>
             <p className="max-w-3xl text-sm text-muted-foreground">{whatItIs(d)}</p>
 
@@ -193,7 +196,7 @@ export function DossierPage({ id }: { id: string }) {
           <>
             <Panel id="specs" icon={ListFilter} title="Consensus specifications">
               <SpecTable drone={d} catalog={drones} />
-              <AddSpecForm droneId={d.id} droneName={d.name} specs={d.specs} />
+              <AddSpecForm droneId={d.id} droneName={names.of(d)} specs={d.specs} />
             </Panel>
             <div className="grid items-start gap-4 lg:grid-cols-3">
               <PayloadsPanel drone={d} payloadFacts={payloadSpecs(d)} />

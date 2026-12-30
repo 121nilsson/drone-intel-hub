@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { AliasClaim, Drone } from "@/entities/drone/types";
 import { claimKey } from "@/entities/drone/claim-review";
 import { splitSuggestion } from "@/entities/drone/variant-split";
-import { useServices } from "@/shared/infra/use-services";
+import { useServices, useSystemNames } from "@/shared/infra/use-services";
 import { Btn, Eyebrow } from "@/shared/ui/primitives";
 
 /**
@@ -23,6 +23,7 @@ export function VariantSplitPanel({
   onClose: () => void;
 }) {
   const svc = useServices();
+  const names = useSystemNames();
   const navigate = useNavigate();
   const suggestion = useMemo(() => splitSuggestion(drone, claim.id), [drone, claim.id]);
   const [aliasIds, setAliasIds] = useState(() => new Set(suggestion.aliasIds));
@@ -52,7 +53,7 @@ export function VariantSplitPanel({
         toast.error("Not split: the entry or the alias has changed. Reload and try again.");
         return;
       }
-      toast.success(`${created.name} is now its own entry, a variant of ${drone.name}`);
+      toast.success(`Split into an entry of its own, a variant of ${names.of(drone)}`);
       onClose();
       void navigate({ to: "/systems/$id", params: { id: created.id } });
     } catch (error) {
@@ -63,8 +64,8 @@ export function VariantSplitPanel({
   return (
     <div className="space-y-3 inset-panel p-3 font-sans text-sm">
       <p>
-        Make <strong>{claim.alias}</strong> its own entry, a variant of {drone.name}. What is ticked
-        moves with it and stays here as moved, so it can be returned.
+        Make <strong>{claim.alias}</strong> its own entry, a variant of {names.of(drone)}. What is
+        ticked moves with it and stays here as moved, so it can be returned.
       </p>
       {aliases.length > 0 && (
         <fieldset className="space-y-1">

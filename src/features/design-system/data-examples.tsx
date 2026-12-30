@@ -5,7 +5,13 @@ import { ShareBar } from "@/shared/ui/share-bar";
 import { ContractRow, SupplierCountryLabel } from "@/shared/ui/contracts";
 import { JobStatusView } from "@/shared/ui/job-status-panel";
 import { Sparkline } from "@/shared/ui/primitives";
-import { ExploreLink, ExternalSourceLink, SystemChip, SourceRef } from "@/shared/ui/links";
+import {
+  ExploreLink,
+  ExternalSourceLink,
+  ShownName,
+  SystemChip,
+  SourceRef,
+} from "@/shared/ui/links";
 import { ReviewSource } from "@/shared/ui/review-source";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import type { Drone } from "@/entities/drone/types";
@@ -156,10 +162,11 @@ export const data: Example[] = [
     <RelatedDisclosure edges={edges} />,
   ],
   [
-    "SystemChip · TranslateButton",
+    "SystemChip · ShownName · TranslateButton",
     "Static previews. No navigation or model request.",
     <div inert className="flex flex-wrap items-center gap-3">
       <SystemChip id="example" name="Example system" />
+      <ShownName id="example" name="Example system" />
       <TranslateButton text="Example report" />
     </div>,
   ],

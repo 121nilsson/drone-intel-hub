@@ -14,6 +14,7 @@ import { LinksPage } from "@/features/links/links-page";
 import { withTab, type LinksSearch } from "@/features/links/links-state";
 import { SupplyChainPage } from "@/features/supply-chain/supply-chain-page";
 import { deal, drone, part } from "./link-graph-fixtures";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const store = vi.hoisted(() => ({
   attached: true,
@@ -22,6 +23,7 @@ const store = vi.hoisted(() => ({
   posts: vi.fn(),
 }));
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useAttached: () => store.attached,
   useDrones: () => store.drones,
   useProcurementList: () => store.deals,

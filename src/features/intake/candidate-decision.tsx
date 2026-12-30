@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { useDrones, useServices } from "@/shared/infra/use-services";
+import { useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { Input, Select } from "@/shared/ui/fields";
 import { Btn } from "@/shared/ui/primitives";
 import { mergeInto, promote, recordMention } from "@/shared/infra/ingest/pipeline";
@@ -21,6 +21,7 @@ export function CandidateDecision({
 }) {
   const svc = useServices();
   const drones = useDrones();
+  const names = useSystemNames();
   const e = c.extraction;
 
   return (
@@ -54,7 +55,7 @@ export function CandidateDecision({
         <option value="">-- Select system to merge into --</option>
         {drones.map((d) => (
           <option key={d.id} value={d.id}>
-            {d.name}
+            {names.text(d)}
           </option>
         ))}
       </Select>
@@ -64,7 +65,7 @@ export function CandidateDecision({
         onClick={() => {
           mergeInto(c, target, svc);
           svc.candidates.update(c.id, { resolvedBy: "analyst" });
-          const targetName = drones.find((d) => d.id === target)?.name ?? target;
+          const targetName = names.of({ id: target, name: target });
           toast("Merged into existing system", {
             description: targetName,
           });

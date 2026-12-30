@@ -6,6 +6,12 @@ import type { QueueStanding } from "@/entities/drone/queue-standing";
 import { CandidateRow } from "@/features/intake/candidate-row";
 import { QueueBreakdown } from "@/features/intake/queue-breakdown";
 import type { StandingGroup } from "@/features/intake/queue-plan";
+import { STORED_NAMES } from "./fixtures/stored-names";
+
+vi.mock("@/shared/infra/use-services", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useSystemNames: () => STORED_NAMES,
+}));
 
 afterEach(cleanup);
 

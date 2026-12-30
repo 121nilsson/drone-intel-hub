@@ -5,6 +5,7 @@ import type { Drone } from "@/entities/drone/types";
 import { FamiliesPage } from "@/features/families/families-page";
 import { MisfiledNames } from "@/features/families/misfiled-names";
 import { fetchVariantSupport } from "@/shared/infra/identity/variant-support.functions";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const drone = (id: string, over: Partial<Drone> = {}): Drone => ({
   id,
@@ -35,6 +36,7 @@ const catalog = [
 ];
 const linkSystems = vi.fn(async () => ({}));
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useServices: () => ({ catalog: { linkSystems } }),
   useDrones: () => catalog,
   useAttached: () => true,

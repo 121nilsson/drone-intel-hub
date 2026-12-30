@@ -11,7 +11,7 @@ import {
 import { contractsForDrone } from "@/entities/procurement/match";
 import type { Procurement } from "@/entities/procurement/types";
 import { useProcurements } from "@/shared/infra/use-procurements";
-import { useAttached, useDrones } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useSystemNames } from "@/shared/infra/use-services";
 import { countryText } from "@/entities/normalization/country";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { DataTable, type Column } from "@/shared/ui/data-table";
@@ -152,6 +152,7 @@ export function ProcurementPage({
 }) {
   const procurements = useProcurements();
   const drones = useDrones();
+  const shownNames = useSystemNames();
   const attached = useAttached();
   useRememberedSearch("procurement", url, setUrl);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -184,8 +185,9 @@ export function ProcurementPage({
       reportedAt: (p: Procurement) =>
         p.announcedAt ?? (p.sourceId ? reportDates[p.sourceId] : undefined),
       ofSystem: (p: Procurement) => ofSystem.has(p.id),
+      nameOf: shownNames.of,
     };
-  }, [orgs, witnesses, reportDates, procurements, system, drones]);
+  }, [orgs, witnesses, reportDates, procurements, system, drones, shownNames]);
   // One row per deal: the same contract told by five outlets is one contract, counted.
   const grouped = useMemo(() => deals(procurements), [procurements]);
   const all = useMemo(() => {
@@ -237,7 +239,7 @@ export function ProcurementPage({
   const buyers = state.buyers.map(asBuyerKey);
   const buyerLabel = (key: string) =>
     names.get(key) ?? key.replace(/^[^:]*:/, "").replace(/_/g, " ");
-  const systemName = system?.name ?? state.system;
+  const systemName = system ? shownNames.of(system) : state.system;
   const chips = (key: ListKey, values: string[], label: (v: string) => string): ActiveFilter[] =>
     values.map((v) => ({
       id: `${key}-${v}`,

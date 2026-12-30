@@ -5,6 +5,7 @@ import type {
   RelationKind,
   SpecAttribute,
   SystemRelationClaim,
+  NameOf,
 } from "./types";
 
 /**
@@ -210,6 +211,7 @@ export function relationProblem(
   target: Drone,
   kind: string,
   catalog: readonly Drone[],
+  nameOf: NameOf = (d) => d.name,
 ): string | undefined {
   if (!isRelationKind(kind)) return `"${kind}" is not a stored relation kind`;
   if (source.id === target.id) return "an entry cannot be related to itself";
@@ -224,11 +226,11 @@ export function relationProblem(
     (kind === "variant_of" || kind === "derived_from") &&
     lineage(target, catalog).some((d) => d.id === source.id)
   )
-    return `${target.name} already descends from ${source.name}`;
+    return `${nameOf(target)} already descends from ${nameOf(source)}`;
   // One family per entry: a second parent would quietly replace the first in variantOfId.
   const parent = storedEdges(source).find((e) => e.kind === "variant_of");
   if (kind === "variant_of" && parent && parent.to !== target.id)
-    return `${source.name} is already a variant of another entry; unlink that first`;
+    return `${nameOf(source)} is already a variant of another entry; unlink that first`;
   return undefined;
 }
 

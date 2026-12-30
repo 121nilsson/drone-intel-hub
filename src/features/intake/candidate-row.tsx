@@ -2,6 +2,7 @@ import { useState } from "react";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import type { Candidate } from "@/entities/drone/types";
 import type { QueueStanding } from "@/entities/drone/queue-standing";
+import { useSystemNames } from "@/shared/infra/use-services";
 import { CandidateCard } from "./candidate-card";
 import type { LikelySystem } from "./candidate-facts";
 import { rowSummary } from "./queue-plan";
@@ -26,7 +27,8 @@ export function CandidateRow({
   now: number;
 }) {
   const [open, setOpen] = useState(false);
-  const row = rowSummary(c, system, outlets, standing, now);
+  const names = useSystemNames();
+  const row = rowSummary(c, system, outlets, standing, now, names.of);
   return (
     <DisclosureRow
       size="sm"

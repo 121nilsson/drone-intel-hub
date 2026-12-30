@@ -1,3 +1,4 @@
+import type { NameOf } from "@/entities/drone/types";
 import { buyersOf, isBuyerKey } from "@/entities/procurement/buyer-key";
 import { DEAL_KINDS, type DealKind } from "@/entities/procurement/deal-kind";
 import type { DealStage } from "@/entities/procurement/deal-facts";
@@ -47,6 +48,8 @@ export interface DealReading {
   reportedAt: (p: Procurement) => string | undefined;
   /** Whether a record is of the wanted system, for a page that knows its other names and entries. */
   ofSystem?: ((p: Procurement) => boolean) | undefined;
+  /** What the page calls a system, for the search. */
+  nameOf?: NameOf | undefined;
 }
 
 const PLAIN: DealReading = {
@@ -183,7 +186,10 @@ export function matchesDeal(d: Deal, state: ProcurementState, read: DealReading 
   )
     return false;
   const q = state.q.trim().toLowerCase();
-  return !q || d.records.some((p) => procurementHaystack(p, read.country(p)).includes(q));
+  const found = (p: Procurement) =>
+    procurementHaystack(p, read.country(p)).includes(q) ||
+    !!(p.systemIds ?? []).some((id) => read.nameOf?.({ id, name: "" }).toLowerCase().includes(q));
+  return !q || d.records.some(found);
 }
 
 /** A key as it is, and a buyer's name from an older link as its key. */

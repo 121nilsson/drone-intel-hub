@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { catalogueView } from "@/entities/drone/identity-group";
+import { systemNames } from "@/entities/drone/system-label";
 import { Ctx } from "./services-context";
 
 export type { Services } from "./services-context";
@@ -41,6 +42,18 @@ export function useDrones() {
     (f) => drones.subscribe(f),
     () => catalogueView(drones.list()),
     () => catalogueView(seed.drones),
+  );
+}
+/**
+ * What to call each system on a page (entities/drone/system-label.ts). For showing, searching and
+ * sorting: what is matched, compared or written uses the entry's own `name`.
+ */
+export function useSystemNames() {
+  const { drones, seed } = useServices();
+  return useSyncExternalStore(
+    (f) => drones.subscribe(f),
+    () => systemNames(drones.list()),
+    () => systemNames(seed.drones),
   );
 }
 export function useCandidates() {

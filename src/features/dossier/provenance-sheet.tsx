@@ -8,7 +8,12 @@ import { claimSourceUnit } from "@/entities/normalization/claim-source-unit";
 import { displayUnit } from "@/entities/normalization/units";
 import { ExternalSourceLink, SourceRef } from "@/shared/ui/links";
 import type { SpecAttribute, SpecClaim } from "@/entities/drone/types";
-import { useDispatches, useServices, useSources } from "@/shared/infra/use-services";
+import {
+  useDispatches,
+  useServices,
+  useSources,
+  useSystemNames,
+} from "@/shared/infra/use-services";
 import {
   Sheet,
   SheetContent,
@@ -42,6 +47,7 @@ export function ProvenanceSheet({
   const dispatches = useDispatches();
   const sources = useSources();
   const svc = useServices();
+  const names = useSystemNames();
   const claim = selection?.claim;
   const dispatch = claim?.sourceId
     ? dispatches.find((d) => d.id === claim.sourceId || d.externalId === claim.sourceId)
@@ -157,7 +163,7 @@ export function ProvenanceSheet({
                 search={{ q: droneName }}
                 className="block font-mono text-xs text-primary hover:underline"
               >
-                All posts mentioning {droneName} →
+                All posts mentioning {names.of({ id: droneId, name: droneName })} →
               </Link>
             </div>
           </>

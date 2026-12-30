@@ -1,5 +1,5 @@
 import { canonicalId } from "@/entities/drone/identity-group";
-import type { Drone } from "@/entities/drone/types";
+import type { Drone, NameOf } from "@/entities/drone/types";
 
 /** Every stored entry by the id a post can carry, retired and merged ones included. */
 export const systemsById = (stored: readonly Drone[]): ReadonlyMap<string, Drone> =>
@@ -21,3 +21,15 @@ export function linkedSystems(
   }
   return [...seen].map(([id, name]) => ({ id, name }));
 }
+
+/** What a search for a system's posts finds it by: the name it is shown by and every one of its own. */
+export const searchedNames = (
+  drones: readonly Drone[],
+  nameOf: NameOf,
+): ReadonlyMap<string, string> =>
+  new Map(
+    drones.map((d) => [
+      d.id,
+      [nameOf(d), d.name, d.cyrillic ?? "", ...d.aliases].join(" | ").toLowerCase(),
+    ]),
+  );

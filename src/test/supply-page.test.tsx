@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import { SupplyChainPage } from "@/features/supply-chain/supply-chain-page";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const drone = (id: string, over: Partial<Drone> = {}): Drone => ({
   id,
@@ -38,6 +39,7 @@ const catalog = [
   ),
 ];
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useAttached: () => true,
   useDrones: () => catalog,
 }));

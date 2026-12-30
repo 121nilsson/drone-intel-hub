@@ -4,9 +4,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import type { SystemPicture } from "@/entities/media/system-picture";
 import { CatalogCard } from "@/features/catalog/catalog-rows";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const fetchMediaAssets = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/infra/media/media.functions", () => ({ fetchMediaAssets }));
+vi.mock("@/shared/infra/use-services", () => ({ useSystemNames: () => STORED_NAMES }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }));

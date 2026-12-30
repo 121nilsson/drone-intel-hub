@@ -2,16 +2,17 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { duplicateReadOf } from "@/entities/drone/duplicate-jury";
+import type { NameOf } from "@/entities/drone/types";
 import type {
   DuplicateGroupStanding,
   DuplicatePairStanding,
 } from "@/entities/drone/duplicate-standing";
-import { useServices } from "@/shared/infra/use-services";
+import { useServices, useSystemNames } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Select } from "@/shared/ui/fields";
 import { Btn, Panel } from "@/shared/ui/primitives";
 
-const pairLabel = (p: DuplicatePairStanding) => `${p.a.name} and ${p.b.name}`;
+const pairLabel = (p: DuplicatePairStanding, nameOf: NameOf) => `${nameOf(p.a)} and ${nameOf(p.b)}`;
 
 /** What the duplicate jury last did with an undecided pair, in a clause. */
 function juryNote(p: DuplicatePairStanding): string {
@@ -55,6 +56,7 @@ export function DuplicatesPanel({
   keptApart: readonly DuplicatePairStanding[];
 }) {
   const svc = useServices();
+  const names = useSystemNames();
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<string | null>(null);
   const [merging, setMerging] = useState(false);
@@ -99,12 +101,12 @@ export function DuplicatesPanel({
           return (
             <li key={dup.key} className="grid min-w-0 gap-3 p-4 md:grid-cols-[minmax(0,1fr)_18rem]">
               <div className="min-w-0 text-sm">
-                <p className="font-semibold">{dup.name}</p>
+                <p className="font-semibold">{names.of(dup.drones[0]!)}</p>
                 <p className="text-xs text-muted-foreground">{dup.reasons.join("; ")}</p>
                 <ul className="mt-1 space-y-0.5 text-xs">
                   {pairs.map((p) => (
                     <li key={`${p.a.id}|${p.b.id}`}>
-                      <span className="font-medium">{pairLabel(p)}: </span>
+                      <span className="font-medium">{pairLabel(p, names.text)}: </span>
                       {p.standing === "merge_ready"
                         ? `will be merged by the next identity run: ${p.reason}`
                         : `undecided: ${p.reason}.${juryNote(p)}`}
@@ -130,11 +132,11 @@ export function DuplicatesPanel({
                   value={target}
                   onChange={(e) => setTargets((prev) => ({ ...prev, [dup.key]: e.target.value }))}
                   className="w-full"
-                  aria-label={`System to keep for ${dup.name}`}
+                  aria-label={`System to keep for ${names.of(dup.drones[0]!)}`}
                 >
                   {dup.drones.map((d) => (
                     <option key={d.id} value={d.id}>
-                      Keep: {d.name} ({d.id})
+                      Keep: {names.of(d)} ({d.id})
                     </option>
                   ))}
                 </Select>
@@ -179,7 +181,7 @@ export function DuplicatesPanel({
             <ul className="space-y-1 text-xs">
               {keptApart.map((p) => (
                 <li key={`${p.a.id}|${p.b.id}`}>
-                  <span className="font-medium">{pairLabel(p)}: </span>
+                  <span className="font-medium">{pairLabel(p, names.text)}: </span>
                   <span className="text-muted-foreground">{p.reason}</span>
                   {markNote(p)}
                 </li>

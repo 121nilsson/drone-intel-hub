@@ -7,10 +7,14 @@ import { EventsPage } from "@/features/incidents/events-page";
 import type { EventsSearch } from "@/features/incidents/search";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { incident, overview, place } from "./incident-ui-fixtures";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const fetchIncidents = vi.hoisted(() => vi.fn());
 const posts = vi.hoisted((): { id: string }[] => []);
-vi.mock("@/shared/infra/use-services", () => ({ useDispatches: () => posts }));
+vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
+  useDispatches: () => posts,
+}));
 vi.mock("@/shared/infra/incidents/incidents.functions", () => ({ fetchIncidents }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, params, search, children, ...rest }: Record<string, unknown>) => (

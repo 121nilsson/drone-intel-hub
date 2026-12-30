@@ -7,7 +7,7 @@ import { imageAlt, startsBlurred } from "@/entities/media/gallery";
 import { entryIds, pictureNote, systemPictures, withLinked } from "@/entities/media/system-picture";
 import { mediaUrl } from "@/entities/media/types";
 import { cn } from "@/lib/utils";
-import { useDispatches } from "@/shared/infra/use-services";
+import { useDispatches, useSystemNames } from "@/shared/infra/use-services";
 import { CountryBadge } from "@/shared/ui/country-badge";
 import { grouped } from "@/shared/ui/format";
 import { useImageBlur, useLinkedPictures, useSystemPicture } from "@/shared/ui/media";
@@ -56,6 +56,7 @@ export function SystemPanel({
   options: readonly Drone[];
   onPick: (id: string) => void;
 }) {
+  const names = useSystemNames();
   const evidence = evidenceOf(d);
   const headlines = headlineFigures(d, 2);
   return (
@@ -66,7 +67,7 @@ export function SystemPanel({
         <div className="min-w-0 flex-1 space-y-2">
           <h2 className="text-xl font-semibold">
             <Link to="/systems/$id" params={{ id: d.id }} className="hover:text-primary">
-              {d.name}
+              {names.of(d)}
             </Link>
           </h2>
           <div className="flex flex-wrap gap-1.5">

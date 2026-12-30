@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import type { Drone } from "@/entities/drone/types";
-import { useServices } from "@/shared/infra/use-services";
+import { useServices, useSystemNames } from "@/shared/infra/use-services";
 import { SourceRef } from "@/shared/ui/links";
 import { Btn, Eyebrow } from "@/shared/ui/primitives";
 
@@ -12,12 +12,13 @@ import { Btn, Eyebrow } from "@/shared/ui/primitives";
  */
 export function RetiredNotice({ drone }: { drone: Drone }) {
   const svc = useServices();
+  const names = useSystemNames();
   const auto = drone.retiredAuto;
   const held = drone.specs.flatMap((s) => s.claims.map((c) => ({ label: s.label || s.key, c })));
   const events = drone.reportedEvents ?? [];
   return (
     <div className="space-y-3">
-      <h1 className="text-3xl font-semibold md:text-4xl">{drone.name}</h1>
+      <h1 className="text-3xl font-semibold md:text-4xl">{names.of(drone)}</h1>
       <div className="inset-panel p-3 text-sm" role="status">
         <Eyebrow>Retired by the system</Eyebrow>
         <p className="mt-1">
@@ -49,7 +50,7 @@ export function RetiredNotice({ drone }: { drone: Drone }) {
         <Btn
           onClick={() => {
             const back = svc.catalog.restoreEntry(drone.id);
-            if (back) toast(`${back.name} is in the catalogue again`);
+            if (back) toast(`${names.of(back)} is in the catalogue again`);
             else toast.error("That entry is not retired.");
           }}
         >

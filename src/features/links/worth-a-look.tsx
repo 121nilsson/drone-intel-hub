@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { findings, FINDINGS_READ, type Finding } from "@/entities/link-graph/findings";
+import { FINDINGS_READ, type Finding } from "@/entities/link-graph/findings";
 import type { LinkGraph } from "@/entities/link-graph/types";
 import { Btn, EmptyState, Tag } from "@/shared/ui/primitives";
 import { EARLIER_USE, nodeText } from "./link-text";
+import { shownFindings, type ShownGraph } from "./use-link-graph";
 import { NodeHeading, NodeMark, RowButton } from "./node-look";
 
 /** Makers named on a row. */
@@ -14,11 +15,11 @@ export function WorthALook({
   onExplore,
   onCompare,
 }: {
-  graph: LinkGraph;
+  graph: ShownGraph;
   onExplore: (id: string) => void;
   onCompare: (a: string, b: string) => void;
 }) {
-  const found = useMemo(() => findings(graph), [graph]);
+  const found = useMemo(() => shownFindings(graph), [graph]);
   if (!found.length)
     return (
       <EmptyState>

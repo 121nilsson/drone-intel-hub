@@ -30,6 +30,7 @@ import { useConsensusOptions } from "./figure-change";
 import { FigureDetails, Standing } from "./figure-details";
 import { useClaimSheet } from "./use-claim-sheet";
 import { grouped, groupedSpread } from "@/shared/ui/format";
+import { useSystemNames } from "@/shared/infra/use-services";
 
 interface Tile {
   key: string;
@@ -50,7 +51,11 @@ const REASONS = 2;
 export function CapabilitiesPanel({ drone, catalog }: { drone: Drone; catalog: readonly Drone[] }) {
   const options = useConsensusOptions(drone);
   const { chips, sheet } = useClaimSheet(drone, options);
-  const family = useMemo(() => familyFigures(drone, catalog, options), [drone, catalog, options]);
+  const names = useSystemNames();
+  const family = useMemo(
+    () => familyFigures(drone, catalog, options, names.of),
+    [drone, catalog, options, names.of],
+  );
   const own = useMemo(() => (family ? [] : capabilities(drone, options)), [family, drone, options]);
   const shared = useMemo(() => (family ? familyHeadlines(family, MAX_CAPABILITIES) : []), [family]);
   const tiles: Tile[] = family
@@ -68,7 +73,7 @@ export function CapabilitiesPanel({ drone, catalog }: { drone: Drone; catalog: r
       ? shared.flatMap((a) =>
           a.lines.flatMap((l) => {
             const reason = l.consensus.unconfirmed ? unconfirmedReason(l.spec) : undefined;
-            return reason ? [{ label: `${a.spec.label} (${l.name})`, reason }] : [];
+            return reason ? [{ label: `${a.spec.label} (${names.of(l)})`, reason }] : [];
           }),
         )
       : own.flatMap((c): { label: string; reason: UnconfirmedReason }[] =>

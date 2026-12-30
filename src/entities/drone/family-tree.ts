@@ -1,7 +1,7 @@
 import { evidenceOf } from "./evidence";
 import { familyProposals, type FamilyProposal } from "./family-audit";
 import { declined, storedEdges } from "./system-hierarchy";
-import type { Drone } from "./types";
+import type { Drone, NameOf } from "./types";
 
 /**
  * The catalogue's families as trees: every entry that others descend from, with its variants under
@@ -25,9 +25,9 @@ export interface FamilyTree {
   suggested: number;
 }
 
-const byName = (a: FamilyNode, b: FamilyNode) =>
+const byName = (nameOf: NameOf) => (a: FamilyNode, b: FamilyNode) =>
   Number(!!a.suggestion) - Number(!!b.suggestion) ||
-  a.drone.name.localeCompare(b.drone.name, undefined, { numeric: true });
+  nameOf(a.drone).localeCompare(nameOf(b.drone), undefined, { numeric: true });
 
 /**
  * The parent of every entry that has one, by the rule of `parentOf` (system-hierarchy.ts) and from
@@ -53,6 +53,8 @@ function parents(catalog: readonly Drone[], byId: ReadonlyMap<string, Drone>): M
 export function familyTrees(
   catalog: readonly Drone[],
   proposals: readonly FamilyProposal[] = familyProposals(catalog),
+  /** The names the trees are sorted by. */
+  nameOf: NameOf = (d) => d.name,
 ): FamilyTree[] {
   const byId = new Map(catalog.map((d) => [d.id, d]));
   const parent = parents(catalog, byId);
@@ -88,7 +90,7 @@ export function familyTrees(
         children: [],
         suggestion: s,
       })),
-    ].sort(byName),
+    ].sort(byName(nameOf)),
   });
   const all = (n: FamilyNode): FamilyNode[] => n.children.flatMap((c) => [c, ...all(c)]);
   return catalog
@@ -108,6 +110,6 @@ export function familyTrees(
       (a, b) =>
         b.variants - a.variants ||
         b.suggested - a.suggested ||
-        a.root.drone.name.localeCompare(b.root.drone.name),
+        nameOf(a.root.drone).localeCompare(nameOf(b.root.drone)),
     );
 }

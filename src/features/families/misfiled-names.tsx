@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { FAMILY_WORK, familyProposals, familyWorkKey } from "@/entities/drone/family-audit";
-import { useAttached, useDrones, useServices } from "@/shared/infra/use-services";
+import { useAttached, useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { SystemChip } from "@/shared/ui/links";
 import { Btn, ListRow, Panel, Tag } from "@/shared/ui/primitives";
 import { useAct } from "./use-act";
@@ -14,9 +14,10 @@ export function MisfiledNames() {
   const attached = useAttached();
   const drones = useDrones();
   const { busy, act } = useAct();
+  const names = useSystemNames();
   const open = useMemo(
-    () => familyProposals(drones).filter((p) => p.kind === "alias_conflict"),
-    [drones],
+    () => familyProposals(drones, names.text).filter((p) => p.kind === "alias_conflict"),
+    [drones, names],
   );
   const byId = useMemo(() => new Map(drones.map((d) => [d.id, d])), [drones]);
   if (!attached || !open.length) return null;

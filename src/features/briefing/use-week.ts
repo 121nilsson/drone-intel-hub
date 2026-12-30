@@ -15,7 +15,7 @@ import {
 import { weekReports } from "@/features/briefing/week-reports";
 import { tallyWeek, type TalliedPost, type WeekTally } from "@/features/briefing/week-tally";
 import { whyReported } from "@/features/briefing/why-reported";
-import { useDispatches, useProcurementList } from "@/shared/infra/use-services";
+import { useDispatches, useProcurementList, useSystemNames } from "@/shared/infra/use-services";
 
 /** The numbers of the tiles for one week, the same way for both weeks. */
 const kpiCounts = (tally: WeekTally, figures: WeekFigures): KpiCounts => ({
@@ -44,6 +44,7 @@ export function useWeek({
   resolve: (id: string) => string | undefined;
 }) {
   const dispatches = useDispatches();
+  const names = useSystemNames();
   const procurements = useProcurementList();
   const span: Span = useMemo(() => ({ from: now - WEEK_MS, to: Infinity }), [now]);
   const spanBefore: Span = useMemo(() => ({ from: now - 2 * WEEK_MS, to: now - WEEK_MS }), [now]);
@@ -89,8 +90,9 @@ export function useWeek({
         drones,
         figures: figures.rows,
         events: events.rows,
+        nameOf: names.of,
       }),
-    [dispatches, span, resolve, drones, figures, events],
+    [dispatches, span, resolve, drones, figures, events, names],
   );
   const why = useMemo(() => {
     const bought = new Set(

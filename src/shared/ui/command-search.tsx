@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ArrowRight, Search } from "lucide-react";
-import { useDrones, useServices } from "@/shared/infra/use-services";
+import { useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { droneHaystack } from "@/shared/infra/storage/local-repository";
 import { cn } from "@/lib/utils";
 import {
@@ -40,6 +40,7 @@ export function CommandSearch({
   trigger: ReactNode;
 }) {
   const drones = useDrones();
+  const names = useSystemNames();
   const { attached } = useServices();
   const [q, setQ] = useState("");
   const [at, setAt] = useState(0);
@@ -55,14 +56,14 @@ export function CommandSearch({
       : [];
   const systems: Hit[] = searching
     ? drones
-        .filter((d) => droneHaystack(d).includes(needle))
+        .filter((d) => droneHaystack(d, names.of(d)).includes(needle))
         .slice(0, 8)
         .map((d) => ({
           kind: "system",
           key: `s:${d.id}`,
           id: d.id,
-          name: d.name,
-          sub: d.cyrillic ?? "",
+          name: names.of(d),
+          sub: names.original(d.id) ?? "",
           domain: d.domain,
           origin: d.origin,
         }))

@@ -2,35 +2,38 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { changedDate } from "@/entities/drone/event-date-repair";
 import { countryName } from "@/entities/normalization/country";
+import type { NameOf } from "@/entities/drone/types";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
-import { useAttached, useServices } from "@/shared/infra/use-services";
+import { useAttached, useServices, useSystemNames } from "@/shared/infra/use-services";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn } from "@/shared/ui/primitives";
 import { repairRemovals, type RepairRemoval } from "./repair-removals";
 
-const what = (r: RepairRemoval): string => {
-  if (r.kind === "counterpart") return `${r.name}: counterpart link to ${r.otherId}`;
-  if (r.kind === "operator") return `${r.name}: used by ${countryName(r.code)}`;
+const what = (r: RepairRemoval, nameOf: NameOf): string => {
+  const system = "droneId" in r ? nameOf({ id: r.droneId, name: r.name }) : r.name;
+  if (r.kind === "counterpart")
+    return `${system}: counterpart link to ${nameOf({ id: r.otherId, name: r.otherId })}`;
+  if (r.kind === "operator") return `${system}: used by ${countryName(r.code)}`;
   if (r.kind === "labels") {
     const rows = [...r.labels.claims, ...r.labels.notes];
     const outlets = [...new Set(rows.map((x) => x.source))].join(", ");
-    return `${r.name}: outlet and date of its starting data, ${rows.length} in all (${outlets})`;
+    return `${system}: outlet and date of its starting data, ${rows.length} in all (${outlets})`;
   }
   if (r.kind === "event_date") {
     const n = r.dated.was.length;
     const joined = n > 1 ? `, which made ${n} events one` : "";
-    return `${r.name}: event dated ${changedDate(r.dated)}${joined}`;
+    return `${system}: event dated ${changedDate(r.dated)}${joined}`;
   }
   if (r.kind === "deal_links") {
     const { systemNames, systemIds } = r.links;
-    return `Deal of ${r.name}: filed under ${(systemNames ?? systemIds ?? []).join(", ")}`;
+    return `Deal of ${system}: filed under ${(systemNames ?? systemIds ?? []).join(", ")}`;
   }
   if (r.kind === "component") {
     const { part, model, evidence } = r.part;
-    return `${r.name}: part "${part}${model ? ` (${model})` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
+    return `${system}: part "${part}${model ? ` (${model})` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
   }
   const { name, quantity, evidence } = r.observation;
-  return `${r.name}: payload "${name}${quantity !== undefined ? ` × ${quantity}` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
+  return `${system}: payload "${name}${quantity !== undefined ? ` × ${quantity}` : ""}"${evidence ? ` (“${evidence}”)` : ""}`;
 };
 
 /**
@@ -42,6 +45,7 @@ const what = (r: RepairRemoval): string => {
 export function RepairRemoved({ event }: { event: AutonomyEvent }) {
   const svc = useServices();
   const attached = useAttached();
+  const names = useSystemNames();
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState(false);
   const removals = repairRemovals(event.before);
@@ -79,7 +83,7 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
       return;
     }
     setDone((prev) => new Set(prev).add(r.key));
-    toast(`Put back on ${"company" in back ? `the deal of ${back.company}` : back.name}`);
+    toast(`Put back on ${"company" in back ? `the deal of ${back.company}` : names.of(back)}`);
   };
 
   return (
@@ -97,7 +101,7 @@ export function RepairRemoved({ event }: { event: AutonomyEvent }) {
       <ul className="space-y-1 text-xs">
         {removals.map((r) => (
           <li key={r.key} className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{what(r)}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{what(r, names.of)}</span>
             <Btn
               size="sm"
               variant="ghost"

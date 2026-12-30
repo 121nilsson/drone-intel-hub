@@ -4,7 +4,7 @@ import { isProductionStandard } from "./alias-policy";
 import { designationRelation } from "./designation";
 import { canonicalId, catalogueView, retiredInForce } from "./identity-group";
 import { numeralKey, phoneticKey, trailingNumeral } from "./name-key";
-import type { Candidate, Drone } from "./types";
+import type { Candidate, Drone, NameOf } from "./types";
 
 /**
  * Why a pending candidate is still in the triage queue, and what resolves it. The queue's rules
@@ -308,6 +308,8 @@ export interface StandingContext {
    * model could not settle then ages out after the first asking. Undefined reads as "one may be".
    */
   secondReader?: boolean | undefined;
+  /** What the sentences call an entry; its own name unless a page says otherwise. */
+  nameOf?: NameOf | undefined;
   /** The `queue_drain` switch. Off, only a low-confidence candidate ages out (the old rule). */
   drain?: boolean | undefined;
 }
@@ -334,6 +336,8 @@ function when(due: number, now: number): string {
  */
 export function queueStandings(ctx: StandingContext): Map<string, QueueStanding> {
   const drain = ctx.drain ?? true;
+  const nameOf: NameOf = ctx.nameOf ?? ((d) => d.name);
+  const called = (d: Drone | undefined) => d && nameOf(d);
   const view = catalogueView(ctx.drones);
   const visible = new Set(view.map((d) => d.id));
   const byId = new Map(ctx.drones.map((d) => [d.id, d]));
@@ -393,7 +397,7 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
       } else if (!c.adjudicatedAt && c.nameMatchedAt) {
         out.set(
           c.id,
-          make("known_name", KNOWN_NAME_SENTENCE(byId.get(canonicalId(matchId, byId))?.name)),
+          make("known_name", KNOWN_NAME_SENTENCE(called(byId.get(canonicalId(matchId, byId))))),
         );
       } else if (!c.adjudicatedAt) {
         out.set(
@@ -480,7 +484,8 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
 
     if (c.refusedEntryId) {
       const due = at(LONG_AGE_OUT_MS);
-      const entry = byId.get(canonicalId(c.refusedEntryId, byId))?.name ?? "the entry of that name";
+      const entry =
+        called(byId.get(canonicalId(c.refusedEntryId, byId))) ?? "the entry of that name";
       out.set(
         c.id,
         make(
@@ -507,7 +512,10 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
     }
     const named = drain ? nameMatchOf(c, ownNames) : undefined;
     if (named) {
-      out.set(c.id, make("known_name", KNOWN_NAME_SENTENCE(named.name)));
+      out.set(
+        c.id,
+        make("known_name", KNOWN_NAME_SENTENCE(called(byId.get(named.id)) ?? named.name)),
+      );
       continue;
     }
     const due = at(LONG_AGE_OUT_MS);

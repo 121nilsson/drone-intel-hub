@@ -21,6 +21,7 @@ import {
   useServices,
   useSources,
   useAttached,
+  useSystemNames,
 } from "@/shared/infra/use-services";
 import type { DetectedLanguage } from "@/entities/normalization/language";
 import { detectLanguagePreD0 } from "@/entities/normalization/language-legacy";
@@ -31,7 +32,7 @@ import { EVENT_KIND_LABEL, dayText, incidentPlaceText } from "@/shared/ui/event-
 import { getSyncState } from "@/shared/infra/sources/source-sync.functions";
 import { fetchDispatchCounts, fetchPostsBySource } from "@/shared/infra/storage/store.functions";
 import type { Drone } from "@/entities/drone/types";
-import { linkedSystems, systemsById } from "@/features/dispatches/linked-systems";
+import { linkedSystems, searchedNames, systemsById } from "@/features/dispatches/linked-systems";
 import { alsoInText, duplicatesOf, foldDuplicates } from "@/features/dispatches/duplicates";
 import { loadedRows, tabCounts } from "@/features/dispatches/feed-counts";
 import {
@@ -440,16 +441,8 @@ export function DispatchesPage({
 
   // Names a post is linked under, so a search for "Geran-2" also finds the posts the pipeline
   // attached to that system by an alias or its Cyrillic name, not only those that spell it out.
-  const systemNames = useMemo(
-    () =>
-      new Map(
-        drones.map((d) => [
-          d.id,
-          [d.name, d.cyrillic ?? "", ...d.aliases].join(" | ").toLowerCase(),
-        ]),
-      ),
-    [drones],
-  );
+  const names = useSystemNames();
+  const systemNames = useMemo(() => searchedNames(drones, names.of), [drones, names]);
   // The stored entries, not the view: a post can still carry the id of an entry merged since.
   const stored = svc.drones.list();
   const systems = useMemo(() => systemsById(stored), [stored]);

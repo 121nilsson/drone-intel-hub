@@ -6,6 +6,7 @@ import type { MediaAsset } from "@/entities/media/types";
 import { ImagesPage } from "@/features/images/images-page";
 import { parseImagesSearch, type ImagesSearch } from "@/features/images/search";
 import type { ImagePage, PeopleFilterReport } from "@/shared/contracts/image-library";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -25,7 +26,12 @@ const drones = vi.hoisted(() => [
 ]);
 vi.mock("@/shared/infra/use-services", () => {
   const services = { drones: { list: () => drones } };
-  return { useAttached: () => true, useDrones: () => drones, useServices: () => services };
+  return {
+    useSystemNames: () => STORED_NAMES,
+    useAttached: () => true,
+    useDrones: () => drones,
+    useServices: () => services,
+  };
 });
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/systems/d1">{children}</a>,

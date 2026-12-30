@@ -1061,6 +1061,9 @@ export interface ReferenceCard {
   specs?: ExtractedSpec[];
 }
 
+/** What a page calls a system. Code here that words a sentence for one is given it (system-label.ts). */
+export type NameOf = (d: Pick<Drone, "id" | "name">) => string;
+
 export interface Drone {
   id: string;
   name: string;

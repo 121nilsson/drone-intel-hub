@@ -6,11 +6,13 @@ import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { CapabilitiesPanel } from "@/features/dossier/capabilities-panel";
 import { PictureTimeline } from "@/features/dossier/picture-timeline";
 import { WhoSaysSo } from "@/features/dossier/who-says-so";
+import { STORED_NAMES } from "./fixtures/stored-names";
 
 const NONE: never[] = [];
 const fetchPostsAbout = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/infra/storage/store.functions", () => ({ fetchPostsAbout }));
 vi.mock("@/shared/infra/use-services", () => ({
+  useSystemNames: () => STORED_NAMES,
   useDispatches: () => NONE,
   useSources: () => NONE,
 }));
