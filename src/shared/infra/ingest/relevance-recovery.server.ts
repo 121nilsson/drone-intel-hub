@@ -128,7 +128,8 @@ export async function runRelevanceRecovery(opts: { now?: Date } = {}): Promise<R
       ).cap;
       const found = learnableTerms(posts(), {
         isStop,
-        gateMatches: (w) => DRONE_HINT.test(w) || (catalogPattern?.test(w) ?? false),
+        // The words come in lower case, and the gate wants a Latin name with its capital.
+        gateMatches: (w) => DRONE_HINT.test(w) || (catalogPattern?.test(w.toUpperCase()) ?? false),
         known: active,
         barred: new Set([...state.barred, ...report.withdrawn]),
       });

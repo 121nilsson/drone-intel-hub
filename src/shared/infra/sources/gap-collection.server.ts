@@ -33,7 +33,11 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { gapDailySearches } from "@/shared/infra/config.server";
 import { openNextChecks } from "@/shared/infra/dossier-brief";
 import { collectSource } from "@/shared/infra/ingest/collect";
-import { buildCatalogPattern, gateVerdict } from "@/shared/infra/ingest/ingest-relevance";
+import {
+  buildCatalogPattern,
+  gateVerdict,
+  type CatalogueNames,
+} from "@/shared/infra/ingest/ingest-relevance";
 import { learnedNegativeKeys, notASystemName } from "@/shared/infra/ingest/pipeline";
 import { CORROBORATION_MIN_CONFIDENCE } from "@/shared/infra/ingest/auto-triage";
 import { serverServices } from "@/shared/infra/server-services.server";
@@ -223,7 +227,7 @@ interface Context {
   /** The catalogue as readers see it: a merged entry answers to its donors' names too. */
   view: readonly Drone[];
   archivedUrls: Set<string>;
-  pattern: RegExp | null;
+  pattern: CatalogueNames | null;
   search: WebSearch;
   isPublic: (host: string) => Promise<boolean>;
   extract: (html: string, url: string) => Promise<string | null>;

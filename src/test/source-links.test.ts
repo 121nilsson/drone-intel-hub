@@ -242,7 +242,7 @@ describe("the fetch test", () => {
   ]);
 
   it("does not take general news for drone news", () => {
-    // The pipeline's gate keeps all four: "EW" matches the end of "new", "crew", "few" and "view".
+    // "EW" also ends "new", "crew", "few" and "view".
     const news = ["A new tax bill", "The crew was saved", "Few voters turned out", "In our view"];
     expect(count(news)).toEqual({ parsed: 4, onTopic: 0, naming: 0 });
     // "бла" is a UAV on its own and three letters of "region", "cloudy" and "thank".

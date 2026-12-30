@@ -158,9 +158,12 @@ export async function processPending(
       // A post the relevance recovery sent back (a reader named a system in it) is analysed
       // whatever the gate says: the gate is what it is correcting, and the pipeline's own verdict
       // on it stands.
-      const gate = d.relevanceCheck?.recovered
-        ? { relevant: true, admittedBy: undefined }
-        : gateVerdict(postText(d), catalogPattern);
+      // So is a post read again that gave a system: turning it away would take back what it gave
+      // without a new reading.
+      const gate =
+        d.relevanceCheck?.recovered || (d.reanalyze && d.droneIds?.length)
+          ? { relevant: true, admittedBy: undefined }
+          : gateVerdict(postText(d), catalogPattern);
       const isRelevant = gate.relevant;
       try {
         if (!isRelevant) {

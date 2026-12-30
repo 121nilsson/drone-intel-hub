@@ -193,6 +193,16 @@ describe("isStale / requeueStale", () => {
 });
 
 describe("processPending with a re-analysis", () => {
+  it("reads a post that gave a system again though the gate would now turn it away", async () => {
+    const text = "The weapon flew 40 km.";
+    const gave = post({ id: "gave", status: "pending", reanalyze: true, text });
+    const none = post({ id: "none", status: "pending", reanalyze: true, text, droneIds: [] });
+    const { dispatches, deps } = setup([gave, none], matched);
+    await processPending(dispatches, deps);
+    expect(gave.status).toBe("processed");
+    expect(none.status).toBe("irrelevant");
+  });
+
   it("replaces the post's earlier claims and candidates instead of adding to them", async () => {
     const rows = [post()];
     const { dispatches, deps, drones, candidates } = setup(rows, matched);

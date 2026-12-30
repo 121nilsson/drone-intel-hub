@@ -120,8 +120,7 @@ type Adoption =
 
 /**
  * Judges the posts of a fetch test. Stricter than the pipeline's gate, which must not miss a post:
- * there "EW" also matches the end of "new" and "crew", "бла" (UAV) the inside of "область" (region),
- * and a system's name the inside of a word, so half of a general news feed can pass. Here names are whole words, written as catalogued.
+ * here a system's name counts only as catalogued, with no ending, plural or other script.
  */
 export function topicCounter(
   drones: readonly Drone[],
@@ -134,11 +133,9 @@ export function topicCounter(
     ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...names].join("|")})(?![\\p{L}\\p{N}])`, "u")
     : null;
   const namesSystem = (t: string) => named?.test(t) ?? false;
-  const about = (t: string) =>
-    DRONE_HINT.test(t.replace(/\p{L}ew\b/giu, " ").replace(/(?<=\p{L})бла|бла(?=\p{L})/giu, " "));
   return (texts) => ({
     parsed: texts.length,
-    onTopic: texts.filter((t) => about(t) || namesSystem(t)).length,
+    onTopic: texts.filter((t) => DRONE_HINT.test(t) || namesSystem(t)).length,
     naming: texts.filter(namesSystem).length,
   });
 }
