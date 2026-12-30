@@ -116,6 +116,24 @@ describe("splitting a variant out of an entry", () => {
     );
   });
 
+  it("does not make a second entry of one that is merged into this", async () => {
+    const drones = await storedDrones([
+      pac3(),
+      {
+        ...pac3(),
+        id: "mse",
+        name: "PAC-3 MSE",
+        aliasClaims: [],
+        specs: [],
+        mergedInto: "pac-3-3f04",
+      },
+    ]);
+    await expect(splitVariant("pac-3-3f04", ["alias-pak3mse"], [], { drones }, AT)).rejects.toThrow(
+      "PAC-3 MSE is an entry merged into this one",
+    );
+    expect(drones.list()).toHaveLength(2);
+  });
+
   it("refuses an alias the entry does not have", async () => {
     const drones = await storedDrones([pac3()]);
     expect(await splitVariant("pac-3-3f04", ["alias-none"], [], { drones }, AT)).toBeUndefined();

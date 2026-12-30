@@ -213,10 +213,11 @@ _The gate itself is not built._ A session that had not written the plan for it t
   after each one, and in 10.1 % looked at every 25. From 2 of 63 on it is 15.6 % and 12.5 %.
 - **`stampVotes` runs after every few questions**, so a cap belongs to the run and not to the stamping, and closing
   is never capped. A vote has no undo on the Ledger page, only a hold has.
-- **A way round it exists already.** When the other system is merged into an entry that holds its name as
-  a candidate alias, the name is lost (`unionAliasClaims` in `src/entities/drone/identity-group.ts`). The sentence then
-  names nobody, another rule holds the claim, and the vote confirms it. It happened when Reaper was merged into MQ-9
-  Reaper: 14 claims, all right by their quotes. To be mended before the gate.
+- **A way round it, mended the same day.** When the other system was merged into an entry that held its name
+  as a candidate alias, the name was lost (`unionAliasClaims` in `src/entities/drone/identity-group.ts`). The sentence then
+  named nobody, another rule held the claim, and the vote confirmed it. It happened when Reaper was merged into MQ-9
+  Reaper: 14 claims, all right by their quotes. A merged entry's own name is now always a name of the entry it
+  went into, unless an analyst rejected it or it is a bare "Block 5".
 
 The second one is read at every stamping of the votes, as for the votes it has. So the vote closes by itself when
 the record goes over budget. The audit per rule cannot be what closes it, since a person answers it. Known limit:
