@@ -118,7 +118,7 @@ export function ensureClaimIds(drone: Drone): Drone {
  * in even if the check called it an outlier. An applied correction comes next: an implausible
  * figure is out, and a unit slip counts at its corrected value even if the check, which saw the
  * slipped figure, called it an outlier. After those, a claim the deterministic checks rejected
- * (the quote is not in the post, the unit or bounds fail, the sentence names another system) is
+ * (the quote is not in the post, the unit or bounds fail, the figure is another target's) is
  * out, and so is an uncertain one the second reader contradicted where its controls earn it an
  * objection (`readerObjects`). A claim they could not settle ("uncertain") is otherwise decided per
  * spec by `claimGrade`.
@@ -143,10 +143,13 @@ export type ClaimGrade = "confirmed" | "unconfirmed" | "unchecked";
 /**
  * Rules that say the value is no property of the system, whoever the sentence is about: no figure in
  * it, an ordered count, a programme's number, a carried thing's range, the
- * limits of a class of drones, the wrong end of a span, a muzzle velocity, a part's price, a radius.
+ * limits of a class of drones, the wrong end of a span, a muzzle velocity, a part's price, a radius, one
+ * flight, a planned figure.
  * The second reader was built to settle whom a figure belongs to. Asked about these it answers that the post says so, which is true
  * and beside the point: it had confirmed ten such claims on 2026-12-25, all wrong ("less than 24
  * months" to build as endurance, 400 ordered missiles as a load).
+ * `one_flight` was left out until 2026-12-30, and 19 of the 20 figures the vote had confirmed past it were
+ * one flight's. `plan` is out on purpose: it reads the whole sentence, and 38 of 68 were right.
  * `identity.namesake` is here for the same reason: the reader is asked whether the post gives Orca
  * this figure, and it does, only of another maker's Orca. It had confirmed 11
  * of the 30 values the rule took back on 2026-12-28.
@@ -157,6 +160,9 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
   "attribute_words.sentence_tail",
   "attribute_words.traded_count",
   "attribute_words.program_figure",
+  "attribute_words.programme_money",
+  "attribute_words.planned_figure",
+  "attribute_words.one_flight",
   "attribute_words.class_figure",
   "attribute_words.other_end",
   "attribute_words.muzzle_velocity",

@@ -96,6 +96,16 @@ export function createPostgresVerificationRepo(): VerificationRepo {
       );
     },
 
+    async postsNeverLookedAt(limit) {
+      const rows = await db()<{ id: string }[]>`
+    select id from dispatches
+     where status = 'processed' and coalesce(data->>'text', '') <> ''
+       and data->'textReader' is null and data->'archiveLook' is null
+     order by created_at desc, id
+     limit ${limit}`;
+      return rows.map((r) => r.id);
+    },
+
     async askedClaimIds(entailmentVersion, kind) {
       const rows = kind
         ? await db()<{ claim_id: string }[]>`select claim_id from verifier_controls

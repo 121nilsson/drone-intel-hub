@@ -117,8 +117,14 @@ import type { VerifierRule } from "./verification-rules";
  * under the other's attribute ("60 km on land and up to 8 km on water" as 8 km on land); before, a sentence
  * that named both was not judged. A flight or combat radius is no range ("flight radius up to 110
  * km"). Three of the 17 wrong among 200 confirmed values read on 2026-12-29.
+ * 38: stricter in three places, and in one a refusal becomes a doubt. One flight told as a feat ("a two-way
+ * speed of 727 km/h", "flew 1,700 nautical miles") is held beside a capability word too, and for speed and altitude;
+ * a planned figure ("a planned range of 400 km") and a billion as a unit's price are held; and no reader's
+ * vote confirms any of them, nor `one_flight`, which it had lifted 20 times and 19 of them wrongly. A
+ * sentence that names another entry and not this one is uncertain and no longer rejected: 53 of 60 such claims
+ * read by hand were this system's own.
  */
-export const VERIFIER_VERSION = "deterministic-37";
+export const VERIFIER_VERSION = "deterministic-38";
 
 interface CheckInput {
   kind: VerificationKind;

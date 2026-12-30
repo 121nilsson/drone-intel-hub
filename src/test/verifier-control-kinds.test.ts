@@ -279,6 +279,7 @@ function fakeRepo(posts: PostTextRow[], seed: ControlRecord[] = []) {
     postTexts: async (ids) => posts.filter((p) => ids.includes(p.id)),
     postsMentioning: async () => [],
     postsFiledUnder: async () => [],
+    postsNeverLookedAt: async () => [],
     askedClaimIds: async (v, kind) =>
       controls
         .filter((c) => c.entailmentVersion === v && (!kind || c.kind === kind))

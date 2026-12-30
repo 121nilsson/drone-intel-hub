@@ -36,6 +36,12 @@ describe("why a claim is unconfirmed and what it waits for", () => {
     });
   });
 
+  it("tells an unnamed system from a table with several columns", () => {
+    const why = (rule: string) => claimReason(claim({ checks: [check("identity", rule)] }))!.why;
+    expect(why("identity.no_name")).toBe("the quoted sentence does not name this system");
+    expect(why("identity.table_columns")).toMatch(/several columns/);
+  });
+
   it("waits for the reader's vote once the reader backs it", () => {
     const r = claimReason(claim({ entailment: reading("supported") }))!;
     expect(r.waitsFor).toBe("reader_vote");

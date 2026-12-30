@@ -96,7 +96,11 @@ unmanned or counter-drone. What limits it was measured on 2026-12-22, at 252 of 
 none, about half (53 %, 44 to 61, sample of 120) are only mentioned in our
 posts, 22 % are not systems of their own, and about 9 % have a figure that was not read or was lost.
 Of the 216 with only unconfirmed ones, 70 wait for the second reader's vote in their stratum. So
-votes and new sources move the number; reading the whole archive again does not.
+votes and new sources move the number; reading the whole archive again does not. What is worth reading
+again is picked without a model since 2026-12-30 (switch `archive_look`,
+`src/shared/infra/ingest/archive-look.server.ts`): the old page filter cut a quarter of an article's text
+away (219 pages fetched again: 336 measured figures became 446), and the re-read of old pipeline versions
+only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
 
 1. **Verifier paths, known gaps**: the loop `verification:paths` (switch `verifier_path_brake`)
    measures each pass path of the identity check on constructed errors and holds one that is proven
@@ -118,6 +122,13 @@ votes and new sources move the number; reading the whole archive again does not.
    reader read a verified value only when it had been uncertain or audited; it now reads them all, last
    in its queue, and holds what it contradicts as unconfirmed
    (`src/entities/drone/reader-hold.ts`, switch `reader_hold`), on a record earned on known answers.
+   One flight, a planned figure and a programme's billion are held since 2026-12-30, and no reader's vote
+   lifts them (`ABOUT_THE_FIGURE`, `src/entities/drone/claim-review.ts`): the vote had confirmed 20 figures the
+   verifier had flagged as one flight's, 19 of them wrong. A sentence that names another entry and not this
+   one is now a doubt and no longer a rejection (53 of 60 were this system's own). Read by models that saw
+   neither the verdict nor the rule, on posts the rules were not written from, confirmed figures went from
+   83.0 to 86.1 % right (127 and 125 read, weighted by rule; the gain is 0.6 to 6.3 points). That sample
+   leans on the rare rules and a stricter reading, so do not compare its level with the 8.5 % above.
 2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
    `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
    that a matching Wikidata item also states into a known answer (`eval_corpus` with origin

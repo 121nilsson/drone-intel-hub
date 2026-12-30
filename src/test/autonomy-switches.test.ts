@@ -74,6 +74,7 @@ describe("autonomy switch definitions", () => {
       "ai_verifier_vote",
       "alias_drain",
       "analytics_history",
+      "archive_look",
       "autocorrect",
       "brief_refresh",
       "degraded_reread",
