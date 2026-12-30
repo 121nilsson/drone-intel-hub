@@ -3,6 +3,7 @@ import { phoneticKey } from "@/entities/drone/name-key";
 import type { CatalogDecision } from "@/shared/infra/ingest/ingest-reports";
 import { ProviderOutageError, type Adjudicator } from "@/shared/contracts/ai";
 import { mergeInto, promote, type PipelineDeps } from "./pipeline";
+import { otherMediumThan } from "./pipeline-triage";
 import {
   AGE_OUT_BELOW,
   AGE_OUT_MS,
@@ -34,8 +35,10 @@ import { canonicalIdOf, catalogueOf } from "@/shared/infra/catalog-view";
  *    family, and a match whose entry no longer exists is released as a new name.
  * 2. CORROBORATION. A new system name the AI reported from two or more independent outlets is
  *    promoted (or merged, if the catalog meanwhile has it). A reading rule 1 refused as the entry
- *    of that name takes no part: the name is all this rule looks at. Repetition across sources is better
- *    evidence than one model's confidence, which is what the single-post promote gate relies on.
+ *    of that name takes no part: the name is all this rule looks at. Where one post of the group calls
+ *    the name a craft of another medium than the entry that has it, rule 1 decides instead.
+ *    Repetition across sources is better evidence than one model's confidence, which is what the
+ *    single-post promote gate relies on.
  *    Outlets count by their measured precision (outlet-record.ts): a pair of outlets with a real
  *    track record carries the evidence bar, while two feeds that only ever repost fall below it.
  *    With the drain on, a name an independent reference lists as missing from the catalogue is
@@ -243,12 +246,23 @@ export async function autoTriage(
 
   /** Takes the match off and says why, so the name is read as a new one from now on. */
   const release = (c: Candidate, note: string, mark: Partial<Candidate>) => {
-    const { matchId: _dropped, ...extraction } = c.extraction;
-    void _dropped;
+    const { matchId, ...extraction } = c.extraction;
+    const key = phoneticKey(extraction.name ?? "");
     d.candidates.update(c.id, {
       ...mark,
       extraction: {
         ...extraction,
+        // Its own mention among the post's systems too, or it is linked to that entry on promotion.
+        ...(extraction.systems
+          ? {
+              systems: extraction.systems.map((s) => {
+                if (s.matchId !== matchId || phoneticKey(s.name) !== key) return s;
+                const { matchId: _dropped, ...mention } = s;
+                void _dropped;
+                return mention;
+              }),
+            }
+          : {}),
         rationale: extraction.rationale ? `${extraction.rationale} · ${note}` : note,
       },
     });
@@ -451,6 +465,33 @@ export async function autoTriage(
     const existing = catalogueOf(d.drones).find((x) =>
       [x.name, x.cyrillic ?? "", ...x.aliases].some((n) => phoneticKey(n) === key),
     );
+    // The name is all these reports share. Where one of them is about another craft, neither the
+    // name nor the number of outlets says which are the entry's: each is asked about on its own.
+    const doubt =
+      existing && group.map((c) => otherMediumThan(d, existing.id, c.raw)).find((why) => why);
+    if (doubt) {
+      for (const c of group) {
+        d.candidates.update(c.id, {
+          // One set aside for want of a second report has it now. A patch is merged, so an
+          // undefined value clears.
+          status: "pending",
+          ...({
+            resolvedBy: undefined,
+            agedOut: undefined,
+            adjudicatedAt: undefined,
+            adjudicatedSecondAt: undefined,
+          } as unknown as object),
+          nameMatchedAt: at,
+          extraction: {
+            ...c.extraction,
+            matchId: existing.id,
+            rationale: c.extraction.rationale ? `${c.extraction.rationale} · ${doubt}` : doubt,
+          },
+        });
+        report.nameMatched++;
+      }
+      return;
+    }
     const best = [...group].sort((a, b) => b.extraction.confidence - a.extraction.confidence)[0]!;
     const targetId = existing?.id ?? promote(best, d).id;
     const readings: NonNullable<CatalogDecision["readings"]> = [];

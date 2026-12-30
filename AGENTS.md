@@ -118,7 +118,10 @@ only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
    namesake's (Boeing's Orca with the figures of CiS's ORKA drone), which `identity.namesake` now holds
    (`src/entities/drone/verification-namesake.ts`): it took back 30 confirmed values, all six among them. It
    was fitted to those six, so a new sample was read on 2026-12-29: 17 of 200 wrong (8.5 %, 5 to 13), none a
-   namesake's. Five were one event shown as a capability, five another variant's figure. The second
+   namesake's. Five were one event shown as a capability, five another variant's figure. Since 2026-12-30
+   `identity.namesake` also holds a post that calls the name a craft of another medium (Saildrone's vessel
+   Spectre under Kronos Aerospace's jet drone), and the pipeline asks the adjudicator before it files such a
+   report on the entry. It held 14 of 1,748 posts, all right, on the posts its wordings were written from. The second
    reader read a verified value only when it had been uncertain or audited; it now reads them all, last
    in its queue, and holds what it contradicts as unconfirmed
    (`src/entities/drone/reader-hold.ts`, switch `reader_hold`), on a record earned on known answers.

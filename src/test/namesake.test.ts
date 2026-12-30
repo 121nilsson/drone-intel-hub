@@ -3,7 +3,7 @@ import { claimGrade } from "@/entities/drone/claim-review";
 import type { Drone, OrganizationLink, SpecClaim } from "@/entities/drone/types";
 import { claimReason } from "@/entities/drone/unconfirmed-reason";
 import { verifyClaim } from "@/entities/drone/verification";
-import { namesakeIn } from "@/entities/drone/verification-namesake";
+import { namesakeIn, otherMediumIn } from "@/entities/drone/verification-namesake";
 import { AT, claim, drone, spec } from "./verifier-rule-cases";
 
 /** A post about another system that only shares the name of the one it is filed under. */
@@ -72,6 +72,16 @@ const catalog: Drone[] = [
   entry("Banderol", "Kronstadt", ["Кронштадт"]),
   entry("Neptune", "Luch Design Bureau"),
   entry("Pantsir", "KBP", []),
+  entry("Spectre", "Kronos Aerospace", ["Saildrone"], { domain: "Air" }),
+  // A maker named like a system says nothing beside a name, so only the medium tells these apart.
+  entry("Saildrone", "Saildrone", [], { domain: "Sea" }),
+  entry("Protector", "Kongsberg", [], { domain: "Land" }),
+  entry("Seagull", "Elbit", [], { domain: "Sea" }),
+  entry("Phantom", undefined, [], { domain: "Air" }),
+  entry("Shrike", "Skyfall", [], { domain: "Air" }),
+  entry("Kestrel", "Baykar", [], { domain: "Sea" }),
+  entry("Halo", "L3Harris", [], { domain: "Land" }),
+  entry("Canopy", "MyDefence", [], { domain: "Land", scope: "counter_uas" }),
 ];
 const by = (name: string) => catalog.find((d) => d.name === name)!;
 const why = (name: string, text: string) => namesakeIn(by(name), text, catalog);
@@ -104,6 +114,68 @@ describe("a post about a namesake", () => {
       why("Taurus", "Випробування вантажного безпілотника FP-985 Taurus, що несе 2 т."),
     ).toContain("a drone");
     expect(why("Taurus", "The Taurus missile and a drone Taurus were shown.")).toBeUndefined();
+  });
+});
+
+describe("a post that calls the name a craft of another medium", () => {
+  it.each([
+    ["Spectre", "Saildrone unveiled a 52-meter uncrewed surface vessel called Spectre this year."],
+    ["Spectre", "The new vessel, called Spectre, is designed to track submarines."],
+    ["Spectre", "Design of Saildrone Spectre medium USV for kinetic missions announced"],
+    ["Spectre", "The Spectre ships of the new version are five times as long."],
+    ["Spectre", "Spectre is a 52-metre unmanned vessel."],
+    ["Spectre", "Saildrone Spectre, a 52-metre uncrewed vessel, will sail in 2027."],
+    ["Spectre", "Spectre is the largest USV built by Saildrone."],
+    ["Spectre", "A vessel called Spectre that will hunt submarines with patrol aircraft."],
+    ["Protector", "новий британський БПЛА Protector RG1 вперше слідкував за кораблем"],
+    ["Protector", "The aircraft, designated Protector RG1, forms part of the fleet."],
+  ])("%s: %s", (name, text) => {
+    expect(why(name, text)).toMatch(/^the post calls .+ a craft .+, and this entry is .+'s, .+$/);
+    expect(otherMediumIn(by(name), text, catalog)).toBe(why(name, text));
+  });
+
+  it.each([
+    [
+      "its own maker is named",
+      "Spectre",
+      "Kronos Aerospace flew Spectre at a vessel. USV Spectre.",
+    ],
+    ["it is also called a craft of its own medium", "Spectre", "UAV Spectre hit the USV Spectre."],
+    ["the vessel is what it hit", "Spectre", "The vessel was hit by Spectre. Spectre sank a ship."],
+    ["a full stop stands between", "Spectre", "It struck the vessel. Spectre flies 1,000 km."],
+    ["a comma stands between", "Spectre", "They showed a vessel, Spectre and a tank."],
+    ["it flies from a ship", "Spectre", "Spectre is launched from ships. Spectre is a jet drone."],
+    ["it stands in a list", "Spectre", "They showed a missile, Spectre, a tank."],
+    ["a bare drone is any medium", "Spectre", "The drone Spectre has a range of 1,000 km."],
+    ["the craft is of its own medium", "Seagull", "The Seagull USV hunts mines."],
+    ["the entry has no maker to differ from", "Phantom", "The vessel called Phantom sailed."],
+  ])("not where %s", (_why, name, text) => {
+    expect(why(name, text)).toBeUndefined();
+  });
+
+  // A craft word beside the name is as often what the system is fired from or at, or a verb.
+  it.each([
+    ["Shrike", "Each Shrike ships with a spare battery and flies 40 km."],
+    ["Shrike", "The company ships Shrike to Ukraine."],
+    ["Shrike", "Shrike is a loitering munition that destroys tanks at 40 km."],
+    ["Shrike", "Shrike is a small munition launched from ships."],
+    ["Shrike", "The Shrike ship trials ended in March; it flew for 13 hours."],
+    ["Shrike", "A munition launched from the vessel, designated Shrike, flew 24 hours."],
+    ["Shrike", "The anti\u2011ship Shrike flies 40 km."],
+    ["Kestrel", "Kestrel is a system that engages aircraft at 25 km."],
+    ["Kestrel", "Germany ordered the counter UAV Kestrel turret."],
+    ["Halo", "комплекс протидії БПЛА Halo збив 20 шахедів на відстані 6 км"],
+    ["Halo", "Станция противодействия БПЛА «Halo» работает на 2 км"],
+    ["Halo", "The Halo UAV defence system has shot down 20 drones."],
+    ["Canopy", "The aircraft, called Canopy, was jammed. UAV Canopy."],
+  ])("not where the craft is something else's: %s: %s", (name, text) => {
+    expect(why(name, text)).toBeUndefined();
+  });
+
+  it("is the only reading a report waits on", () => {
+    const text = "The Striker drone, developed by the Polish company FlyFocus, flies 900 km.";
+    expect(why("STRIKER", text)).toBeDefined();
+    expect(otherMediumIn(by("STRIKER"), text, catalog)).toBeUndefined();
   });
 });
 

@@ -123,8 +123,11 @@ import type { VerifierRule } from "./verification-rules";
  * vote confirms any of them, nor `one_flight`, which it had lifted 20 times and 19 of them wrongly. A
  * sentence that names another entry and not this one is uncertain and no longer rejected: 53 of 60 such claims
  * read by hand were this system's own.
+ * 39: only stricter. A post that calls the name a craft of another medium, and names the entry's maker
+ * nowhere, is about a namesake (verification-namesake.ts): Saildrone's 52-metre vessel Spectre under
+ * Kronos Aerospace's jet drone Spectre.
  */
-export const VERIFIER_VERSION = "deterministic-38";
+export const VERIFIER_VERSION = "deterministic-39";
 
 interface CheckInput {
   kind: VerificationKind;
