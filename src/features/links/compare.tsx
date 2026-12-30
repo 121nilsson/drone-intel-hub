@@ -21,10 +21,12 @@ import { LineMark, NodeHeading, NodeMark, RowButton } from "./node-look";
 import { NodeSearch } from "./node-search";
 import { useFocusAfter } from "./use-focus-after";
 
-/** Which of the two a shared part is only reported on as it was earlier. */
-const earlierOn = (...sides: [LinkNode, readonly LinkEdge[]][]): string => {
-  const were = sides.flatMap(([n, links]) => (wasEarlier(links) ? [n.label] : []));
-  return were.length ? `. Earlier use on ${were.join(" and ")}` : "";
+/** Which of the two had the shared part only earlier, or were parts of the shared system only then. */
+const earlierUse = (...sides: [LinkNode, readonly LinkEdge[]][]): string => {
+  const were = sides.flatMap(([n, links]) => (wasEarlier(links) ? [n] : []));
+  if (!were.length) return "";
+  const names = were.map((n) => n.label).join(" and ");
+  return `. Earlier use ${were[0]!.type === "system" ? "on" : "of"} ${names}`;
 };
 
 /** Two things side by side: what they have in common and how else one leads to the other. */
@@ -239,7 +241,7 @@ function Pair({
                           (s.node.type === "family"
                             ? nodeText(graph, s.node)
                             : `${nodeText(graph, s.node)}, ${plural(s.links, "link")}`) +
-                          earlierOn([a, s.a], [b, s.b])
+                          earlierUse([a, s.a], [b, s.b])
                         }
                         lines={[...sideOf(s, a.id, "a"), ...sideOf(s, b.id, "b")]}
                         onClick={() => openRow({ node: s.node.id })}

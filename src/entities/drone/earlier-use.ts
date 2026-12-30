@@ -24,7 +24,10 @@ const WORDINGS: readonly (readonly [RegExp, RegExp])[] = [
 ];
 /** The quote may take back, doubt or limit what it says of the part. */
 const HEDGED =
-  /(?<!\p{L})(?:not|never|nor|false|den(?:y|ies|ied)|consider(?:ed|ing)?|plan(?:s|ned)?|propos(?:ed|al)|will|would|may|might|could|if|unless|but|except|still|again|now|today|same|some)(?!\p{L})/iu;
+  /(?<!\p{L})(?:not|never|nor|false|den(?:y|ies|ied)|consider(?:ed|ing)?|plan(?:s|ned)?|propos(?:ed|al)|will|would|may|might|could|if|unless|but|except|still|again|now|today|same|some|then|new|newer|upgraded|lost|over|temporar(?:y|ily)|allegedly|reportedly)(?!\p{L})/iu;
+/** Only one sample, version or user of the system is spoken of. */
+const PARTIAL =
+  /(?<!\p{L})(?:one(?! point)|example|sample|captured|crash(?:ed)?|variant|version|model|export|brigade|regiment|battalion|unit|crew)s?(?!\p{L})/iu;
 
 /**
  * Whether a quote says that a system had the part and no more than that. Kyiv Post says the Geran-2
@@ -39,13 +42,15 @@ const HEDGED =
  */
 export function saysEarlier(part: string, quote: string | undefined): boolean {
   const name = part.replace(/\s*\([^()]*\)/g, "").trim();
-  if (!name || !quote || HEDGED.test(quote)) return false;
+  if (!name || !quote || HEDGED.test(quote) || PARTIAL.test(quote)) return false;
   const pieces = quote.toLowerCase().split(name.toLowerCase());
   if (pieces.length !== 2) return false;
   const before = quote.slice(0, pieces[0]!.length);
   const written = quote.slice(before.length, before.length + name.length);
   const after = quote.slice(before.length + name.length);
   if (/[\p{L}\p{N}-]$/u.test(before) || /^[\p{L}\p{N}]/u.test(after)) return false;
+  // Another system may be the one spoken of: "In the Geran-3, the MD-550 has been replaced by …".
+  if (/\p{N}/u.test(before)) return false;
   // A capital that only opens the sentence makes no proper name.
   const opens = /(?:^|[.!?])\s*$/u.test(before);
   if (!/[\p{Lu}\p{N}]/u.test(opens ? written.slice(1) : written)) return false;

@@ -501,6 +501,21 @@ describe("what is worth a look", () => {
     cleanup();
     await open({ tab: "compare", a: "system:kite", b: "system:tern" });
     expect(screen.getByText(/Earlier use on Kite$/)).toBeVisible();
+    cleanup();
+    store.drones = [
+      drone("kite", {
+        name: "Kite",
+        components: [
+          part({ part: "Starlink", evidence: "at one point, Starlink-based control" }),
+          part({ part: "Antenna", model: "X100", evidence: "Kite has an X100" }),
+        ],
+      }),
+    ];
+    store.deals = [];
+    const id = (key: string) =>
+      `part:${componentKey(part(key === "s" ? { part: "Starlink" } : { part: "Antenna", model: "X100" }))}`;
+    await open({ tab: "compare", a: id("s"), b: id("x") });
+    expect(screen.getByText(/Earlier use of Starlink$/)).toBeVisible();
   });
 
   it("says so when there is nothing", async () => {
