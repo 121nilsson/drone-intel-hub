@@ -180,6 +180,14 @@ _Opening the vote (a change of its own, later)_ takes both:
 1. Those its vote would confirm are read blind by two readers, one claim per post, all of them or 100, mixed
    with as many other confirmed claims. A claim counts as another system's when either says so or is unsure.
    At most 5 %. Under 20 to read is too few to tell, and the vote stays closed.
+   **Read on 2026-12-30, and it holds:** neither reader found another system's figure among 25 (an upper bound of
+   11.3 %, reckoned as in 2). The vote would have confirmed 40 claims that day, on 26 posts and 22 systems;
+   in one of the posts another figure was read. 7 more were read that the vote would not confirm, since they come from pages only
+   our own search found: none another system's either. They were mixed with 32 other confirmed claims
+   (one reader was unsure of one) and 7 cases filed under a wrong system on purpose, which both readers
+   caught. An eighth was dropped: its post gives both systems the same figure. What the readers did doubt
+   is the attribute: both in 3 of the 25 (a radar's range as the aircraft's, a video link's distance as range,
+   the altitude a radar range is given for), one of them in 1 more. Of the 32 confirmed ones, both did in 2.
 2. The reader's record on the `named_system` controls
    (`src/entities/drone/real-error-controls.ts`), the same error with a known answer: its bound within
    5 %, all families together, since the largest has 21 answers. Today it has supported 3 of 100, a bound of
@@ -366,4 +374,4 @@ Given in the session that reviewed this plan, and passed on from there.
    would read as two states.
 2. **Step 3a.** The reader's vote may confirm the figures that come back, once both conditions there hold: the blind
    reading and the record on the `named_system` controls. Until then they are unconfirmed. No verifier rule takes a
-   figure out of the count.
+   figure out of the count. The first condition held on 2026-12-30, the second does not yet.
