@@ -6,6 +6,7 @@ import {
   heldForItsFigure,
   isSearchOnly,
   readerHolds,
+  voteClosed,
   waitsForKnownOutlet,
 } from "./claim-review";
 import { readerStance } from "./entailment-verdict";
@@ -30,6 +31,8 @@ export type ConfirmedBy =
   | "reader"
   /** Our own search found it, and no outlet we follow states it. */
   | "known_outlet"
+  /** The reader's vote is not let through yet for the rule that holds it. */
+  | "vote_closed"
   /** Nothing about this claim will: it takes a report that passes the checks. */
   | "new_report";
 
@@ -38,6 +41,7 @@ const NEAREST: readonly ConfirmedBy[] = [
   "image_vote",
   "reader",
   "known_outlet",
+  "vote_closed",
   "new_report",
 ];
 
@@ -57,6 +61,8 @@ function whyOf(claim: SpecClaim, check: VerificationCheck | undefined): string {
   if (check.kind === "identity") {
     if (check.held) return "the way it was matched to this system is on hold";
     switch (check.rule) {
+      case "identity.other_named":
+        return "the sentence names another system and not this one";
       case "identity.table_columns":
         return "it stands in a table with several columns, and the row does not say whose it is";
       case "identity.no_name":
@@ -137,13 +143,16 @@ function waitOf(claim: SpecClaim, undecided: readonly VerificationCheck[]) {
   if (!reading) {
     // A post that has left the archive cannot be read again.
     const gone = undecided.some((c) => c.rule === "evidence_span.post_gone");
-    return { waitsFor: gone ? ("new_report" as const) : ("reader" as const) };
+    if (gone) return { waitsFor: "new_report" as const };
+    return { waitsFor: voteClosed(claim) ? ("vote_closed" as const) : ("reader" as const) };
   }
   const stance = readerStance(reading.verdict);
   if (stance === "supports") {
     // The conditions a vote has besides the reader's record (`stampReaderVotes`).
     if (reading.independence === "checked" && !suspectVoice(claim))
-      return { waitsFor: "reader_vote" as const };
+      return {
+        waitsFor: voteClosed(claim) ? ("vote_closed" as const) : ("reader_vote" as const),
+      };
     return {
       waitsFor: "new_report" as const,
       reader: "the second reader's answer cannot count for this report",
@@ -191,6 +200,8 @@ const WAITS: Record<ConfirmedBy, string> = {
   image_vote: "Waits for the image reader to earn a vote.",
   reader: "Waits for the second reader.",
   known_outlet: "Waits for an outlet the system follows to state the same figure.",
+  vote_closed:
+    "The second reader cannot confirm it yet where the sentence names another system. A report that passes the checks settles it.",
   new_report: "Waits for a report that passes the checks.",
 };
 

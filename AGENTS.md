@@ -125,10 +125,12 @@ only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
    One flight, a planned figure and a programme's billion are held since 2026-12-30, and no reader's vote
    lifts them (`ABOUT_THE_FIGURE`, `src/entities/drone/claim-review.ts`): the vote had confirmed 20 figures the
    verifier had flagged as one flight's, 19 of them wrong. A sentence that names another entry and not this
-   one is now a doubt and no longer a rejection (53 of 60 were this system's own). Read by models that saw
+   one is now a doubt and no longer a rejection (53 of 60 were this system's own), and the reader's vote does
+   not confirm it yet (`VOTE_CLOSED`, same file, has what opens it). Read by models that saw
    neither the verdict nor the rule, on posts the rules were not written from, confirmed figures went from
    83.0 to 86.1 % right (127 and 125 read, weighted by rule; the gain is 0.6 to 6.3 points). That sample
-   leans on the rare rules and a stricter reading, so do not compare its level with the 8.5 % above.
+   leans on the rare rules and a stricter reading, so do not compare its level with the 8.5 % above; it was
+   also measured before that vote was closed, which holds 12 more values.
 2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
    `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
    that a matching Wikidata item also states into a known answer (`eval_corpus` with origin
@@ -150,7 +152,8 @@ only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
    wrong-system controls, and 9 of 25 real claims that are wrong (another attribute, a variant, a
    one-off event). Controls of those kinds are asked and shown on the Autonomy page
    (`src/entities/drone/real-error-controls.ts`) and move no vote. What they should decide waits for
-   their rates: as a gate they may take every vote away. The vote rule also looks after every answer, so a reader
+   their rates: as a gate they may take every vote away. Decided for one kind (2026-12-30): the `named_system`
+   record is a condition for the vote on `identity.other_named`, which is closed until then (not built). The vote rule also looks after every answer, so a reader
    at exactly 5 % passes at some point in 14.8 % of strata by 300 answers; holding that to 5 %
    takes 81 clean answers instead of 59. The owner decides.
 8. **Incidents: placement is not measured.** The reader (`incidents:read`, switch

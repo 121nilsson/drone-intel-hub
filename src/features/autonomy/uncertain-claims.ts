@@ -6,6 +6,7 @@ import {
   heldForItsFigure,
   readerObjects,
   isSearchOnly,
+  voteClosed,
 } from "@/entities/drone/claim-review";
 import { consensus } from "@/entities/drone/consensus";
 import {
@@ -29,6 +30,7 @@ export type Wait =
   | "confirmed"
   | "objected"
   | "vote"
+  | "vote_closed"
   | "challenger"
   | "to_read"
   | "image_vote"
@@ -57,9 +59,14 @@ export const WAIT: Record<Wait, { label: string; what: string; settled: boolean 
     what: "The second reader found it in the post, but its controls have not earned it a vote for this kind of figure in this language. It is confirmed when they do",
     settled: false,
   },
+  vote_closed: {
+    label: "The reader's vote is not let through",
+    what: "The sentence names another system and not this one. The second reader says the figure is this system's, and that confirms nothing until a blind reading of such claims and its record on that kind of error allow it, and its controls have earned it a vote for this kind of figure. A new post that states the figure settles it too",
+    settled: false,
+  },
   to_read: {
     label: "Waits to be read",
-    what: "The second reader has not read its post yet. It reads every hour, within its daily ceiling",
+    what: "The second reader has not read its post yet. It reads every hour, within its daily ceiling. Where the sentence names another system and not this one, the reading can take the figure out but not confirm it",
     settled: false,
   },
   challenger: {
@@ -101,7 +108,7 @@ export function waitOf(c: SpecClaim): Wait {
   const e = c.entailment;
   if (!e) return c.sourceId ? "to_read" : "no_post";
   if (e.independence === "checked") {
-    if (e.verdict === "supported") return "vote";
+    if (e.verdict === "supported") return voteClosed(c) ? "vote_closed" : "vote";
     if (e.verdict === "contradicted" && e.span) return "challenger";
   }
   return "another_source";

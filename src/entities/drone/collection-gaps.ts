@@ -261,6 +261,7 @@ const keyFigureOf = (semantic: string) =>
 const waitsForReader = (c: SpecClaim) => {
   // No reader's vote confirms a figure from a page only our own search knows.
   if (isSearchOnly(c)) return false;
+  // One held where the vote is closed (`vote_closed`) is searched for: only a new report can confirm it.
   const w = claimReason(c)?.waitsFor;
   return w === "reader" || w === "reader_vote";
 };

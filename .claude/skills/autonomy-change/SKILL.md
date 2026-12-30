@@ -65,7 +65,8 @@ disagree; a discard by age carries a reason in `Candidate.agedOut` and counts in
 
 The deterministic verdict acts in consensus (`claimGrade`, `claimCounts`). The second reader's
 "supported" confirms an uncertain claim only where its injected controls give it a vote
-(`entities/drone/reader-vote.ts`); its "contradicted" removes an uncertain claim from the count only
+(`entities/drone/reader-vote.ts`), and never past a rule about the figure itself or one the vote is closed
+for (`ABOUT_THE_FIGURE` and `VOTE_CLOSED` in `entities/drone/claim-review.ts`); its "contradicted" removes an uncertain claim from the count only
 where its true controls give it an objection vote, and "not found" never does. A verified claim it
 contradicts, quoting the post, is held as unconfirmed and stays counted, where its model family has
 earned that on known answers (`entities/drone/reader-hold.ts`, `entities/drone/known-answers.ts`,
