@@ -124,14 +124,25 @@ export function Explore({
     [graph, hood, node.id],
   );
   const edge = links.find((e) => e.id === chosen.edge);
-  /** What opening it would add. Not its links that are left out: one may be opened already. */
-  const adds = useMemo(
-    () =>
-      open.has(node.id)
-        ? 0
-        : drawnWith(new Set([...open, node.id])).nodes.length - hood.nodes.length,
-    [drawnWith, open, node.id, hood],
-  );
+  /**
+   * What is drawn only with it opened: added by opening it, or taken away again by collapsing it. Not
+   * its links that are left out, since one may be opened already.
+   */
+  const { opens, collapses } = useMemo(() => {
+    const other = drawnWith(
+      new Set(open.has(node.id) ? [...open].filter((id) => id !== node.id) : [...open, node.id]),
+    );
+    const [more, less] = open.has(node.id) ? [hood, other] : [other, hood];
+    const already = new Set(less.nodes.map((n) => n.id));
+    const lines = new Set(more.edges.map((e) => e.id));
+    return {
+      opens: more.nodes.filter((n) => !already.has(n.id)),
+      // In a full drawing its parts may have found no room, and then their lines are only gone.
+      collapses:
+        open.has(node.id) &&
+        (more.nodes.some((n) => !already.has(n.id)) || less.edges.some((e) => !lines.has(e.id))),
+    };
+  }, [drawnWith, open, node.id, hood]);
 
   const alone = drawnNode(isolated)?.id;
   const { nodes, edges } = useMemo(() => {
@@ -160,7 +171,9 @@ export function Explore({
     setUrl(withOpen({ ...url, open: others }, id, on));
   };
   const expand =
-    adds > 0 ? (node.type === "family" ? "Show its parts" : `Show ${adds} more`) : undefined;
+    node.type === "family" && opens.every((n) => n.type === "part")
+      ? "Show shared parts"
+      : `Show ${opens.length} more`;
 
   if (!graph.at.get(focus.id)?.length)
     return (
@@ -184,8 +197,11 @@ export function Explore({
       actions={{
         isolated: alone === node.id,
         onIsolate: (on) => setIsolated(on ? node.id : undefined),
-        onExpand: expand ? { label: expand, act: () => setOpen(node.id, true) } : undefined,
-        onCollapse: open.has(node.id) ? () => setOpen(node.id, false) : undefined,
+        onExpand:
+          opens.length && !open.has(node.id)
+            ? { label: expand, act: () => setOpen(node.id, true) }
+            : undefined,
+        onCollapse: collapses ? () => setOpen(node.id, false) : undefined,
         onCentre: node.id === focus.id ? undefined : () => onFocus(node.id),
         compare: {
           label: node.id === focus.id ? "Compare" : `Compare with ${focus.label}`,

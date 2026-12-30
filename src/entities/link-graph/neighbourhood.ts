@@ -23,7 +23,7 @@ const OPENING_NODES = 40;
 
 export interface ViewOptions {
   focus: string;
-  /** Nodes whose neighbours are shown too; an opened family shows its parts. */
+  /** Nodes whose neighbours are shown too; an opened family shows its shared parts. */
   open?: ReadonlySet<string>;
   /** Node types shown; unset: all. The focus is always shown. */
   types?: ReadonlySet<LinkNodeType>;
@@ -65,14 +65,26 @@ export interface Neighbourhood {
 
 const familyLink = (e: LinkEdge) => e.kind === "in_part_family";
 
-/** The family each part is drawn as, unless it is opened or the part itself is looked at. */
+/** Systems that carry a part. */
+const carriers = (graph: LinkGraph, part: string): number =>
+  new Set((graph.at.get(part) ?? []).flatMap((e) => (e.kind === "carries" ? [e.from] : []))).size;
+
+/**
+ * The family each part is drawn as. An opened family shows only the parts that two systems share: a
+ * node of its own says that two have the same one, and one for each system's wording ("Starlink",
+ * "Starlink terminal") only stands between the system and the family. What a system's reports call
+ * it is on its line. The part that is looked at is always drawn.
+ */
 function folding(graph: LinkGraph, focus: string, open: ReadonlySet<string>): Map<string, string> {
   const into = new Map<string, string>();
   const own = new Set(
     (graph.at.get(focus) ?? []).filter(familyLink).map((e) => (e.from === focus ? e.to : "")),
   );
-  for (const e of graph.edges)
-    if (familyLink(e) && !open.has(e.to) && !own.has(e.to)) into.set(e.from, e.to);
+  for (const e of graph.edges) {
+    if (!familyLink(e) || e.from === focus) continue;
+    const opened = open.has(e.to) || own.has(e.to);
+    if (!opened || carriers(graph, e.from) < 2) into.set(e.from, e.to);
+  }
   return into;
 }
 

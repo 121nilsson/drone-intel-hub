@@ -673,9 +673,48 @@ describe("link graph: what is drawn", () => {
     ]);
   });
 
-  it("shows the parts of an opened family with their own links", () => {
-    const n = neighbourhood(g, { focus: "system:Kestrel", open: new Set([family]) });
-    expect(n.edges.filter((e) => e.kind === "carries").map((e) => e.basis)).toContain("quoted");
+  it("shows the parts of an opened family that systems share, with their own links", () => {
+    const three = graph([
+      quoted("Kestrel", "Kometa M8"),
+      quoted("Osprey", "Kometa M8"),
+      quoted("Tern", "Kometa"),
+    ]);
+    const n = neighbourhood(three, { focus: family, open: new Set([family]) });
+    const carries = n.edges.filter((e) => e.kind === "carries");
+    expect(n.nodes.filter((x) => x.type === "part").map((x) => x.label)).toEqual(["Kometa M8"]);
+    expect(carries.map((e) => [e.from, e.basis]).sort()).toEqual([
+      ["system:Kestrel", "quoted"],
+      ["system:Osprey", "quoted"],
+      ["system:Tern", "grouped"],
+    ]);
+    // The one the reader looks at is drawn, though only one system has it.
+    const own = three.edges.find((e) => e.kind === "carries" && e.from === "system:Tern")!.to;
+    const lines = neighbourhood(three, { focus: own }).edges;
+    expect(lines.find((e) => e.from === "system:Tern")).toMatchObject({ to: own, basis: "quoted" });
+  });
+
+  it("draws one node, opened or not, for a name each system's reports word their own way", () => {
+    const worded = graph([
+      quoted("Kestrel", "Starlink"),
+      quoted("Osprey", "Starlink terminal"),
+      drone("Tern", {
+        components: ["Starlink terminal", "Starlink satellite terminal"].map((name) =>
+          part({ part: name, evidence: `Tern has a ${name}`, sourceId: name }),
+        ),
+      }),
+    ]);
+    const starlink = "family:starlink";
+    for (const open of [new Set<string>(), new Set([starlink])]) {
+      const n = neighbourhood(worded, { focus: starlink, open });
+      expect(n.nodes.map((x) => x.id).sort()).toEqual([
+        starlink,
+        "system:Kestrel",
+        "system:Osprey",
+        "system:Tern",
+      ]);
+      expect(n.edges).toHaveLength(3);
+      expect(n.edges.find((e) => e.from === "system:Tern")!.links).toHaveLength(2);
+    }
   });
 
   it("draws no more than the cap and says how many it left out", () => {

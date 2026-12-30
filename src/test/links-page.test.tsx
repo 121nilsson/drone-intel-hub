@@ -278,21 +278,58 @@ describe("the links page", () => {
     const fitted = (id: string, model: string) =>
       drone(id, { name: id, components: [part({ part: "Antenna", model })] });
     store.deals = [];
-    store.drones = [fitted("kite", "Kometa-M"), fitted("hawk", "Kometa M12")];
+    store.drones = [
+      fitted("kite", "Kometa-M"),
+      fitted("hawk", "Kometa-M"),
+      fitted("tern", "Kometa M12"),
+    ];
     await open({ focus: "system:kite" });
     const ids = () =>
       [...document.querySelectorAll("[data-node]")].map((n) => n.getAttribute("data-node"));
     const before = ids();
-    expect(before).toEqual(["system:kite", "family:kometa", "system:hawk"]);
+    expect(before).toEqual(["system:kite", "family:kometa", "system:hawk", "system:tern"]);
     fireEvent.click(document.querySelector('[data-node="family:kometa"]')!);
     fireEvent.click(screen.getByRole("button", { name: "Fit the drawing" }));
     const at = [before.map((id) => drawnAt(id!)), viewAt()];
-    fireEvent.click(panel().getByRole("button", { name: "Show its parts" }));
+    fireEvent.click(panel().getByRole("button", { name: "Show shared parts" }));
     expect(ids()).toEqual(expect.arrayContaining(before));
     expect(ids()).toHaveLength(5);
     expect([before.map((id) => drawnAt(id!)), viewAt()]).toEqual(at);
     fireEvent.click(panel().getByRole("button", { name: "Collapse" }));
     expect(ids()).toEqual(before);
+  });
+
+  it("offers no parts to show where no two systems share one, nor to collapse them", async () => {
+    const fitted = (id: string, model: string) =>
+      drone(id, { name: id, components: [part({ part: "Antenna", model })] });
+    store.deals = [];
+    store.drones = [fitted("kite", "Kometa-M"), fitted("hawk", "Kometa M12")];
+    // An address from before may still have it opened.
+    for (const opened of [{}, { open: ["family:kometa"] }]) {
+      await open({ focus: "family:kometa", ...opened });
+      expect(document.querySelectorAll("[data-node]")).toHaveLength(3);
+      expect(panel().queryByRole("button", { name: /^Show|^Collapse/ })).toBeNull();
+      expect(panel().getByRole("button", { name: /hawk.*Antenna \(Kometa M12\)/ })).toBeVisible();
+      cleanup();
+    }
+  });
+
+  it("can collapse a family whose shared parts found no room in a full drawing", async () => {
+    const m8 = [part({ part: "Antenna", model: "Kometa M8" })];
+    store.deals = [];
+    store.drones = [
+      drone("kite", { name: "Kite", manufacturer: "Alpha", components: m8 }),
+      drone("hawk", { name: "Hawk", components: m8 }),
+      drone("tern", { components: [part({ part: "Antenna", model: "Kometa M12" })] }),
+      ...Array.from({ length: 90 }, (_, i) => drone(`s${i}`, { manufacturer: "Alpha" })),
+    ];
+    await open({ focus: "system:kite", open: ["org:alpha", "family:kometa"] });
+    const line = () => document.querySelector('[data-edge="system:kite|carries|family:kometa"]');
+    expect(document.querySelectorAll("[data-node]")).toHaveLength(80);
+    expect(line()).toBeNull();
+    fireEvent.click(document.querySelector('[data-node="family:kometa"]')!);
+    fireEvent.click(panel().getByRole("button", { name: "Collapse" }));
+    expect(line()).toBeTruthy();
   });
 
   it("keeps the keyboard's focus near when what was pressed goes away", async () => {

@@ -30,7 +30,7 @@ import {
 import { LineMark } from "./node-look";
 import { useLinkPosts, type PostState } from "./use-link-posts";
 
-/** Links a folded line lists: past this the reader opens the family instead. */
+/** Links a folded line shows with their reports: the rest it only names. */
 const LINKS_SHOWN = 12;
 
 /** What a line rests on: each link behind it, and for each its reports in their own words. */
@@ -115,8 +115,8 @@ export function LinkEvidence({
       )}
       {edge.links.length > links.length && (
         <p className="text-xs text-muted-foreground">
-          And {plural(edge.links.length - links.length, "more", "more")}. Show the family&apos;s
-          parts to see each.
+          And {plural(edge.links.length - links.length, "more", "more")}:{" "}
+          {edge.links.slice(LINKS_SHOWN).map(heading).join("; ")}.
         </p>
       )}
     </div>
