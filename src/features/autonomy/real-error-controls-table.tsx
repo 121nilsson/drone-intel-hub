@@ -4,7 +4,7 @@ import {
   type RealErrorRate,
   type RealErrorSummary,
 } from "@/entities/drone/real-error-controls";
-import { STRATUM_MIN } from "@/entities/drone/verifier-controls";
+import { decidedStillNeeded, STRATUM_MIN } from "@/entities/drone/verifier-controls";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { pctPrecise } from "@/shared/ui/format";
 
@@ -28,7 +28,7 @@ const KIND: Record<RealErrorKind, { label: string; what: string }> = {
   },
 };
 
-/** "supported of decided", with the share and its bound once there are enough to speak of one. */
+/** "supported of decided" in posts, with the share and its bound once there are enough to speak of one. */
 function rate(r: RealErrorRate) {
   const decided = r.supported + r.caught;
   if (!decided) return <span className="text-xs text-muted-foreground">none decided yet</span>;
@@ -36,7 +36,8 @@ function rate(r: RealErrorRate) {
     <span>
       <span className="font-mono whitespace-nowrap tabular-nums">
         {r.supported} of {decided}
-      </span>
+      </span>{" "}
+      {decided === 1 ? "post" : "posts"}
       <div className="text-xs text-muted-foreground">
         {decided < STRATUM_MIN
           ? "too few to tell"
@@ -59,7 +60,7 @@ const columns: readonly Column<RealErrorSummary>[] = [
   },
   {
     id: "asked",
-    header: "Asked",
+    header: "Answers",
     cell: (r) => r.asked,
     align: "right",
     className: "font-mono whitespace-nowrap",
@@ -67,7 +68,7 @@ const columns: readonly Column<RealErrorSummary>[] = [
   { id: "supported", header: "Supported by mistake", cell: rate },
   {
     id: "uncertain",
-    header: "Could not say",
+    header: "Posts it could not say",
     cell: (r) => r.uncertain,
     align: "right",
     className: "font-mono",
@@ -93,6 +94,15 @@ const columns: readonly Column<RealErrorSummary>[] = [
   },
 ];
 
+/** What the record on another system in the post is to decide, and how far it is from it. */
+function namedSystemNeeds(rows: readonly RealErrorSummary[]): string {
+  const r = rows.find((x) => x.kind === "named_system");
+  const more = r ? decidedStillNeeded(r.supported + r.caught, r.supported) : 0;
+  return more > 0
+    ? `${more} more ${more === 1 ? "post" : "posts"} without a mistake would bring it there.`
+    : "It is there now.";
+}
+
 export function RealErrorControls({ rows }: { rows: readonly RealErrorSummary[] }) {
   if (!rows.length) return null;
   return (
@@ -103,8 +113,17 @@ export function RealErrorControls({ rows }: { rows: readonly RealErrorSummary[] 
       <p className="mt-1 text-xs text-muted-foreground">
         Harder controls: the figure is in the post, but it does not mean what the claim says.
         Measured only. They change no vote: they show how often the reader falls for such errors,
-        which the controls above do not. At most {REAL_ERROR_ENOUGH} of each are asked, fewer where
-        the verified claims do not give as many.
+        which the controls above do not. The shares count posts, since two answers about one post
+        are one case. At most {REAL_ERROR_ENOUGH.named_system} answers are asked for about another
+        system and {REAL_ERROR_ENOUGH.one_off} for each of the others, fewer where the verified
+        claims do not give as many.
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        The reader&apos;s vote does not confirm a figure whose sentence names another system. For
+        that the record on another system in the post must be at most 5 % with 95 % confidence, and
+        two readers who do not know the verdict must have found such figures to be the system&apos;s
+        own, which they had on 30 December 2026. {namedSystemNeeds(rows)} It does not open by
+        itself: that part is not built.
       </p>
       <div className="mt-3">
         <DataTable

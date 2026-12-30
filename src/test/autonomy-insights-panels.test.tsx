@@ -57,7 +57,13 @@ describe("Second reader on injected errors", () => {
 
   it("shows the real-error controls with their rate, their readers and that they move no vote", async () => {
     const answers = (n: number, verdict: "supported" | "not_found") =>
-      Array.from({ length: n }, () => ({ kind: "one_off" as const, verdict, model: "reader-a" }));
+      Array.from({ length: n }, (_, i) => ({
+        kind: "one_off" as const,
+        claimId: `${verdict}-${i}`,
+        sourceId: `${verdict}-${i}`,
+        verdict,
+        model: "reader-a",
+      }));
     mockServices = {
       autonomyInsights: {
         controls: async () =>
@@ -76,11 +82,15 @@ describe("Second reader on injected errors", () => {
     });
     const row = within(table).getByText("One-off event").closest("tr")!;
     expect(row).toHaveTextContent("40");
-    expect(row).toHaveTextContent("10 of 40");
+    expect(row).toHaveTextContent("10 of 40 posts");
     expect(row).toHaveTextContent("25.0%");
     expect(row).toHaveTextContent("reader-a");
     expect(within(table).getAllByText("none decided yet")).toHaveLength(2);
     expect(screen.getByText(/They change no vote/)).toBeInTheDocument();
+    // Nothing asked yet about another system: 59 clean posts bring a bound of 5 %.
+    expect(screen.getByText(/59 more posts without a mistake/)).toHaveTextContent(
+      "It does not open by itself",
+    );
   });
 
   it("marks an over-budget stratum and shows its bound as a percentage", async () => {

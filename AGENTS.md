@@ -153,7 +153,8 @@ only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
    one-off event). Controls of those kinds are asked and shown on the Autonomy page
    (`src/entities/drone/real-error-controls.ts`) and move no vote. What they should decide waits for
    their rates: as a gate they may take every vote away. Decided for one kind (2026-12-30): the `named_system`
-   record is a condition for the vote on `identity.other_named`, which is closed until then (not built). The vote rule also looks after every answer, so a reader
+   record is a condition for the vote on `identity.other_named`, which is closed until then (the gate is not built).
+   That record counts posts: 2 mistakes on 63 that day, a bound of 9.7 %, and 61 more without one bring it to 5 %. The vote rule also looks after every answer, so a reader
    at exactly 5 % passes at some point in 14.8 % of strata by 300 answers; holding that to 5 %
    takes 81 clean answers instead of 59. The owner decides.
 8. **Incidents: placement is not measured.** The reader (`incidents:read`, switch

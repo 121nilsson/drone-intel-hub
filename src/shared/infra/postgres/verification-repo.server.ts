@@ -134,7 +134,8 @@ export function createPostgresVerificationRepo(): VerificationRepo {
 
     async realErrorVerdicts(entailmentVersion) {
       return await db()<RealErrorAnswer[]>`
-        select kind, verdict, model from verifier_controls
+        select kind, claim_id as "claimId", source_id as "sourceId", verdict, model
+          from verifier_controls
          where entailment_version = ${entailmentVersion} and kind = any(${[...REAL_ERROR_KINDS]})`;
     },
 

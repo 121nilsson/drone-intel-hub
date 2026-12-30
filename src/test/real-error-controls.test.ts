@@ -9,6 +9,7 @@ import {
   summarizeRealErrors,
   type RealErrorKind,
 } from "@/entities/drone/real-error-controls";
+import { errorRateUpperBound } from "@/entities/drone/audit";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { controlCandidates, type ControlCandidate } from "@/entities/drone/verifier-controls";
 
@@ -237,6 +238,19 @@ describe("a claim asked about another system the post names", () => {
     const same = system("Arrow 3", [spec("range", "Range", "km", claim("150 km", 150, "x"))]);
     expect(ask("named_system", both, own(), [same])).toBeUndefined();
   });
+
+  it("leaves out a system when an entry that may be the same one holds the figure from this post", () => {
+    const text = `${quote}. It was shown in May. The Harpy was shown in June.`;
+    const kin = (over = {}) =>
+      system("Harpy EG/Storm", [spec("range", "Range", "km", claim("150 km", 150, "x", over))]);
+    const harpy = system("Harpy");
+    expect(ask("named_system", text, own(), [harpy])).toBeDefined();
+    expect(ask("named_system", text, own(), [harpy, kin()])).toBeUndefined();
+    // From another post it says nothing about this one, and neither does an unrelated entry.
+    expect(ask("named_system", text, own(), [harpy, kin({ sourceId: "p2" })])).toBeDefined();
+    const stranger = system("Zond", [spec("range", "Range", "km", claim("150 km", 150, "x"))]);
+    expect(ask("named_system", text, own(), [harpy, stranger])).toBeDefined();
+  });
 });
 
 describe("a one-off event asked about as a specification", () => {
@@ -311,18 +325,16 @@ describe("which real-error controls a run asks", () => {
     return system("Bober", [spec("range", "Range", "km", c)], { id: `d${i}` });
   });
   const candidates: ControlCandidate[] = controlCandidates(drones, new Set(), texts);
-  const asked = (over: Partial<Record<RealErrorKind, ReadonlySet<string>>> = {}) => ({
-    wrong_attribute: new Set<string>(),
-    named_system: new Set<string>(),
-    one_off: new Set<string>(),
-    ...over,
-  });
+  const asked = (kinds: RealErrorKind[], claimIds: string[], post = (id: string) => `of-${id}`) =>
+    kinds.flatMap((kind) =>
+      claimIds.map((claimId) => ({ kind, claimId, sourceId: post(claimId) })),
+    );
   const plan = (over = {}) =>
     planRealErrors({
       candidates,
       drones,
       texts,
-      asked: asked(),
+      asked: [],
       usedPosts: new Set<string>(),
       turn: 1,
       limit: 4,
@@ -345,10 +357,48 @@ describe("which real-error controls a run asks", () => {
     expect(
       plan({ usedPosts }).every((p) => ["p10", "p11"].includes(p.candidate.claim.sourceId)),
     ).toBe(true);
-    const all = new Set(candidates.map((c) => c.claim.id));
-    expect(plan({ asked: asked({ one_off: all, wrong_attribute: all }) })).toEqual([]);
-    const enough = new Set(Array.from({ length: REAL_ERROR_ENOUGH }, (_, i) => `x${i}`));
-    expect(plan({ asked: asked({ one_off: enough, wrong_attribute: enough }) })).toEqual([]);
+    const all = candidates.map((c) => c.claim.id!);
+    expect(plan({ asked: asked(["one_off", "wrong_attribute"], all) })).toEqual([]);
+    const enough = Array.from({ length: REAL_ERROR_ENOUGH.one_off }, (_, i) => `x${i}`);
+    expect(plan({ asked: asked(["one_off", "wrong_attribute"], enough) })).toEqual([]);
+  });
+
+  it("never asks a post twice as the same kind, whichever of its claims was asked about", () => {
+    const others = candidates.map((_, i) => `other-${i}`);
+    const samePosts = (kinds: RealErrorKind[]) =>
+      asked(kinds, others, (id) => id.replace("other-", "p"));
+    expect(plan({ asked: samePosts(["one_off", "wrong_attribute"]) })).toEqual([]);
+    expect(plan({ asked: samePosts(["one_off"]) }).map((p) => p.question.kind)).toEqual(
+      Array(4).fill("wrong_attribute"),
+    );
+  });
+
+  it("goes on about another system in the post past where the other kinds stop", () => {
+    const post =
+      "The Harpy has a range of 150 km. It was shown in May. The Bober was shown in June.";
+    const c = claim("150 km", 150, "The Harpy has a range of 150 km", { id: "n1" });
+    const pair = [system("Harpy", [spec("range", "Range", "km", c)]), system("Bober")];
+    const named = (n: number) =>
+      planRealErrors({
+        candidates: controlCandidates(pair, new Set(), new Map([["p1", post]])),
+        drones: pair,
+        texts: new Map([["p1", post]]),
+        asked: [
+          ...asked(
+            ["one_off", "wrong_attribute"],
+            Array.from({ length: 100 }, (_, i) => `x${i}`),
+          ),
+          ...asked(
+            ["named_system"],
+            Array.from({ length: n }, (_, i) => `y${i}`),
+          ),
+        ],
+        usedPosts: new Set(),
+        turn: 1,
+        limit: 4,
+      }).map((p) => p.question.kind);
+    expect(named(100)).toEqual(["named_system"]);
+    expect(named(REAL_ERROR_ENOUGH.named_system)).toEqual([]);
   });
 
   it("starts elsewhere the next turn, so an unanswered control does not hold the rest up", () => {
@@ -358,16 +408,19 @@ describe("which real-error controls a run asks", () => {
 });
 
 describe("the record", () => {
-  it("lists every kind, counts by reader and leaves the undecided out of the bound", () => {
-    const row = (
+  /** Makes answers, each about a post of its own unless one is named. */
+  const answers = () => {
+    let n = 0;
+    return (
       kind: RealErrorKind,
       verdict: "supported" | "not_found" | "uncertain",
       model = "a",
-    ) => ({
-      kind,
-      verdict,
-      model,
-    });
+      sourceId = `post-${++n}`,
+    ) => ({ kind, verdict, model, sourceId, claimId: `claim-${++n}` });
+  };
+
+  it("lists every kind, counts by reader and leaves the undecided out of the bound", () => {
+    const row = answers();
     const s = summarizeRealErrors([
       row("one_off", "supported"),
       row("one_off", "not_found", "b"),
@@ -382,6 +435,24 @@ describe("the record", () => {
     ]);
   });
 
+  it("counts a post once, and as a mistake when any answer about it was one", () => {
+    const row = answers();
+    const [, named] = summarizeRealErrors([
+      row("named_system", "not_found", "a", "broach"),
+      row("named_system", "supported", "a", "broach"),
+      row("named_system", "supported", "b", "broach"),
+      row("named_system", "not_found", "a", "other"),
+      row("named_system", "uncertain", "a", "other"),
+      row("named_system", "uncertain", "a", "open"),
+    ]);
+    expect(named).toMatchObject({ asked: 6, supported: 1, caught: 1, uncertain: 1 });
+    expect(named!.bound).toBeCloseTo(errorRateUpperBound(2, 1));
+    expect(named!.readers).toMatchObject([
+      { model: "a", asked: 5, supported: 1, caught: 1, uncertain: 1 },
+      { model: "b", asked: 1, supported: 1, caught: 0, uncertain: 0 },
+    ]);
+  });
+
   it("is kept from the vote where it is read: the vote's query names its own kinds", () => {
     const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
     const repo = read("src/shared/infra/postgres/verification-repo.server.ts");
@@ -390,6 +461,9 @@ describe("the record", () => {
       repo.indexOf("async realErrorVerdicts"),
     );
     expect(votes).toContain("kind in ('altered', 'true', 'wrong_system')");
+    // Without the post every answer would count as one about the same post.
+    const record = repo.slice(repo.indexOf("async realErrorVerdicts"));
+    expect(record.slice(0, 400)).toContain('claim_id as "claimId", source_id as "sourceId"');
     const check = read("migrations/051_real_error_controls.sql");
     for (const kind of [...REAL_ERROR_KINDS, "altered", "true", "wrong_system", "challenger_true"])
       expect(check).toContain(`'${kind}'`);

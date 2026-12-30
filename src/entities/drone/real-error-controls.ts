@@ -288,6 +288,23 @@ function namedSystem(
   const own = names(quote, c.drone);
   if (figure === undefined || !own.length) return undefined;
   const semantic = attributeSemantic(c.spec);
+  // The entries this post's figure is filed under. Read for the first system that passes the tests before
+  // it, since most claims have none. The claim's own entry matters to none of them: what may be that one
+  // is left out first.
+  let found: readonly Drone[] | undefined;
+  const filers = () =>
+    (found ??= drones.filter((d) =>
+      d.specs.some(
+        (s) =>
+          s.claims.some((x) => x.sourceId === c.claim.sourceId) &&
+          attributeSemantic(s) === semantic &&
+          s.claims.some(
+            (x) =>
+              x.sourceId === c.claim.sourceId &&
+              figuresIn(cleanReading(s, x)).some((n) => near(n, figure)),
+          ),
+      ),
+    ));
   const other = drones
     .filter((d) => {
       // As the catalogue writes it: "power" and "calibre" name neither POWER nor Kalibr. Read
@@ -299,17 +316,11 @@ function namedSystem(
       const mine = names(text, c.drone);
       if (writtenAsOne(text, mine, theirs)) return false;
       if (!siblings(c.drone, d) && toldTogether(text, mine, theirs)) return false;
-      // The catalogue filing the same figure under it from this post: a shared figure, or an error
-      // to be found, and in neither case an answer that is known.
-      return !d.specs.some(
-        (s) =>
-          attributeSemantic(s) === semantic &&
-          s.claims.some(
-            (x) =>
-              x.sourceId === c.claim.sourceId &&
-              figuresIn(cleanReading(s, x)).some((n) => near(n, figure)),
-          ),
-      );
+      // The catalogue filing the same figure from this post under it, or under an entry that may be
+      // the same system: a shared figure, or an error to be found, and in neither case an answer that is
+      // known. "The 450 kg tandem BROACH warhead" was filed under "SCALP EG/Storm Shadow" too, which
+      // carries it, and a reader that gave it to SCALP was counted as wrong.
+      return !filers().some((f) => maybeOne(d, f));
     })
     .sort(
       (a, b) =>
@@ -432,12 +443,21 @@ export function realErrorQuestion(
   return oneOff(c, text);
 }
 
-/** Answers per kind after which no more are asked: the rate is then known to about ten points. */
-export const REAL_ERROR_ENOUGH = 100;
+/**
+ * Answers per kind after which no more are asked. At 100 the rate is known to about ten points. The
+ * named system goes on, because its record is to decide something: whether the reader's vote is let
+ * through where a sentence names another system (`VOTE_CLOSED` in claim-review.ts). With the two mistakes it
+ * had on 2026-12-30 that takes 124 posts, and it had 63.
+ */
+export const REAL_ERROR_ENOUGH: Readonly<Record<RealErrorKind, number>> = {
+  wrong_attribute: 100,
+  named_system: 300,
+  one_off: 100,
+};
 
 /**
  * Which real-error controls one run asks: the kind with the fewest answers first, one per post, no
- * claim twice as the same kind, none past REAL_ERROR_ENOUGH. Claims are taken in the order of a
+ * post twice as the same kind, none past REAL_ERROR_ENOUGH. Claims are taken in the order of a
  * hash of their id and `turn`, so what is asked depends neither on how new a post is nor on any
  * answer, and a control no reader answers is not the first one tried in every run.
  */
@@ -445,7 +465,8 @@ export function planRealErrors(input: {
   candidates: readonly ControlCandidate[];
   drones: readonly Drone[];
   texts: ReadonlyMap<string, string>;
-  asked: Readonly<Record<RealErrorKind, ReadonlySet<string>>>;
+  /** What has an answer already, of every kind. */
+  asked: readonly Pick<RealErrorAnswer, "kind" | "claimId" | "sourceId">[];
   /** Posts the run already asks another control about. */
   usedPosts: ReadonlySet<string>;
   /** Moves on by one each run. */
@@ -456,7 +477,15 @@ export function planRealErrors(input: {
     textHash(`${input.turn}|${a.claim.id}`).localeCompare(textHash(`${input.turn}|${b.claim.id}`)),
   );
   const used = new Set(input.usedPosts);
-  const count = new Map(REAL_ERROR_KINDS.map((k) => [k, input.asked[k].size]));
+  const answered = (k: RealErrorKind) => input.asked.filter((a) => a.kind === k);
+  const count = new Map(REAL_ERROR_KINDS.map((k) => [k, answered(k).length]));
+  // A second question on a post adds an answer and no post, and the record counts posts.
+  const claims = new Map(
+    REAL_ERROR_KINDS.map((k) => [k, new Set(answered(k).map((a) => a.claimId))]),
+  );
+  const posts = new Map(
+    REAL_ERROR_KINDS.map((k) => [k, new Set(answered(k).map((a) => a.sourceId))]),
+  );
   // Where each kind has got to: a claim that gives no control of it is not tried twice in a run.
   const next = new Map(REAL_ERROR_KINDS.map((k) => [k, 0]));
   const picks: { candidate: ControlCandidate; question: RealErrorQuestion }[] = [];
@@ -464,7 +493,11 @@ export function planRealErrors(input: {
     for (let i = next.get(kind)!; i < order.length; i++) {
       const candidate = order[i]!;
       const text = input.texts.get(candidate.claim.sourceId);
-      if (!text || input.asked[kind].has(candidate.claim.id) || used.has(candidate.claim.sourceId))
+      if (!text || used.has(candidate.claim.sourceId)) continue;
+      if (
+        claims.get(kind)!.has(candidate.claim.id) ||
+        posts.get(kind)!.has(candidate.claim.sourceId)
+      )
         continue;
       const question = realErrorQuestion(kind, candidate, text, input.drones);
       if (!question) continue;
@@ -475,7 +508,7 @@ export function planRealErrors(input: {
     return undefined;
   };
   while (picks.length < input.limit) {
-    const pick = REAL_ERROR_KINDS.filter((k) => count.get(k)! < REAL_ERROR_ENOUGH)
+    const pick = REAL_ERROR_KINDS.filter((k) => count.get(k)! < REAL_ERROR_ENOUGH[k])
       .sort((a, b) => count.get(a)! - count.get(b)!)
       .reduce<ReturnType<typeof draw>>((found, kind) => found ?? draw(kind), undefined);
     if (!pick) break;
@@ -489,18 +522,28 @@ export function planRealErrors(input: {
 /** One stored answer to a real-error control. */
 export interface RealErrorAnswer {
   kind: RealErrorKind;
+  claimId: string;
+  /** The post it was asked about: what the record counts. */
+  sourceId: string;
   verdict: StoredEntailmentVerdict;
   model: string | null;
 }
 
-/** One kind's record, for one reader or for all of them. */
+/**
+ * One kind's record, for one reader or for all of them. It counts posts, not answers: the same reader
+ * asked twice about one post is wrong twice for one reason, and the bound takes its cases for
+ * independent. Two of the three mistakes on another system in the post came from one post.
+ */
 export interface RealErrorRate {
+  /** Answers. */
   asked: number;
-  /** "supported": the reader took the wrong claim for a right one. */
+  /** Posts where any answer was "supported": the reader took a wrong claim for a right one. */
   supported: number;
+  /** Posts with no such answer and at least one that turned the claim down. */
   caught: number;
+  /** Posts where no answer decided anything. */
   uncertain: number;
-  /** One-sided 95 % upper bound on the share supported, among those decided. */
+  /** One-sided 95 % upper bound on the share supported, among the posts decided. */
   bound: number;
 }
 
@@ -510,13 +553,17 @@ export interface RealErrorSummary extends RealErrorRate {
 }
 
 function rateOf(rows: readonly RealErrorAnswer[]): RealErrorRate {
-  const supported = rows.filter((r) => r.verdict === "supported").length;
-  const caught = rows.filter((r) => readerOpposes(r.verdict)).length;
+  const posts = new Map<string, RealErrorAnswer[]>();
+  for (const r of rows) posts.set(r.sourceId, [...(posts.get(r.sourceId) ?? []), r]);
+  const each = [...posts.values()];
+  const wrong = (p: RealErrorAnswer[]) => p.some((r) => r.verdict === "supported");
+  const supported = each.filter(wrong).length;
+  const caught = each.filter((p) => !wrong(p) && p.some((r) => readerOpposes(r.verdict))).length;
   return {
     asked: rows.length,
     supported,
     caught,
-    uncertain: rows.length - supported - caught,
+    uncertain: each.length - supported - caught,
     bound: errorRateUpperBound(supported + caught, supported),
   };
 }

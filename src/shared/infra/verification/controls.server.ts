@@ -33,7 +33,6 @@ import {
   REAL_ERROR_ENOUGH,
   REAL_ERROR_KINDS,
   summarizeRealErrors,
-  type RealErrorKind,
 } from "@/entities/drone/real-error-controls";
 import type { VerifierControlRun, VerifierControlsStatus } from "@/shared/contracts/verification";
 import type { StoredControlKind } from "@/shared/contracts/verification-repo";
@@ -84,7 +83,7 @@ const CONTROLS_PER_RUN = 20;
 
 /**
  * Real-error controls per run, after the ones a vote waits for and on top of them: at the most 120
- * a day, until each kind has REAL_ERROR_ENOUGH answers or its verified claims have run out.
+ * a day, until each kind has its REAL_ERROR_ENOUGH answers or its verified claims have run out.
  */
 const REAL_ERRORS_PER_RUN = 5;
 
@@ -118,14 +117,13 @@ async function realErrorPicks(
   tally: ControlPick["tally"],
 ): Promise<ControlPick[]> {
   const { verification } = serverServices();
-  const askedAs = async (kind: RealErrorKind) =>
-    new Set(await verification.askedClaimIds(ENTAILMENT_VERSION, kind));
-  const already = {
-    wrong_attribute: await askedAs("wrong_attribute"),
-    named_system: await askedAs("named_system"),
-    one_off: await askedAs("one_off"),
-  };
-  if (REAL_ERROR_KINDS.every((k) => already[k].size >= REAL_ERROR_ENOUGH)) return [];
+  const already = await verification.realErrorVerdicts(ENTAILMENT_VERSION);
+  if (
+    REAL_ERROR_KINDS.every(
+      (k) => already.filter((a) => a.kind === k).length >= REAL_ERROR_ENOUGH[k],
+    )
+  )
+    return [];
   const verified = controlCandidates(drones, new Set());
   if (!verified.length) return [];
   const rows = await verification.postTexts([...new Set(verified.map((c) => c.claim.sourceId))]);

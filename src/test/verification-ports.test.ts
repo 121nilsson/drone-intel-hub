@@ -40,7 +40,11 @@ import type {
   VerificationRepo,
 } from "@/shared/contracts/verification-repo";
 import { nullVerificationRepo } from "@/shared/infra/null-repos/verification";
-import { summarizeRealErrors } from "@/entities/drone/real-error-controls";
+import {
+  REAL_ERROR_KINDS,
+  summarizeRealErrors,
+  type RealErrorKind,
+} from "@/entities/drone/real-error-controls";
 import type { ControlKind } from "@/entities/drone/verifier-controls";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { outputBudget } from "@/shared/infra/loop-budget.server";
@@ -124,7 +128,14 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
           family,
           language,
         })),
-    realErrorVerdicts: async () => [],
+    realErrorVerdicts: async (version) => {
+      asked.push(version);
+      return controls.flatMap(({ kind, claimId, sourceId, verdict, model, entailmentVersion }) =>
+        entailmentVersion === version && (REAL_ERROR_KINDS as readonly string[]).includes(kind)
+          ? [{ kind: kind as RealErrorKind, claimId, sourceId, verdict, model }]
+          : [],
+      );
+    },
     knownAnswerRows: async () => [],
     challengerVerdicts: async (version) =>
       controls

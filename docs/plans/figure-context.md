@@ -190,11 +190,33 @@ _Opening the vote (a change of its own, later)_ takes both:
    the altitude a radar range is given for), one of them in 1 more. Of the 32 confirmed ones, both did in 2.
 2. The reader's record on the `named_system` controls
    (`src/entities/drone/real-error-controls.ts`), the same error with a known answer: its bound within
-   5 %, all families together, since the largest has 21 answers. Today it has supported 3 of 100, a bound of
-   7.6 %, and needs 153 answers with 3. They stop at 100 today, so the limit is raised.
+   5 %, all families together, since the largest has 21 answers. **Since 2026-12-30 it counts posts and goes on
+   past 100 answers.** The 100 answers were about 63 posts, and two of the three mistakes about one of them: 2
+   of 63, a bound of 9.7 %. With 2 it takes 124 posts, so 61 more without a mistake; 32 could be asked about that day
+   and the rest come with new posts. The two on one post were the control's fault: the post gives "the 450 kg
+   tandem BROACH warhead", SCALP carries it, and the reader was asked about SCALP. Such a control is no longer
+   built (the figure is filed from the same post, as the same measure, under an entry that may be the asked system). The old
+   answers stay as they are: striking them after seeing them would let the reader through by changing its ruler.
 
 Every claim it confirms or lets go gets its ledger row. `stampReaderVotes` writes one only when the stamp
 changes, and closed claims already carry a stamped vote, so opening by lifting the set alone would confirm them in silence.
+
+_The gate itself is not built._ A session that had not written the plan for it tried to disprove it on
+2026-12-30. What it found, and what the gate has to answer when the record is near 124 posts:
+
+- **The gain is small.** 40 claims, 16 figures with nothing else confirmed, 4 systems' first confirmed headline
+  figure. Read by hand, 13 of the 16 are right, 2 are another attribute (ZALA Z-20's 100 km is its video link,
+  GlobalEye's 35,000 feet a condition for its radar) and 1 is unsure. Neither condition looks at the attribute.
+- **One record for several models.** nemotron gave 97 of the 100 answers and read 22 of the 40 claims, and none
+  of those on the 4 systems. A record per reader is the honest one, and it leaves those 4 out.
+- **Repeated looks.** A reader wrong in 5 % passes at some point before 300 posts in 14.8 % of runs, looked at
+  after each one, and in 10.1 % looked at every 25. From 2 of 63 on it is 15.6 % and 12.5 %.
+- **`stampVotes` runs after every few questions**, so a cap belongs to the run and not to the stamping, and closing
+  is never capped. A vote has no undo on the Ledger page, only a hold has.
+- **A way round it exists already.** When the other system is merged into an entry that holds its name as
+  a candidate alias, the name is lost (`unionAliasClaims` in `src/entities/drone/identity-group.ts`). The sentence then
+  names nobody, another rule holds the claim, and the vote confirms it. It happened when Reaper was merged into MQ-9
+  Reaper: 14 claims, all right by their quotes. To be mended before the gate.
 
 The second one is read at every stamping of the votes, as for the votes it has. So the vote closes by itself when
 the record goes over budget. The audit per rule cannot be what closes it, since a person answers it. Known limit:

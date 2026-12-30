@@ -25,6 +25,7 @@ vi.mock("@/shared/infra/ai-providers", () => ({
 
 import { ENTAILMENT_VERSION } from "@/entities/drone/entailment";
 import { stampReaderVotes } from "@/entities/drone/reader-vote";
+import { REAL_ERROR_KINDS, type RealErrorKind } from "@/entities/drone/real-error-controls";
 import type { Drone, SpecClaim } from "@/entities/drone/types";
 import {
   controlCandidates,
@@ -559,7 +560,12 @@ describe("the hourly job, with a claim that was already an altered control", () 
             family,
             language,
           })),
-      realErrorVerdicts: async () => [],
+      realErrorVerdicts: async () =>
+        controls.flatMap(({ kind, claimId, sourceId, verdict, model }) =>
+          (REAL_ERROR_KINDS as readonly string[]).includes(kind)
+            ? [{ kind: kind as RealErrorKind, claimId, sourceId, verdict, model }]
+            : [],
+        ),
       knownAnswerRows: async () => [],
       challengerVerdicts: async () => [],
       usedToday: async () => ({ input: 0, output: 0 }),
@@ -708,6 +714,40 @@ describe("the hourly job, with a claim that was already an altered control", () 
     expect(partly).toMatchObject({ asked: 1, realErrors: { asked: 0 } });
     // The run's one post was asked for a vote, so no real-error control was due.
     expect(partly.reason).toContain("asked every control due");
+  });
+
+  it("goes on asking about another system in the post when every kind has 100 answers", async () => {
+    const answered = (kind: ControlRecord["kind"], n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        ...asked("altered"),
+        kind,
+        claimId: `${kind}-${i}`,
+        sourceId: `${kind}-${i}`,
+      }));
+    const run = async (named: number) => {
+      const fake = repo([
+        ...allThree(),
+        ...answered("wrong_attribute", 100),
+        ...answered("one_off", 100),
+        ...answered("named_system", named),
+      ]);
+      fake.r.postTexts = async (ids) =>
+        [
+          {
+            ...post(),
+            text: "The Lancet-3 has a range of 40 km, says the maker. It was shown in May. The Orlan-10 is slower.",
+          },
+        ].filter((p) => ids.includes(p.id));
+      const named40 = claim({ evidence: "The Lancet-3 has a range of 40 km" });
+      setServerServices({
+        backend: backend([system("lancet-3", "Lancet-3", [named40]), ...drones().slice(1)]),
+        verification: fake.r,
+      });
+      const { realErrors } = await runVerifierControls();
+      return { asked: realErrors.asked, last: fake.controls.at(-1)!.claimId };
+    };
+    expect(await run(100)).toEqual({ asked: 1, last: "c1" });
+    expect(await run(300)).toEqual({ asked: 0, last: "named_system-299" });
   });
 
   it("counts only the real-error controls still left when the limit comes between two", async () => {

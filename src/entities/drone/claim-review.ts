@@ -177,8 +177,8 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
  * question the reader was built for, so it reads these claims, its answer is shown, and what it
  * contradicts leaves the count as elsewhere (`readerObjects`).
  * `identity.other_named` was a rejection until deterministic-38. Of 50 such claims read blind on 2026-12-29, 6
- * were another system's, and the reader had supported 3 of 100 controls with the same error
- * (`named_system` in real-error-controls.ts), which by its upper bound is 7.6 % and over the 5 % a vote
+ * were another system's, and the reader had been wrong on 2 of 63 posts in controls with the same error
+ * (`named_system` in real-error-controls.ts), which by its upper bound is 9.7 % and over the 5 % a vote
  * takes. The owner lets the vote through when two things hold (2026-12-30): two readers who do not see
  * the verdict find at most 5 % another system's among the claims it would confirm, and its record on those
  * controls is within 5 %. The first held on 2026-12-30 (none of 25). The second does not, and nothing reads it
