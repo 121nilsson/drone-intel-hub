@@ -181,8 +181,9 @@ const ABOUT_THE_FIGURE: ReadonlySet<string> = new Set<VerifierRule>([
  * (`named_system` in real-error-controls.ts), which by its upper bound is 7.6 % and over the 5 % a vote
  * takes. The owner lets the vote through when two things hold (2026-12-30): two readers who do not see
  * the verdict find at most 5 % another system's among the claims it would confirm, and its record on those
- * controls is within 5 %. Neither is built: until then the set is fixed. How it is opened, and what must close
- * it again, is step 3a of docs/plans/figure-context.md.
+ * controls is within 5 %. The first held on 2026-12-30 (none of 25). The second does not, and nothing reads it
+ * yet, so the set is fixed. How it is opened, and what must close it again, is step 3a of
+ * docs/plans/figure-context.md.
  */
 const VOTE_CLOSED: ReadonlySet<string> = new Set<VerifierRule>(["identity.other_named"]);
 
