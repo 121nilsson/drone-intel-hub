@@ -87,6 +87,7 @@ function start(posts: RawDispatch[], catalogue: Drone[], more: Partial<Archive> 
   const documents = { load: (c: string) => load(c) };
   setServerServices({
     radar: radar.repo,
+    evaluation: { externalAnswers: async () => [] },
     backend: { capabilities: { sql: true }, documents: async () => documents },
   } as never);
 }
@@ -636,6 +637,7 @@ describe("Reported, but no confirmed figure", () => {
     ];
     setServerServices({
       radar: radar.repo,
+      evaluation: { externalAnswers: async () => [] },
       backend: { capabilities: { sql: true }, documents: async () => ({ load }) },
       ledger: { byActions: async () => made },
       // What the search for y kept: read, linked to y, and without a figure.

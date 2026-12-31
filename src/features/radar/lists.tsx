@@ -20,17 +20,17 @@ import type { RadarSteers } from "@/shared/contracts/radar";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel, Sparkline } from "@/shared/ui/primitives";
+import { count, num } from "@/shared/ui/radar-words";
 import {
   GAP_LABEL,
   NOT_COUNTED,
   STANDING_LABEL,
   beforeText,
-  count,
   gapText,
-  num,
   searchSteerText,
   spanText,
   weeklyText,
+  wikidataText,
 } from "./copy";
 import { Note, Workload } from "./list-parts";
 import { grouped, number, useOpenRow } from "./list-rows";
@@ -122,6 +122,7 @@ export function NewEntriesPanel({ list, result }: { list: NewEntries; result: Ra
         ) : (
           <Note>No new entry was named by that many outlets this week.</Note>
         )}
+        <Note>{wikidataText(list.wikidata)}</Note>
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-semibold text-foreground">Names without an entry</h3>
           <Note>

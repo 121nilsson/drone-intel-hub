@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { count, rangeText } from "./copy";
+import { count, rangeText } from "@/shared/ui/radar-words";
 
 /** What the panels of the Radar page's lists are made of. */
 

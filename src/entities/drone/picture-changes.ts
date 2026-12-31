@@ -46,7 +46,7 @@ export type PictureChange = { date: string; key: string } & (
 
 export type PictureChangeKind = PictureChange["kind"];
 
-const isoDay = (at: string | undefined): string => {
+export const isoDay = (at: string | undefined): string => {
   const t = readTime(at);
   return t === undefined ? "" : new Date(t).toISOString().slice(0, 10);
 };

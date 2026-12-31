@@ -2,6 +2,7 @@ import { radarSteps, recordedSince, type RadarResult } from "@/entities/radar/re
 import type { Strip } from "@/entities/radar/strip";
 import { DAY_MS, utcDay } from "@/entities/radar/weeks";
 import { documentsOf, type ServerDocumentStore } from "@/shared/contracts/store";
+import { isExternalFixture } from "@/shared/infra/evaluation/external-answers";
 import { inSteps } from "@/shared/infra/event-loop";
 import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { GATE_VERSION } from "@/shared/infra/ingest/ingest-relevance";
@@ -30,7 +31,19 @@ export async function computeNight(
   const since = recordedSince(at.getTime());
   const documents = await read(() => services.backend.documents());
   const night = now.slice(0, 10);
-  const [recorded, facts, queued, drones, sources, networks, operators, shown] = await Promise.all([
+  const [
+    recorded,
+    facts,
+    queued,
+    drones,
+    sources,
+    networks,
+    operators,
+    shown,
+    taxonomies,
+    candidates,
+    answers,
+  ] = await Promise.all([
     read(() => radar.recorded(since)),
     read(() => radar.facts(since)),
     read(() => radar.queuedNames()),
@@ -39,6 +52,9 @@ export async function computeNight(
     echoNetworks(documents, at, read),
     read(() => radar.operatorReadings()),
     read(() => radar.shownFigures(utcDay(at.getTime() - PROOF_DAYS * DAY_MS), night)),
+    read(() => documents.load("taxonomies")),
+    read(() => documents.load("taxonomy_candidates")),
+    read(() => services.evaluation.externalAnswers()),
   ]);
   const stored = documentsOf(drones) ?? [];
   const steps = radarSteps({
@@ -55,6 +71,13 @@ export async function computeNight(
     searches: await read(() => figureSearches(stored, at)),
     operators,
     shown,
+    taxonomies: documentsOf(taxonomies) ?? [],
+    candidates: documentsOf(candidates) ?? [],
+    wikidata: answers.flatMap(({ status, fixture }) =>
+      status === "approved" && isExternalFixture(fixture) && fixture.external.droneId
+        ? [fixture.external.droneId]
+        : [],
+    ),
   });
   const result = await inSteps(steps);
   // The same night written twice is written once.

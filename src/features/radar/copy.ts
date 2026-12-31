@@ -12,7 +12,10 @@ import {
 import type { FirstKind, FirstRow } from "@/entities/radar/firsts";
 import type { GapRow, Gaps } from "@/entities/radar/gaps";
 import type { ReportedRow, Standing } from "@/entities/radar/most-reported";
+import type { Known, Party, SplitRow } from "@/entities/radar/maker";
+import type { KnownToWikidata } from "@/entities/radar/new-entries";
 import type { Promised, PromiseId } from "@/entities/radar/promises";
+import type { CarrierRef, SpreadingRow } from "@/entities/radar/spreading";
 import type { Level } from "@/entities/radar/reports";
 import type { Reported, Side } from "@/entities/radar/row";
 import { gateNumber, type SourceChange } from "@/entities/radar/strip";
@@ -21,6 +24,7 @@ import type { SourceKind } from "@/entities/source/types";
 import type { RadarSteers } from "@/shared/contracts/radar";
 import { pct, pctPrecise } from "@/shared/ui/format";
 import { shortUrl } from "@/shared/ui/link-text";
+import { count, num, rangeOf } from "@/shared/ui/radar-words";
 
 /**
  * The words of the Radar page: plain counts, never a verdict. A "source" is a feed we follow, as on
@@ -45,18 +49,8 @@ export const spanText = (from: string, to: string): string =>
     ? `${Number(from.slice(8, 10))} to ${dayText(to)}`
     : daysText(from, to);
 
-export const num = (n: number) => n.toLocaleString("en-US");
-export const count = (n: number, one: string, many = `${one}s`) =>
-  `${num(n)} ${n === 1 ? one : many}`;
-
 export const joined = (parts: readonly string[]) =>
   parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-
-export const rangeOf = (min: number, max: number, text: (n: number) => string = num): string =>
-  min === max ? text(min) : `${text(min)} to ${text(max)}`;
-
-export const rangeText = (values: readonly number[], text: (n: number) => string = num): string =>
-  values.length ? rangeOf(Math.min(...values), Math.max(...values), text) : "none";
 
 /** A source's name; one that is stored as its address is shown as an address is elsewhere. */
 export const sourceText = (name: string): string =>
@@ -438,6 +432,68 @@ export function proofText(p: FiguresProof): string {
 }
 
 // ---------------------------------------------------------------------------------------------
+// New in the catalogue, against Wikidata
+
+export const wikidataText = ({ weeks, entries, matched }: KnownToWikidata): string =>
+  `How long before Wikidata a name is here is not measured. Of ${count(entries, "entry", "entries")} made from reports in the last ${count(weeks, "week")}, ${num(matched)} ${matched === 1 ? "has" : "have"} a Wikidata item we know of, and we store the item but not the day it was created. It could be measured if the nightly check against Wikidata (evaluation:external) kept every item it matches to an entry, and not only one that states a figure we have, with the day of the item's first revision.`;
+
+// ---------------------------------------------------------------------------------------------
+// Who says what
+
+const FIGURE_STANDING = { unconfirmed: "Unconfirmed", unchecked: "Not checked" } as const;
+export const standingTag = (s: Party["standing"]): string | undefined =>
+  s === "confirmed" ? undefined : FIGURE_STANDING[s];
+
+/** "Baykar Tech", "Defense Express, 1 of 3 separate outlets": who gives the value, of those with one. */
+export const partyText = ({ by, sources, of }: Party): string =>
+  of > sources || sources > by.length
+    ? `${joined(by)}; ${num(sources)} of ${count(of, "separate outlet")}`
+    : joined(by);
+
+export interface PartyNames {
+  one: string;
+  other: string;
+}
+
+export function shownText(r: SplitRow, names: PartyNames): string {
+  const whose = {
+    one: `The value of ${names.one}`,
+    other: `The value of ${names.other}`,
+    both: "Close to both",
+    neither: "Neither value",
+  }[r.shows];
+  const standing = standingTag(r.shown.standing);
+  return `${whose}${standing ? `, ${standing.toLowerCase()}` : ""}${r.shown.disputed ? ", marked as disputed" : ""}.`;
+}
+
+export const sinceText = (r: Pick<SplitRow, "since" | "dated">): string =>
+  !r.since ? "No date" : r.dated ? fullDay(r.since) : `${fullDay(r.since)}, when we read it`;
+
+const knownPart = ({ claims, known }: Known) =>
+  `The kind and the side of the source are known for ${pct(claims ? known / claims : 0)} of ${num(claims)} claims`;
+
+export const knownText = (k: Known): string =>
+  `${knownPart(k)}. Russian against Ukrainian sources, and official against independent ones, are compared here by themselves from ${pct(k.need)}.`;
+
+// ---------------------------------------------------------------------------------------------
+// Technology
+
+const CARRIERS = 6;
+/** "Geran-2 (IR) and Molniya (RU)", six at most. */
+export const carriersText = (systems: readonly CarrierRef[]): string => {
+  const names = systems
+    .slice(0, CARRIERS)
+    .map((s) => (s.origin === "??" ? s.name : `${s.name} (${s.origin})`));
+  const more = systems.length - names.length;
+  return names.length
+    ? joined(more ? [...names, `${num(more)} more`] : names)
+    : "None we have read of";
+};
+
+export const abroadText = ({ countries }: Pick<SpreadingRow, "countries">): string =>
+  countries.length ? joined(countries.map(countryName)) : "";
+
+// ---------------------------------------------------------------------------------------------
 // Promises
 
 export interface PromiseText {
@@ -458,15 +514,15 @@ const TITLES: Record<PromiseId, Pick<PromiseText, "title" | "what" | "until">> =
     what: "Systems reported by at least twice as many outlets as in a usual week, and more than in any week compared, and systems that fell silent.",
     until: "Until then Most reported gives the counts and their range, without a verdict.",
   },
-  maker: {
-    title: "Maker against the rest",
-    what: "Figures where the maker says one thing and everybody else another.",
-    until: "Until then a figure's own sources show who says what.",
+  sides: {
+    title: "Side against side",
+    what: "Figures where Russian and Ukrainian sources, or official and independent ones, give different values.",
+    until: "Until then only the maker is compared with the rest.",
   },
   spreading: {
     title: "Technology spreading",
-    what: "A part or a technique that was on one or two systems and turns up on more.",
-    until: "Until then the Taxonomy page lists the new terms, with no claim of a trend.",
+    what: "A part that was on two systems at most and turns up on more, or in another country.",
+    until: "Until then the new technical terms are listed, with no claim of a trend.",
   },
 };
 
@@ -492,13 +548,11 @@ export function promiseText(p: Promised): PromiseText {
           .join(" "),
         earliest: fullDay(p.ready),
       };
-    case "maker": {
-      const share = p.claims ? p.known / p.claims : 0;
+    case "sides":
       return {
         ...t,
-        progress: `${count(p.figures, "headline figure")} have both a maker's word and another's. The kind and the side of the source are known for ${pct(share)} of ${num(p.claims)} claims; other groupings than the maker's wait for ${pct(p.need)}.`,
+        progress: `${knownPart(p)}, and it takes ${pct(p.need)}. No day can be computed: the share grows only when somebody says what kind of source the others are and whose side they speak for, on the Sources page.`,
       };
-    }
     case "spreading":
       return {
         ...t,

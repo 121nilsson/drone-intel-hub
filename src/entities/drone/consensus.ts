@@ -640,7 +640,7 @@ interface StatedValue {
 }
 
 /** Two sources this close state one figure, as `figureVoices` counts them. */
-const SAME_FIGURE = 0.05;
+export const SAME_FIGURE = 0.05;
 /** Within one report, where the text does not show the unit of both: a rounding is one figure. */
 const ROUNDING = 0.01;
 

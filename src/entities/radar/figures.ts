@@ -113,14 +113,20 @@ function intervalOf(f: Consensus): Interval | undefined {
   return { lo: f.min ?? -Infinity, hi: f.max ?? Infinity };
 }
 
-/** As far apart as two sources must be for the consensus to call them a disagreement. */
-function apart(spec: SpecAttribute, before: Consensus, after: Consensus): boolean {
+/**
+ * As far apart as two sources must be for the consensus to call them a disagreement, or as `tolerance`
+ * says, of the later value.
+ */
+export function apart(
+  spec: SpecAttribute,
+  before: Consensus,
+  after: Consensus,
+  tolerance = toleranceFor(attributeSemantic(spec)),
+): boolean {
   const [a, b] = [intervalOf(before), intervalOf(after)];
   if (!a || !b || (before.unit ?? "") !== (after.unit ?? "")) return false;
   const central = [b.lo, b.hi, a.lo, a.hi].find(Number.isFinite);
-  return (
-    central !== undefined && disputedAt([a, b], central, toleranceFor(attributeSemantic(spec)))
-  );
+  return central !== undefined && disputedAt([a, b], central, tolerance);
 }
 
 /** Undefined when nothing changed; "listed", or why the rule leaves it out. */
@@ -139,7 +145,7 @@ function judge(
 }
 
 /** The name of the outlet a claim's source line begins with ("Outlet · address"). */
-const outletName = (c: SpecClaim) => c.source.split(" · ")[0]!.trim();
+export const outletName = (c: SpecClaim) => c.source.split(" · ")[0]!.trim();
 
 function stateOf(before: FigureMoment, after: FigureMoment, dated: boolean): FigureState {
   if (after.figure.stepChange) return "step";

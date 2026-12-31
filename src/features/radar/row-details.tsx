@@ -5,12 +5,12 @@ import type { Reported } from "@/entities/radar/row";
 import { SystemChip } from "@/shared/ui/links";
 import { Tag } from "@/shared/ui/primitives";
 import { RowToggle } from "@/shared/ui/row-toggle";
+import { count } from "@/shared/ui/radar-words";
 import {
   CHECK_LABEL,
   EVENTS_TEXT,
   besideText,
   checkText,
-  count,
   explanations,
   kindsText,
   levelText,

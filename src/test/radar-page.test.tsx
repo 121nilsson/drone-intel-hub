@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReportedRow } from "@/entities/radar/most-reported";
 import { radarResult, type RadarResult } from "@/entities/radar/result";
 import type { GapRow } from "@/entities/radar/gaps";
+import type { SplitRow } from "@/entities/radar/maker";
 import { checkText, gapText } from "@/features/radar/copy";
 import { RadarPage } from "@/features/radar/radar-page";
 import type { RadarAnswer } from "@/shared/contracts/radar";
@@ -45,6 +46,9 @@ const empty = (): RadarResult =>
     searches: { memory: new Map(), made: [], reports: new Map() },
     operators: [],
     shown: [],
+    taxonomies: [],
+    candidates: [],
+    wikidata: [],
   });
 const night = (result: RadarResult, hoursAgo = 1) => ({
   night: "2026-12-31",
@@ -127,11 +131,16 @@ it("gives each promise what it needs, how far it is and its date", async () => {
   expect(waits).toHaveTextContent(/The recording began on 30 Dec 2026\..*Until then/);
   expect(waits.closest("li")).toHaveTextContent(/Earliest \d+ \w+ 2027/);
   expect(screen.getByText(/turns on by itself/)).toBeInTheDocument();
+  expect(screen.getByText(/known for 0% of 0 claims, and it takes 60%/)).toHaveTextContent(
+    /No day can be computed/,
+  );
   for (const title of [
     "Firsts",
     "Figures that changed or disagree",
     "Reported more than usual",
     "Maker against the rest",
+    "New technical terms",
+    "Side against side",
     "Technology spreading",
   ])
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
@@ -240,7 +249,7 @@ it("says what more reading does to a system by the two shares it compared", () =
   ).toMatch(/^Explains the rise: its share .* did not grow\. .*\(1\.0%\), against .*\(2\.4%\)$/);
 });
 
-it("sums the week up in four lines: a count each, and no verdict", async () => {
+it("sums the week up in a few lines: a count each, and no verdict", async () => {
   const result = empty();
   const [week] = result.strip.weeks;
   const read = (collected: number, sources: number) => ({ ...week!, collected, sources });
@@ -248,6 +257,7 @@ it("sums the week up in four lines: a count each, and no verdict", async () => {
     ...result.strip,
     weeks: [read(2995, 66), read(2052, 42), read(1714, 35), read(1900, 40), read(1800, 41)],
   };
+  result.rows = [{ from: "2026-12-22", entries: 10, reported: 55, firsts: 6, figures: 1 }];
   result.mostReported.above = {
     over: 17,
     rows: [
@@ -274,6 +284,11 @@ it("sums the week up in four lines: a count each, and no verdict", async () => {
   expect(short.getByText(/1 of 17 shown.*a system can pass this by chance/)).toBeInTheDocument();
   expect(short.getByText(/^Not measured yet/)).toBeInTheDocument();
   expect(screen.getAllByText(/^Not measured yet/)).toHaveLength(1);
+  expect(short.getByText(/with a first we have read of this week/)).toHaveTextContent(
+    "6 systems with a first we have read of this week, and 1 case where a report of the week changed or contradicts a confirmed figure.",
+  );
+  expect(short.getByRole("link", { name: "6 systems" })).toHaveAttribute("href", "#firsts");
+  expect(short.getByRole("link", { name: "1 case" })).toHaveAttribute("href", "#figures");
 });
 
 const usualRow = { steady: 9, usual: { weeks: 8, min: 1, max: 4, median: 2.5 } };
@@ -377,6 +392,129 @@ it("shows firsts as what we have read, and changed figures with what each may be
   expect(
     screen.getByText(/Left out in these weeks: 41 changes too small.*, 9 not confirmed/),
   ).toBeInTheDocument();
+});
+
+const split = (rows: SplitRow[]) => ({ rows, over: rows.length, figures: 14 });
+const differs: SplitRow = {
+  key: "x|payload",
+  id: "x",
+  name: "Akinci",
+  label: "Payload capacity",
+  one: { value: "1500 kg", standing: "confirmed", by: ["Baykar Tech"], sources: 1, of: 1 },
+  other: { value: "1350 kg", standing: "unconfirmed", by: ["Defense Express"], sources: 1, of: 3 },
+  far: false,
+  shown: { value: "1500 kg", standing: "confirmed", disputed: false },
+  shows: "one",
+  since: "2026-12-27",
+  dated: false,
+  entryMaker: "Baykar",
+};
+
+it("sets the maker's value beside the others', and says what the other groupings wait for", async () => {
+  const result = empty();
+  result.whoSays = {
+    maker: split([differs]),
+    known: { claims: 8556, known: 2180, need: 0.6 },
+  };
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  const table = within(
+    await screen.findByRole("table", { name: "Figures where the maker and others differ" }),
+  );
+  for (const text of [
+    "Closer than that, but more than 5 % apart",
+    "The entry names Baykar as its maker.",
+    "Defense Express; 1 of 3 separate outlets",
+    "Unconfirmed",
+    "The value of the maker.",
+    "27 Dec 2026, when we read it",
+  ])
+    expect(table.getByText(text)).toBeInTheDocument();
+  expect(
+    screen.getByText(/^14 headline figures have a value from both, and 1 is more than 5 % apart/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/known for 25% of 8,556 claims\. Russian/)).toBeInTheDocument();
+  expect(screen.queryByText("Russian against Ukrainian sources")).toBeNull();
+});
+
+it("gives the other groupings and the spreading parts their lists once they are there", async () => {
+  const result = empty();
+  result.promises = [];
+  result.whoSays = {
+    maker: split([]),
+    known: { claims: 10, known: 6, need: 0.6 },
+    sides: split([{ ...differs, far: true }]),
+    official: split([]),
+  };
+  delete result.newTerms;
+  result.spreading = {
+    from: "2027-01-20",
+    to: "2027-02-16",
+    rows: [
+      {
+        key: "family|tj150",
+        label: "TJ150",
+        before: [{ id: "a", name: "Shahed 238", origin: "IR" }],
+        added: [
+          { id: "b", name: "Geran-3", origin: "RU" },
+          { id: "c", name: "Dan", origin: "??" },
+        ],
+        countries: ["RU"],
+        level: { sources: 3, outlets: 4, days: 2, posts: 5 },
+        firstDay: "2027-02-01",
+        lastDay: "2027-02-10",
+      },
+    ],
+    over: 1,
+    few: 8,
+  };
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  expect(
+    await screen.findByRole("table", {
+      name: "Figures where Russian and Ukrainian sources differ",
+    }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "Official against independent sources" }),
+  ).toBeInTheDocument();
+  const parts = within(screen.getByRole("table", { name: "Parts read on more systems" }));
+  for (const text of ["Shahed 238 (IR)", "Geran-3 (RU) and Dan", "Russia"])
+    expect(parts.getByText(text)).toBeInTheDocument();
+  expect(screen.getByText(/Left out are 8 parts that fewer than 3/)).toBeInTheDocument();
+  expect(screen.queryByText("New technical terms")).toBeNull();
+  expect(screen.queryByText("Not possible yet")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Not yet" })).toBeNull();
+});
+
+it("lists new terms as a count and no trend, and says what a lead over Wikidata lacks", async () => {
+  const result = empty();
+  result.newTerms = {
+    since: "2026-12-03",
+    rows: [
+      {
+        id: "t",
+        term: "flapping",
+        taxonomy: "propulsion",
+        systems: 2,
+        outlets: 4,
+        firstSeen: "2026-12-13",
+      },
+    ],
+    over: 1,
+    single: 85,
+  };
+  result.newEntries.wikidata = { weeks: 5, entries: 700, matched: 1 };
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  expect(await screen.findByRole("table", { name: "New technical terms" })).toBeInTheDocument();
+  expect(screen.getByText(/This is no trend/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Left out are 85 terms that only one outlet has used/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/^How long before Wikidata/)).toHaveTextContent(
+    "Of 700 entries made from reports in the last 5 weeks, 1 has a Wikidata item we know of, and we store the item but not the day it was created.",
+  );
 });
 
 it("says that nothing is steered when that is switched off", async () => {

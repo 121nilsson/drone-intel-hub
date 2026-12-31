@@ -35,8 +35,40 @@ const reported = {
   ),
   events: z.enum(["several", "maybe_one", "past"]),
 };
+const standing = z.enum(["confirmed", "unconfirmed", "unchecked"]);
 const near = z.object({ id: string, name: string, how: z.enum(["spelling", "part_of"]) });
 const before = z.object({ weeks: number, min: number, max: number });
+
+const party = z.object({
+  value: string,
+  standing,
+  by: z.array(string),
+  sources: number,
+  of: number,
+});
+const split = z.object({
+  rows: z.array(
+    z.object({
+      key: string,
+      id: string,
+      name: string,
+      label: string,
+      one: party,
+      other: party,
+      far: boolean,
+      shown: z.object({ value: string, standing, disputed: boolean }),
+      shows: z.enum(["one", "other", "both", "neither"]),
+      since: string,
+      dated: boolean,
+      entryMaker: maybe(string),
+    }),
+  ),
+  over: number,
+  figures: number,
+});
+const known = { claims: number, known: number, need: number };
+const partDays = { since: string, days: number, needDays: number, ready: string };
+const carrier = z.object({ id: string, name: string, origin: string });
 
 const usual = z.object({ weeks: number, min: number, max: number, median: number });
 
@@ -156,6 +188,7 @@ export const RESULT_SHAPE = z.object({
     over: number,
     outside: number,
     names: z.array(z.object({ ...reported, near: maybe(near) })),
+    wikidata: z.object({ weeks: number, entries: number, matched: number }),
   }),
   moreThanUsual: maybe(
     z.object({
@@ -228,6 +261,49 @@ export const RESULT_SHAPE = z.object({
       waiting: number,
     }),
   }),
+  whoSays: z.object({
+    maker: split,
+    known: z.object(known),
+    sides: maybe(split),
+    official: maybe(split),
+  }),
+  spreading: maybe(
+    z.object({
+      from: string,
+      to: string,
+      rows: z.array(
+        z.object({
+          key: string,
+          label: string,
+          before: z.array(carrier),
+          added: z.array(carrier),
+          countries: z.array(string),
+          level,
+          firstDay: string,
+          lastDay: string,
+        }),
+      ),
+      over: number,
+      few: number,
+    }),
+  ),
+  newTerms: maybe(
+    z.object({
+      since: string,
+      rows: z.array(
+        z.object({
+          id: string,
+          term: string,
+          taxonomy: string,
+          systems: number,
+          outlets: number,
+          firstSeen: string,
+        }),
+      ),
+      over: number,
+      single: number,
+    }),
+  ),
   mostReported: z.object({
     rows: z.array(
       z.object({
@@ -272,20 +348,8 @@ export const RESULT_SHAPE = z.object({
   promises: z.array(
     z.discriminatedUnion("id", [
       z.object({ id: z.literal("more_than_usual"), ...verdict, gate: string, began: string }),
-      z.object({
-        id: z.literal("maker"),
-        figures: number,
-        claims: number,
-        known: number,
-        need: number,
-      }),
-      z.object({
-        id: z.literal("spreading"),
-        since: string,
-        days: number,
-        needDays: number,
-        ready: string,
-      }),
+      z.object({ id: z.literal("sides"), ...known }),
+      z.object({ id: z.literal("spreading"), ...partDays }),
     ]),
   ),
   rows: z.array(

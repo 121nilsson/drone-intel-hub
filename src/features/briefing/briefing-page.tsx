@@ -10,6 +10,7 @@ import { EventsPanel } from "@/features/briefing/events-panel";
 import { FiguresPanel } from "@/features/briefing/figures-panel";
 import { Kpis } from "@/features/briefing/kpis";
 import { useWeek } from "@/features/briefing/use-week";
+import { RadarPanel } from "@/features/briefing/radar-panel";
 import { ReportsPanel } from "@/features/briefing/reports-panel";
 import { MostReportedPanel, NewSystemsPanel } from "@/features/briefing/system-panels";
 import { SummaryPanel } from "@/features/briefing/summary-panel";
@@ -117,6 +118,8 @@ function Briefing() {
         />
         <NewSystemsPanel systems={brief.newSystems} />
       </div>
+
+      <RadarPanel />
 
       <DomainCoverage reported={brief.reported} />
       <EngineLine since={now - WEEK_MS} />

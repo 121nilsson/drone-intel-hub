@@ -139,5 +139,8 @@ export const radarInput = (
   searches: { memory: new Map(), made: [], reports: new Map() },
   operators: [],
   shown: [],
+  taxonomies: [],
+  candidates: [],
+  wikidata: [],
   ...over,
 });

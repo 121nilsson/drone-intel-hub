@@ -3,7 +3,8 @@ import { MIN_OUTLETS_FIRST, type FirstRow, type Firsts } from "@/entities/radar/
 import type { RadarResult } from "@/entities/radar/result";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { Num, Panel } from "@/shared/ui/primitives";
-import { FIRST_GROUP, count, dayText, firstText, spanText } from "./copy";
+import { count } from "@/shared/ui/radar-words";
+import { FIRST_GROUP, dayText, firstText, spanText } from "./copy";
 import { Note, Workload } from "./list-parts";
 import { grouped, number, useOpenRow } from "./list-rows";
 import { MayExplain, RowDetails, RowName, type OpenRow } from "./row-details";

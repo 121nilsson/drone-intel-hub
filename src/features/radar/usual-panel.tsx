@@ -11,7 +11,8 @@ import {
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel } from "@/shared/ui/primitives";
-import { count, num, rangeText, silentText, usualText } from "./copy";
+import { count, num, rangeText } from "@/shared/ui/radar-words";
+import { silentText, usualText } from "./copy";
 import { Note } from "./list-parts";
 import { number, useOpenRow } from "./list-rows";
 import { MayExplain, RowDetails, RowName, type OpenRow } from "./row-details";

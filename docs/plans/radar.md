@@ -253,6 +253,36 @@ Measured on a copy of the archive of 2026-12-31. Where it differs from the desig
   lists is added to them. 154 of 2,535 confirmed values were in a disputed figure, 107 of them unread.
 - **After a deploy the page says that the newest night is of another version** until `radar:scan` has run.
 
+### Step 4: built (2026-12-31)
+
+Maker against the rest with its other groupings (`src/entities/radar/maker.ts`), the parts that spread
+(`src/entities/radar/spreading.ts`) and the new terms shown until then (`src/entities/radar/new-terms.ts`),
+a line for firsts and changed figures in the summary, and a card on the Briefing
+(`src/features/briefing/radar-panel.tsx`). A stored night is of version 3. Measured on a copy of the archive
+of 2026-12-31. Where it differs from the design above:
+
+- **Maker against the rest is no list of the week.** Both state a value on 14 headline figures, and the two
+  differ for as long as they do. Beyond the tolerance of the consensus there was one row, a misreading; so
+  the list also has, under a heading of its own, values more than 5 % apart (what two sources may round), and
+  has two: Akinci's payload, 1,500 kg from Baykar against 1,350 kg, is the other.
+- **The maker is a maker's source that speaks of its own side's system** (`claimInterest`). A maker that writes
+  of another's system is one of the others. Where the source goes only by the country, the row names the
+  entry's maker (Chaparral: Elroy Air, while Kratos speaks).
+- **The other groupings turn on at 60 % of the claims**, 25 % now (2,180 of 8,556). Nothing else than somebody
+  classifying sources moves it, so their promise has no date. Nine of the 122 sources, all news outlets with a
+  kind and no side, would take it to 62 %.
+- **A part is known by its name**: a family, a maker, a model or a designation. One on no system before
+  counts as "at most two". With the archive's dates moved forward the rule gives 2, 0 and 0 rows in three
+  successive weeks, and 8, 4 and 2 parts that too few outlets tell of; these are from the first days of
+  dated parts and say little. Measure again in February.
+- **New terms are of the last 28 days, not of the calendar month**, which would be empty on its first day. 87
+  terms had no tag; 85 of them come from one outlet. The two left are "single engine" and "air-launched".
+- **The lead over Wikidata cannot be measured yet.** The loop `evaluation:external` stores an item's id and not
+  the day it was created, and only for an item that states a figure we have. The page says how many new
+  entries have a known item. It takes the day of the item's first revision, stored with every match.
+- **The card reads the stored night when the page is opened**, as the Briefing's events do, and not through the
+  job that writes the briefing's text.
+
 ## Step 0: what the probe measured (2026-12-30)
 
 Run read-only against the live database; weeks end 2026-12-28. The probe is cruder than the plan:

@@ -3,10 +3,11 @@ import type { ReactNode } from "react";
 import { MIN_SOURCES } from "@/entities/radar/most-reported";
 import { MIN_OUTLETS_ENTRY } from "@/entities/radar/new-entries";
 import type { RadarResult } from "@/entities/radar/result";
-import { COMPARED_WEEKS, type Strip } from "@/entities/radar/strip";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel } from "@/shared/ui/primitives";
-import { NOT_COUNTED, count, num, rangeOf, rangeText } from "./copy";
+import { AboveChips } from "@/shared/ui/radar-chips";
+import { count, num, rangeOf, readText } from "@/shared/ui/radar-words";
+import { NOT_COUNTED } from "./copy";
 
 /** New entries named here; the rest are a link away. */
 const NAMED = 5;
@@ -27,25 +28,6 @@ const Chips = ({ children }: { children: ReactNode }) => (
   <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">{children}</ul>
 );
 
-/** How much was read against the weeks before, and what that does to every count under it. */
-function readText(strip: Strip): string {
-  const [week, ...earlier] = strip.weeks;
-  if (!week) return "";
-  const before = earlier.slice(0, COMPARED_WEEKS);
-  const now = `${count(week.collected, "post")} from ${count(week.sources, "source")}`;
-  if (!before.length) return `${now}. There is no whole week before to compare with.`;
-  const posts = before.map((w) => w.collected);
-  const sources = before.map((w) => w.sources);
-  const then = `${rangeText(posts)} posts from ${rangeText(sources)} sources in the ${count(before.length, "week")} before`;
-  const what =
-    week.collected < Math.min(...posts)
-      ? "Less was read, so expect lower counts below."
-      : week.collected > Math.max(...posts) || week.sources > Math.max(...sources)
-        ? "Expect higher counts below."
-        : "About as much was read as in the weeks before.";
-  return `${now}; ${then}. ${what}`;
-}
-
 /**
  * The night in a few lines, for a reader with a minute. Every one is a count but "more than usual",
  * which is there once enough weeks are recorded to say it.
@@ -53,6 +35,7 @@ function readText(strip: Strip): string {
 export function SummaryPanel({ result }: { result: RadarResult }) {
   const { strip, mostReported, moreThanUsual: usual, newEntries, gaps } = result;
   const { above } = mostReported;
+  const week = result.rows[0];
   const more = newEntries.over - Math.min(NAMED, newEntries.entries.length);
   return (
     <Panel id="short" title="The week in short" icon={ScanLine}>
@@ -99,22 +82,7 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
       <Line title="Above all four weeks before, also without outlets new to the counts">
         {above.rows.length ? (
           <>
-            <Chips>
-              {above.rows.map((r) => (
-                <li key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                  <SystemChip id={r.id} name={r.name} />
-                  <span>
-                    <Num>{r.steady}</Num>, was <Num>{rangeOf(r.before.min, r.before.max)}</Num>
-                    {r.moreRead && (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        (more posts read may explain it)
-                      </span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </Chips>
+            <AboveChips rows={above.rows} />
             <p className="text-xs text-muted-foreground">
               Separate outlets. One is new to the counts when, in the four weeks before,{" "}
               {NOT_COUNTED}. {above.rows.length} of {above.over} shown, the furthest above first.
@@ -156,6 +124,18 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
             No new entry was named by at least {MIN_OUTLETS_ENTRY} outlets.
           </p>
         )}
+      </Line>
+      <Line title="Firsts and changed figures">
+        <p className="text-sm text-foreground">
+          <a href="#firsts" className={linkClass}>
+            {count(week?.firsts ?? 0, "system")}
+          </a>{" "}
+          with a first we have read of this week, and{" "}
+          <a href="#figures" className={linkClass}>
+            {count(week?.figures ?? 0, "case")}
+          </a>{" "}
+          where a report of the week changed or contradicts a confirmed figure.
+        </p>
       </Line>
       <Line title="Without a confirmed figure">
         <p className="text-sm text-foreground">

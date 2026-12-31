@@ -1,12 +1,14 @@
-import { catalogueView } from "@/entities/drone/identity-group";
+import { canonicalId, catalogueView } from "@/entities/drone/identity-group";
 import { inCatalogueScope } from "@/entities/drone/headline-count";
 import { isImported } from "@/entities/briefing/reference";
 import type { Drone } from "@/entities/drone/types";
+import type { StoredTaxonomyTerm, TaxonomyCandidate } from "@/entities/normalization/taxonomy";
 import type { MonitoredSource } from "@/entities/source/types";
 import { finish } from "@/lib/steps";
 import { figures, type Figures, type ShownFigure } from "./figures";
 import { firsts, type Firsts, type OperatorReading } from "./firsts";
 import { gapsOfTheWeek, type FigureSearches, type Gaps } from "./gaps";
+import { whoSays, type WhoSays } from "./maker";
 import {
   mostReported,
   reportedSystems,
@@ -14,10 +16,12 @@ import {
   type MostReported,
 } from "./most-reported";
 import { newEntries, newSystems, type NewEntries, type QueuedName } from "./new-entries";
+import { newTerms, type NewTerms } from "./new-terms";
 import { promises, type Promised } from "./promises";
 import type { RadarMention, RadarPost } from "./record";
 import { weekReports, type PostFacts } from "./reports";
 import { copiesOf } from "./row";
+import { spreading, type Spreading } from "./spreading";
 import { EARLIER_WEEKS, collectionStrip, type Strip } from "./strip";
 import { moreThanUsual, type MoreThanUsual } from "./usual";
 import { WEEK_MS, weekDays, weeksEnd } from "./weeks";
@@ -31,7 +35,7 @@ import { WEEK_MS, weekDays, weeksEnd } from "./weeks";
  * Raised when the stored shape changes: a night of another version is not drawn. A test holds it to
  * the shape, and stored-result.ts reads a night back.
  */
-export const RESULT_VERSION = 2;
+export const RESULT_VERSION = 3;
 
 export interface RadarResult {
   version: typeof RESULT_VERSION;
@@ -44,6 +48,10 @@ export interface RadarResult {
   mostReported: MostReported;
   firsts: Firsts;
   figures: Figures;
+  whoSays: WhoSays;
+  /** Absent until eight weeks of parts are kept with their post; `newTerms` is there until then. */
+  spreading?: Spreading;
+  newTerms?: NewTerms;
   gaps: Gaps;
   promises: Promised[];
   /**
@@ -74,6 +82,10 @@ export interface RadarInput {
   operators: readonly OperatorReading[];
   /** The figures earlier nights listed. */
   shown: readonly ShownFigure[];
+  taxonomies: readonly StoredTaxonomyTerm[];
+  candidates: readonly TaxonomyCandidate[];
+  /** Entries that a stored answer from Wikidata is about. */
+  wikidata: readonly string[];
 }
 
 /** Posts collected before this are in no number of a result computed at `now`. */
@@ -87,6 +99,7 @@ export const recordedSince = (now: number): string =>
 export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
   const { now, recorded, facts, stored, networks } = input;
   const end = weeksEnd(now);
+  const byId = new Map(stored.map((d) => [d.id, d]));
   const view = catalogueView([...stored]);
   const strip = collectionStrip({
     now,
@@ -109,7 +122,12 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
     earlierWeeks: strip.weeks.length - 1,
   };
   yield;
-  const entries = yield* newEntries(ctx, recorded.posts, input.queued);
+  const entries = yield* newEntries(
+    ctx,
+    recorded.posts,
+    input.queued,
+    new Set(input.wikidata.map((id) => canonicalId(id, byId))),
+  );
   yield;
   const most = mostReported(ctx);
   yield;
@@ -121,6 +139,10 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
     recorded.posts.flatMap((p) => (p.publishedAt ? [[p.postId, p.publishedAt] as const] : [])),
   );
   const figure = yield* figures({ now, view, publishedAt, shown: input.shown });
+  yield;
+  const said = yield* whoSays({ view, sources: input.sources, publishedAt, networks });
+  yield;
+  const spreads = yield* spreading(ctx, recorded.posts);
   yield;
   const gaps = gapsOfTheWeek(ctx, input.searches);
   yield;
@@ -144,8 +166,20 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
     mostReported: most,
     firsts: first.list,
     figures: figure.list,
+    whoSays: said,
+    ...(spreads
+      ? { spreading: spreads }
+      : {
+          newTerms: newTerms({
+            now,
+            view,
+            candidates: input.candidates,
+            taxonomies: input.taxonomies,
+            networks,
+          }),
+        }),
     gaps,
-    promises: promises({ now, view, sources: input.sources, strip, judged: !!usual }),
+    promises: promises({ now, strip, known: said.known, judged: !!usual }),
     rows,
     networks: networks ? "read" : "unread",
   };

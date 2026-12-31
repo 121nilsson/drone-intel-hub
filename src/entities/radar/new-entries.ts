@@ -10,6 +10,7 @@ import { splitByLevel } from "./read";
 import type { RadarPost } from "./record";
 import { outletsOf } from "./reports";
 import { reportedIn, type Reported } from "./row";
+import { COMPARED_WEEKS } from "./strip";
 import { weekOf, weeksEnd } from "./weeks";
 
 /**
@@ -45,6 +46,17 @@ export interface NewEntries {
   outside: number;
   /** Names without an entry, over every week read and the days since. */
   names: NewNameRow[];
+  wikidata: KnownToWikidata;
+}
+
+/**
+ * How many entries made from a report have a Wikidata item we know of: what a lead over Wikidata could
+ * be counted on. The lead itself needs the day the item was created, which nothing here stores.
+ */
+export interface KnownToWikidata {
+  weeks: number;
+  entries: number;
+  matched: number;
 }
 
 /** A name read in a post and still without an entry (the Queue). */
@@ -78,6 +90,8 @@ export function* newEntries(
   ctx: ListContext,
   posts: readonly RadarPost[],
   queued: readonly QueuedName[],
+  /** Entries that a stored answer from Wikidata is about, by the id they have now. */
+  matched: ReadonlySet<string>,
 ): Generator<void, NewEntries> {
   const over = newSystems(ctx, 0);
   const shown = over.filter(inCatalogueScope);
@@ -91,6 +105,22 @@ export function* newEntries(
     over: shown.length,
     outside: over.length - shown.length,
     names: namesWithoutEntry(ctx, posts, queued),
+    wikidata: knownToWikidata(ctx, matched),
+  };
+}
+
+function knownToWikidata(ctx: ListContext, matched: ReadonlySet<string>): KnownToWikidata {
+  const end = weeksEnd(ctx.now);
+  const weeks = Math.min(COMPARED_WEEKS, ctx.earlierWeeks) + 1;
+  const made = ctx.view.filter(
+    (d) =>
+      inCatalogueScope(d) &&
+      Array.from({ length: weeks }, (_, w) => w).some((w) => madeIn(d, w, end)),
+  );
+  return {
+    weeks,
+    entries: made.length,
+    matched: made.filter((d) => d.reference?.wikidataId || matched.has(d.id)).length,
   };
 }
 

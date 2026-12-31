@@ -195,24 +195,15 @@ export async function runRadarScan(
   };
   const alert = () => (alerts.length ? { alert: alerts.join(". ") } : {});
   try {
-    const { newEntries, mostReported, firsts, figures, gaps } = await computeNight(
-      now,
-      began,
-      { pending, failed },
-      opts.waits,
-    );
-    const rows = [
-      newEntries.entries,
-      newEntries.names,
-      mostReported.rows,
-      gaps.rows,
-      firsts.rows,
-      figures.rows,
-    ].map((list) => list.length);
+    const { newEntries, mostReported, firsts, figures, whoSays, spreading, newTerms, gaps } =
+      await computeNight(now, began, { pending, failed }, opts.waits);
+    const technology = spreading
+      ? `${spreading.rows.length} spreading part(s)`
+      : `${newTerms?.rows.length ?? 0} new terms`;
     return {
       ...report,
       ...alert(),
-      reason: `${recorded}; the night's result has ${rows[0]} new entries, ${rows[1]} new names, ${rows[2]} most reported, ${rows[4]} firsts, ${rows[5]} figures and ${rows[3]} missing`,
+      reason: `${recorded}; the night's result has ${newEntries.entries.length} new entries, ${newEntries.names.length} new names, ${mostReported.rows.length} most reported, ${firsts.rows.length} firsts, ${figures.rows.length} figures, ${whoSays.maker.rows.length} where the maker and others differ, ${technology} and ${gaps.rows.length} missing`,
     };
   } catch (e) {
     console.error("[radar:scan] the night's result could not be computed", e);

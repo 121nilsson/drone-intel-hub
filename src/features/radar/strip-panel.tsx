@@ -15,17 +15,8 @@ import { Explain } from "@/shared/ui/explain";
 import { pct } from "@/shared/ui/format";
 import { Num, Panel, Tag } from "@/shared/ui/primitives";
 import { Figures, Stat } from "@/shared/ui/stat";
-import {
-  CHANGE_LABEL,
-  count,
-  dayText,
-  daysText,
-  filterText,
-  joined,
-  num,
-  rangeText,
-  sourceText,
-} from "./copy";
+import { count, num, rangeText } from "@/shared/ui/radar-words";
+import { CHANGE_LABEL, dayText, daysText, filterText, joined, sourceText } from "./copy";
 
 /** "24%", or a dash for a day nothing was judged on. */
 const setAside = (c: Parameters<typeof droppedShare>[0]) => {

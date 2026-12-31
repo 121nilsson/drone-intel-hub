@@ -11,7 +11,9 @@ import { GapsPanel, MostReportedPanel, NewEntriesPanel } from "./lists";
 import { PromisesPanel } from "./promises-panel";
 import { StripPanel } from "./strip-panel";
 import { SummaryPanel } from "./summary-panel";
+import { TechnologyPanel } from "./technology-panel";
 import { UsualPanel } from "./usual-panel";
+import { WhoSaysPanel } from "./who-says-panel";
 
 const sectionsOf = (result: RadarResult) => [
   { id: "short", label: "In short" },
@@ -21,8 +23,10 @@ const sectionsOf = (result: RadarResult) => [
   { id: "reported", label: "Most reported" },
   { id: "firsts", label: "Firsts" },
   { id: "figures", label: "Changed figures" },
+  { id: "maker", label: "Maker and others" },
+  { id: "technology", label: "Technology" },
   { id: "missing", label: "No confirmed figure" },
-  { id: "later", label: "Not yet" },
+  ...(result.promises.length ? [{ id: "later", label: "Not yet" }] : []),
 ];
 
 /** What stood out in the week, and what else could explain it: one stored night, only read. */
@@ -126,6 +130,8 @@ function Night({ result, steers }: { result: RadarResult; steers: RadarSteers })
       <MostReportedPanel list={result.mostReported} result={result} />
       <FirstsPanel list={result.firsts} result={result} />
       <FiguresPanel list={result.figures} result={result} steers={steers} />
+      <WhoSaysPanel list={result.whoSays} />
+      <TechnologyPanel spreading={result.spreading} terms={result.newTerms} />
       <GapsPanel gaps={result.gaps} steers={steers} />
       <PromisesPanel promises={result.promises} />
     </>

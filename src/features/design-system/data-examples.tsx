@@ -12,6 +12,7 @@ import {
   SystemChip,
   SourceRef,
 } from "@/shared/ui/links";
+import { AboveChips } from "@/shared/ui/radar-chips";
 import { ReviewSource } from "@/shared/ui/review-source";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import type { Drone } from "@/entities/drone/types";
@@ -103,6 +104,21 @@ export const data: Example[] = [
         ]}
       />
     </>,
+  ],
+  [
+    "AboveChips",
+    "Systems above all four weeks before, on the Radar page and the Briefing.",
+    <AboveChips
+      rows={[
+        {
+          id: "example",
+          name: "Example system",
+          steady: 8,
+          before: { weeks: 4, min: 2, max: 4 },
+          moreRead: true,
+        },
+      ]}
+    />,
   ],
   [
     "ContextChart",

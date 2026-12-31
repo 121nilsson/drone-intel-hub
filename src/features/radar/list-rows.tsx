@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Column } from "@/shared/ui/data-table";
 import { Num } from "@/shared/ui/primitives";
-import { num } from "./copy";
+import { num } from "@/shared/ui/radar-words";
+
 import type { OpenRow } from "./row-details";
 
 /** How the lists of the Radar page hold, group and count their rows. */
