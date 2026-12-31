@@ -1,20 +1,26 @@
 import type { RadarResult } from "@/entities/radar/result";
-import { RADAR_SCAN_TIME, type RadarAnswer } from "@/shared/contracts/radar";
+import { RADAR_SCAN_TIME, type RadarAnswer, type RadarSteers } from "@/shared/contracts/radar";
 import { useRadar } from "@/shared/infra/radar/use-radar";
 import { Btn, EmptyState, Loading, PageTitle } from "@/shared/ui/primitives";
 import { SectionNav } from "@/shared/ui/section-nav";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { dayText, daysText } from "./copy";
+import { FiguresPanel } from "./figures-panel";
+import { FirstsPanel } from "./firsts-panel";
 import { GapsPanel, MostReportedPanel, NewEntriesPanel } from "./lists";
 import { PromisesPanel } from "./promises-panel";
 import { StripPanel } from "./strip-panel";
 import { SummaryPanel } from "./summary-panel";
+import { UsualPanel } from "./usual-panel";
 
-const SECTIONS = [
+const sectionsOf = (result: RadarResult) => [
   { id: "short", label: "In short" },
   { id: "read", label: "What was read" },
   { id: "new", label: "New" },
+  ...(result.moreThanUsual ? [{ id: "usual", label: "More than usual" }] : []),
   { id: "reported", label: "Most reported" },
+  { id: "firsts", label: "Firsts" },
+  { id: "figures", label: "Changed figures" },
   { id: "missing", label: "No confirmed figure" },
   { id: "later", label: "Not yet" },
 ];
@@ -104,20 +110,23 @@ function Answer({ answer }: { answer: RadarAnswer }) {
           )}
         </p>
       )}
-      <Night result={latest.result} />
+      <Night result={latest.result} steers={answer.steers} />
     </>
   );
 }
 
-function Night({ result }: { result: RadarResult }) {
+function Night({ result, steers }: { result: RadarResult; steers: RadarSteers }) {
   return (
     <>
-      <SectionNav sections={SECTIONS} label="Sections of the Radar page" />
+      <SectionNav sections={sectionsOf(result)} label="Sections of the Radar page" />
       <SummaryPanel result={result} />
       <StripPanel strip={result.strip} />
       <NewEntriesPanel list={result.newEntries} result={result} />
+      {result.moreThanUsual && <UsualPanel list={result.moreThanUsual} result={result} />}
       <MostReportedPanel list={result.mostReported} result={result} />
-      <GapsPanel gaps={result.gaps} />
+      <FirstsPanel list={result.firsts} result={result} />
+      <FiguresPanel list={result.figures} result={result} steers={steers} />
+      <GapsPanel gaps={result.gaps} steers={steers} />
       <PromisesPanel promises={result.promises} />
     </>
   );

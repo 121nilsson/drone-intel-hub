@@ -137,6 +137,22 @@ export interface RecordedWeeks {
   ready: string;
 }
 
+/**
+ * How far the recording has come towards a verdict on the newest week, which needs that week recorded
+ * and eight recorded weeks before it.
+ */
+export interface VerdictWeeks {
+  /** Recorded weeks before the newest one. */
+  have: number;
+  need: number;
+  /** The newest week was recorded: without that there is nothing to compare. */
+  thisWeek: boolean;
+  /** Weeks that were recorded as they were read, with some posts judged under another filter. */
+  otherFilter: number;
+  /** The day of the scan that can first give the verdict, if no day is lost. */
+  ready: string;
+}
+
 export interface Strip {
   /** Newest first. */
   weeks: StripWeek[];
@@ -149,6 +165,7 @@ export interface Strip {
   /** Changes to what is read and what can count, oldest first. */
   changes: ReadingChange[];
   recordedWeeks: RecordedWeeks;
+  verdict: VerdictWeeks;
 }
 
 const isDated = (p: RadarPost) => p.dateBasis !== "none" && p.dateBasis !== "collection";
@@ -213,8 +230,9 @@ export function collectionStrip(input: StripInput): Strip {
   const count = Math.min(EARLIER_WEEKS + 1, Math.max(1, whole));
 
   // One post recorded from the archive or judged under another gate spoils its day.
+  const otherGate = (p: RadarPost) => (p.gateVersion ?? gate) !== gate;
   const spoiled = (judged: readonly RadarPost[]) =>
-    judged.some((p) => p.backfilled || (p.gateVersion ?? gate) !== gate);
+    judged.some((p) => p.backfilled || otherGate(p));
   const judgedOn = (day: number) => (byDay.get(utcDay(day)) ?? []).filter(isJudged);
   // The recording began in the middle of it, so what came before was recorded from the archive.
   const isFirst = (day: number) => utcDay(day) === input.began.slice(0, 10);
@@ -223,6 +241,12 @@ export function collectionStrip(input: StripInput): Strip {
     const judged = judgedOn(day);
     if (!judged.length || isFirst(day) || spoiled(judged)) return false;
     return judged.filter((p) => p.gateVersion === gate).length >= STAMPED_SHARE * judged.length;
+  };
+
+  /** A day that would count had the filter not been another one. */
+  const goodButForGate = (day: number): boolean => {
+    const judged = judgedOn(day);
+    return judged.length > 0 && !isFirst(day) && !judged.some((p) => p.backfilled);
   };
 
   const weeks = Array.from({ length: count }, (_, week): StripWeek => {
@@ -259,13 +283,17 @@ export function collectionStrip(input: StripInput): Strip {
   // Today's posts so far may have spoiled it already.
   const mayCount = (day: number) =>
     day > today || (day === today ? !isFirst(day) && !spoiled(judgedOn(day)) : goodDay(day));
-  /** Whole weeks that count, seen from a later scan if every day from here on is recorded. */
-  const countedOn = (scan: number) =>
+  /** Which whole weeks count, seen from a later scan if every day from here on is recorded. */
+  const countOn = (scan: number) =>
     Array.from({ length: EARLIER_WEEKS + 1 }, (_, week) =>
       daysOf(week, weeksEnd(scan)).every(mayCount),
-    ).filter(Boolean).length;
+    );
   let ready = today;
-  while (countedOn(ready) < VERDICT_WEEKS) ready += DAY_MS;
+  while (countOn(ready).filter(Boolean).length < VERDICT_WEEKS) ready += DAY_MS;
+  const canJudge = ([newest, ...before]: boolean[]) =>
+    !!newest && before.filter(Boolean).length >= VERDICT_WEEKS;
+  let verdictOn = today;
+  while (!canJudge(countOn(verdictOn))) verdictOn += DAY_MS;
   const good = [...byDay.keys()].filter(
     (day) => Date.parse(day) < today && goodDay(Date.parse(day)),
   );
@@ -287,6 +315,18 @@ export function collectionStrip(input: StripInput): Strip {
       a.day.localeCompare(b.day),
     ),
     recordedWeeks,
+    verdict: {
+      have: weeks.slice(1).filter((w) => w.recorded).length,
+      need: VERDICT_WEEKS,
+      thisWeek: !!weeks[0]?.recorded,
+      otherFilter: weeks.filter(
+        (w, i) =>
+          !w.recorded &&
+          daysOf(i, end).every(goodButForGate) &&
+          daysOf(i, end).some((day) => judgedOn(day).some(otherGate)),
+      ).length,
+      ready: utcDay(verdictOn),
+    },
   };
 }
 

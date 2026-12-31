@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { SEED_DRONES } from "@/entities/drone/seed";
 import type { Drone } from "@/entities/drone/types";
+import type { ShownFigure } from "@/entities/radar/figures";
 import type { RadarPost } from "@/entities/radar/record";
 import { RESULT_VERSION, radarResult } from "@/entities/radar/result";
 import { RESULT_SHAPE, readRadarResult } from "@/entities/radar/stored-result";
@@ -45,8 +46,33 @@ const entry = (id: string, over: Partial<Drone> = {}): Drone => ({
   ...over,
 });
 
+/** Ten weeks with a post a day, so that the newest can be judged and the one before it too. */
+const daily = Array.from({ length: 70 }, (_, i) =>
+  post("a", 0, {
+    collectedAt: new Date(END - i * DAY - DAY / 2).toISOString(),
+    publishedAt: new Date(END - i * DAY - DAY / 2).toISOString(),
+  }),
+);
+const verified = (p: RadarPost, km: number) => ({
+  id: `c-${p.postId}`,
+  value: km,
+  raw: `${km} km`,
+  sourceUnit: "km",
+  sourceUnitBasis: "value_text",
+  source: `${p.outlet} · https://${p.outlet}.example/1`,
+  sourceId: p.postId,
+  date: p.collectedAt,
+  verification: { state: "verified", checks: [] },
+});
+const event = (kind: string, posts: RadarPost[], over = {}) => ({
+  id: kind,
+  kind,
+  sources: posts.map((p) => ({ source: p.outlet, sourceId: p.postId, evidence: "quote" })),
+  ...over,
+});
+
 /** A night with every part filled and every optional field there at least once. */
-function fullNight() {
+function fullNight(weeks: "judged" | "waiting") {
   const known: Partial<RadarPost> = { kind: "media", alignment: "UA", platform: "RSS" };
   const outlets: [string, Partial<RadarPost>][] = [
     ["a", known],
@@ -59,17 +85,60 @@ function fullNight() {
   // An outlet read all along that names "old" for the first time, which puts it above its weeks.
   const joins = [0, 1, 2, 3, 4, 5].map((w) => post("d", w));
   const undated = [1, 2].map((w) => post("web", w, { dateBasis: "none" }));
-  const all = [...posts, ...added, ...queued, ...joins, ...undated, post("web", 0), post("new", 0)];
+  const quiet = ["a", "b", "c"].flatMap((o) => [1, 2, 3, 4, 5].map((w) => post(o, w)));
+  const risen = [...outlets, ["d", {}] as const].map(([o, over]) => post(o, 0, over));
+  const all = [
+    ...posts,
+    ...added,
+    ...queued,
+    ...joins,
+    ...undated,
+    ...quiet,
+    ...risen,
+    ...(weeks === "judged" ? daily : []),
+    post("web", 0),
+    post("new", 0),
+  ];
+  const [first, second] = risen as [RadarPost, RadarPost];
+  const moved = entry("risen", {
+    scope: "unmanned",
+    reportedEvents: [
+      event("unveiling", [posts[2]!]),
+      event("strike", [first, second], { date: "2027-03-20" }),
+    ] as never,
+    specs: [
+      {
+        key: "range",
+        label: "Range",
+        semantic: "range.max",
+        unit: "km",
+        discoveredBy: "ai",
+        claims: [verified(quiet[0]!, 50), verified(second, 160)],
+      },
+    ] as never,
+  });
+  const shown: ShownFigure[] = [{ night: "2027-03-30", rows: [] }];
   const filed = (of: RadarPost[], subject: string) =>
     of.map((p) => ({ postId: p.postId, subject, filed: true, late: false, writtenAt: at(0) }));
   return radarResult({
     now: NOW,
     recorded: {
       posts: all,
-      mentions: [...filed([...posts, ...added, joins[0]!], "old"), ...filed(added, "Skywalkar")],
+      mentions: [
+        ...filed([...posts, ...added, joins[0]!], "old"),
+        ...filed(added, "Skywalkar"),
+        ...filed(quiet, "quiet"),
+        ...filed(risen, "risen"),
+      ],
     },
     facts: new Map(all.map((p) => [p.postId, { reader: "v1" }])),
-    stored: [entry("old"), entry("Skywalker"), entry("Skywalkar", { createdAt: at(0) })],
+    stored: [
+      entry("old"),
+      entry("Skywalker"),
+      entry("Skywalkar", { createdAt: at(0) }),
+      entry("quiet"),
+      moved,
+    ],
     queued: queued.map((p) => ({ name: "Skywolker", postId: p.postId })),
     sources: [],
     waiting: { pending: 1, failed: 1 },
@@ -79,7 +148,10 @@ function fullNight() {
     searches: {
       memory: new Map(),
       made: [{ droneId: "old", at: at(0), kept: 0, outcome: "nothing" }],
+      reports: new Map([["old", { posts: 9, outlets: 3 }]]),
     } as never,
+    operators: [],
+    shown,
   });
 }
 
@@ -113,10 +185,25 @@ const sorted = (keys: string[]) => [...new Set(keys)].sort();
 const RAISE =
   "The shape of a stored night has changed. Raise RESULT_VERSION in src/entities/radar/result.ts " +
   "once a night of the version before may be stored, then set the fingerprint here to the value received.";
-const FINGERPRINT = "5a40079d371f4a38";
+const FINGERPRINT = "f23b7f077067280d";
 
 describe("a stored night", () => {
-  const night = JSON.parse(JSON.stringify(fullNight())) as Record<string, unknown>;
+  const stored = (weeks: "judged" | "waiting") =>
+    JSON.parse(JSON.stringify(fullNight(weeks))) as Record<string, unknown>;
+  const night = stored("judged");
+  // One night cannot have both the verdict and the promise of it.
+  const keys = sorted([...keysOf(night), ...keysOf(stored("waiting"))]);
+
+  it("has the verdict or the promise of it, never both", () => {
+    const ids = (n: Record<string, unknown>) =>
+      (n["promises"] as { id: string }[]).map((p) => p.id);
+    expect(night["moreThanUsual"]).toBeDefined();
+    expect(ids(night)).not.toContain("more_than_usual");
+    const waiting = stored("waiting");
+    expect(waiting["moreThanUsual"]).toBeUndefined();
+    expect(ids(waiting)).toContain("more_than_usual");
+    expect(readRadarResult(waiting)).toEqual(waiting);
+  });
 
   it("is read back as it was written", () => {
     expect(RESULT_SHAPE.safeParse(night).error?.issues ?? []).toEqual([]);
@@ -126,14 +213,15 @@ describe("a stored night", () => {
   it("has the keys its reader asks for, all of them and no other", () => {
     const shape = z.toJSONSchema(RESULT_SHAPE, { unrepresentable: "any" }) as JsonSchema;
     // A new entry is compared with no week, so none of its checks holds two shares.
-    const never = /^newEntries\.entries\[\]\.checks\[\]\.(now|before)\b/;
+    // Nor does one of a first.
+    const never = /^(newEntries\.entries|firsts\.rows)\[\]\.checks\[\]\.(now|before)\b/;
     const asked = keysOfShape(shape).filter((k) => !never.test(k));
-    expect(sorted(keysOf(night)), RAISE).toEqual(sorted(asked));
+    expect(keys, RAISE).toEqual(sorted(asked));
   });
 
   it("changes its shape only with its version", () => {
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([RESULT_VERSION, sorted(keysOf(night))]))
+      .update(JSON.stringify([RESULT_VERSION, keys]))
       .digest("hex")
       .slice(0, 16);
     expect(fingerprint, RAISE).toBe(FINGERPRINT);
@@ -150,7 +238,8 @@ describe("a stored night", () => {
       return copy;
     };
     for (const path of [
-      ...Object.keys(night),
+      // The verdict is the one part a night may lack.
+      ...Object.keys(night).filter((k) => k !== "moreThanUsual"),
       // What a night of version 1 lacked on 31 December 2026, and the page threw on.
       "mostReported.above",
       "mostReported.rows.0.steady",
@@ -159,6 +248,11 @@ describe("a stored night", () => {
       "strip.weeks.0",
       "newEntries.entries.0.checks",
       "gaps.rows.0.searches",
+      "gaps.attention",
+      "firsts.rows.0.firsts",
+      "figures.proof",
+      "figures.rows.0.claims",
+      "moreThanUsual.rows.0.usual",
     ])
       expect(readRadarResult(without(path)), path).toBeNull();
     expect(readRadarResult({ ...night, version: RESULT_VERSION + 1 })).toBeNull();

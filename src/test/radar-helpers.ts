@@ -1,5 +1,6 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import type { Candidate } from "@/entities/drone/types";
+import type { ShownFigure } from "@/entities/radar/figures";
 import {
   RECORDED_STATUSES,
   type ArchivedPost,
@@ -14,7 +15,10 @@ import type { RadarNight, RadarRepo } from "@/shared/contracts/radar";
 export interface Archive {
   posts: RawDispatch[];
   candidates: (Pick<Candidate, "id" | "dispatchId" | "status" | "resolvedInto"> &
-    Partial<Pick<Candidate, "origins" | "photos" | "agedOut">> & { name?: string })[];
+    Partial<Pick<Candidate, "origins" | "photos" | "agedOut">> & {
+      name?: string;
+      operators?: string[];
+    })[];
   sources: Pick<MonitoredSource, "id" | "platform" | "kind" | "alignment">[];
 }
 
@@ -158,6 +162,26 @@ export function memoryRadar(archive: Archive) {
           ? [{ name: c.name, postId: c.dispatchId }]
           : [],
       ),
+    operatorReadings: async () =>
+      archive.candidates.flatMap((c) =>
+        c.operators?.length && c.dispatchId && c.resolvedInto
+          ? [
+              {
+                postId: c.dispatchId,
+                subject: c.resolvedInto,
+                reading: { ...(c.name ? { name: c.name } : {}), operators: c.operators },
+              },
+            ]
+          : [],
+      ),
+    shownFigures: async (since, before) =>
+      [...nights.values()]
+        .filter((x) => x.night >= since && x.night < before)
+        .flatMap((x) => {
+          const { figures } = x.result as { figures?: ShownFigure };
+          return figures ? [{ night: x.night, rows: figures.rows }] : [];
+        })
+        .sort((a, b) => a.night.localeCompare(b.night)),
     saveNight: async (night) => void nights.set(night.night, night),
     nights: async (limit) =>
       [...nights.values()].sort((a, b) => b.night.localeCompare(a.night)).slice(0, limit),

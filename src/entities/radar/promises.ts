@@ -1,11 +1,10 @@
 import { isReferenceClaim } from "@/entities/briefing/reference";
 import { HEADLINE_MEASURES } from "@/entities/drone/headline-count";
-import { pictureChanges } from "@/entities/drone/picture-changes";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
-import type { Drone, ReportedEventKind } from "@/entities/drone/types";
+import type { Drone } from "@/entities/drone/types";
 import type { MonitoredSource } from "@/entities/source/types";
-import type { RecordedWeeks } from "./strip";
-import { DAY_MS, WEEK_MS, utcDay, weekDays, weeksEnd } from "./weeks";
+import type { RecordedWeeks, Strip, VerdictWeeks } from "./strip";
+import { DAY_MS, WEEK_MS, utcDay } from "./weeks";
 
 /**
  * The signals that cannot be given yet, with how far the data has come towards each. Each stands
@@ -13,22 +12,7 @@ import { DAY_MS, WEEK_MS, utcDay, weekDays, weeksEnd } from "./weeks";
  */
 
 export type Promised =
-  | {
-      /** First strike, delivery or production after only an unveiling or a test. */
-      id: "firsts";
-      /** Systems whose events so far are only unveilings and tests. */
-      systems: number;
-      /** Events have been read since this day. */
-      since: string;
-    }
-  | {
-      id: "figures";
-      /** Headline figures that moved or became disputed in the newest week. */
-      changes: number;
-      /** Rows a week a list may have. */
-      most: number;
-    }
-  | { id: "more_than_usual"; weeks: RecordedWeeks }
+  | ({ id: "more_than_usual" } & VerdictWeeks & Pick<RecordedWeeks, "gate" | "began">)
   | {
       id: "maker";
       /** Headline figures that a maker and somebody else both state. */
@@ -50,47 +34,22 @@ export type Promised =
 
 export type PromiseId = Promised["id"];
 
-const EVENTS_SINCE = "2026-12-11";
 const PARTS_SINCE = "2026-12-25";
 /** Weeks of dated parts before "a technology spreads" can be told from "we began to read parts". */
 const PART_WEEKS = 8;
-const MOST_ROWS = 15;
 const KNOWN_SHARE = 0.6;
-
-const BEFORE_USE: ReadonlySet<ReportedEventKind> = new Set(["unveiling", "test"]);
 
 export interface PromiseInput {
   now: number;
   view: readonly Drone[];
   sources: readonly Pick<MonitoredSource, "id" | "kind" | "alignment">[];
-  recordedWeeks: RecordedWeeks;
-  /** When each post was published, for the history of a figure. */
-  publishedAt: ReadonlyMap<string, string>;
+  strip: Pick<Strip, "recordedWeeks" | "verdict">;
+  /** Reported more than usual has its list: it is no promise any more. */
+  judged: boolean;
 }
 
 /** The source of a stored post, from the post's id (`<source>|<its id there>`). */
 const sourceOf = (postId: string) => postId.slice(0, Math.max(0, postId.indexOf("|")));
-
-/** Systems whose history is read in one step. */
-const STEP_SYSTEMS = 200;
-
-function* headlineChanges({ now, view, publishedAt }: PromiseInput): Generator<void, number> {
-  const { from, to } = weekDays(0, weeksEnd(now));
-  let n = 0;
-  for (const [i, d] of view.entries()) {
-    if (i % STEP_SYSTEMS === STEP_SYSTEMS - 1) yield;
-    const specs = d.specs.filter((s) => HEADLINE_MEASURES.has(attributeSemantic(s)));
-    if (!specs.length) continue;
-    for (const c of pictureChanges({ ...d, specs }, { publishedAt }, utcDay(now)))
-      if (
-        c.date >= from &&
-        c.date <= to &&
-        ((c.kind === "figure" && c.previous) || (c.kind === "standing" && c.change === "disputed"))
-      )
-        n++;
-  }
-  return n;
-}
 
 function makerAgainstRest({ view, sources }: PromiseInput) {
   const byId = new Map(sources.map((s) => [s.id, s]));
@@ -115,20 +74,12 @@ function makerAgainstRest({ view, sources }: PromiseInput) {
   return { figures, claims, known };
 }
 
-export function* promises(input: PromiseInput): Generator<void, Promised[]> {
-  const { now, view, recordedWeeks } = input;
+export function promises(input: PromiseInput): Promised[] {
+  const { now, strip, judged } = input;
+  const { gate, began } = strip.recordedWeeks;
   const parts = Date.parse(PARTS_SINCE);
   return [
-    {
-      id: "firsts",
-      systems: view.filter((d) => {
-        const kinds = (d.reportedEvents ?? []).map((e) => e.kind).filter((k) => k !== "other");
-        return kinds.length > 0 && kinds.every((k) => BEFORE_USE.has(k));
-      }).length,
-      since: EVENTS_SINCE,
-    },
-    { id: "figures", changes: yield* headlineChanges(input), most: MOST_ROWS },
-    { id: "more_than_usual", weeks: recordedWeeks },
+    ...(judged ? [] : [{ id: "more_than_usual" as const, ...strip.verdict, gate, began }]),
     { id: "maker", ...makerAgainstRest(input), need: KNOWN_SHARE },
     {
       id: "spreading",

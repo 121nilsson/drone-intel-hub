@@ -195,19 +195,24 @@ export async function runRadarScan(
   };
   const alert = () => (alerts.length ? { alert: alerts.join(". ") } : {});
   try {
-    const { newEntries, mostReported, gaps } = await computeNight(
+    const { newEntries, mostReported, firsts, figures, gaps } = await computeNight(
       now,
       began,
       { pending, failed },
       opts.waits,
     );
-    const rows = [newEntries.entries, newEntries.names, mostReported.rows, gaps.rows].map(
-      (list) => list.length,
-    );
+    const rows = [
+      newEntries.entries,
+      newEntries.names,
+      mostReported.rows,
+      gaps.rows,
+      firsts.rows,
+      figures.rows,
+    ].map((list) => list.length);
     return {
       ...report,
       ...alert(),
-      reason: `${recorded}; the night's result has ${rows[0]} new entries, ${rows[1]} new names, ${rows[2]} most reported and ${rows[3]} missing`,
+      reason: `${recorded}; the night's result has ${rows[0]} new entries, ${rows[1]} new names, ${rows[2]} most reported, ${rows[4]} firsts, ${rows[5]} figures and ${rows[3]} missing`,
     };
   } catch (e) {
     console.error("[radar:scan] the night's result could not be computed", e);

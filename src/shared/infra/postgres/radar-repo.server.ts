@@ -8,6 +8,8 @@ import {
   type RadarMention,
   type RadarPost,
 } from "@/entities/radar/record";
+import type { ShownFigure } from "@/entities/radar/figures";
+import type { OperatorReading } from "@/entities/radar/firsts";
 import type { RadarRepo } from "@/shared/contracts/radar";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
 import { db, type Sql } from "@/shared/infra/postgres/db.server";
@@ -318,6 +320,44 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
            and coalesce(btrim(data->'extraction'->>'name'), '') <> ''
            and coalesce(data->>'dispatchId', '') <> ''`;
       return rows.map((r) => ({ name: r.name, postId: r.post_id }));
+    },
+
+    async operatorReadings() {
+      // The whole reading is some twenty times as much, and it is read here for every filed report.
+      const rows = await connection()<
+        { post_id: string; subject: string; reading: OperatorReading["reading"] }[]
+      >`
+        select data->>'dispatchId' as post_id, data->>'resolvedInto' as subject,
+               jsonb_strip_nulls(jsonb_build_object(
+                 'name', data->'extraction'->'name',
+                 'matchId', data->'extraction'->'matchId',
+                 'operators', coalesce(data->'extraction'->'operators', '[]'::jsonb),
+                 'metadata', jsonb_build_object(
+                   'engine', data->'extraction'->'metadata'->'engine',
+                   'operatorsByModel', data->'extraction'->'metadata'->'operatorsByModel'),
+                 'systemExtractions', (
+                   select jsonb_agg(jsonb_build_object(
+                            'name', s->'name', 'aliases', coalesce(s->'aliases', '[]'::jsonb),
+                            'matchId', s->'matchId', 'operators', s->'operators'))
+                     from jsonb_array_elements(
+                       case when jsonb_typeof(data->'extraction'->'systemExtractions') = 'array'
+                            then data->'extraction'->'systemExtractions' end) as s))) as reading
+          from candidates
+         where status in ('merged', 'promoted')
+           and coalesce(data->>'dispatchId', '') <> ''
+           and coalesce(data->>'resolvedInto', '') <> ''
+           and (jsonb_path_exists(data, '$.extraction.operators[*]')
+                or jsonb_path_exists(data, '$.extraction.systemExtractions[*].operators[*]'))`;
+      return rows.map((r) => ({ postId: r.post_id, subject: r.subject, reading: r.reading }));
+    },
+
+    async shownFigures(since, before) {
+      return await connection()<ShownFigure[]>`
+        select to_char(night, 'YYYY-MM-DD') as night, result->'figures'->'rows' as rows
+          from radar_nights
+         where night >= ${since}::date and night < ${before}::date
+           and jsonb_typeof(result->'figures'->'rows') = 'array'
+         order by night`;
     },
 
     async saveNight(n) {

@@ -46,9 +46,12 @@ function readText(strip: Strip): string {
   return `${now}; ${then}. ${what}`;
 }
 
-/** The night in four lines, for a reader with a minute: every one is a count, none a verdict. */
+/**
+ * The night in a few lines, for a reader with a minute. Every one is a count but "more than usual",
+ * which is there once enough weeks are recorded to say it.
+ */
 export function SummaryPanel({ result }: { result: RadarResult }) {
-  const { strip, mostReported, newEntries, gaps } = result;
+  const { strip, mostReported, moreThanUsual: usual, newEntries, gaps } = result;
   const { above } = mostReported;
   const more = newEntries.over - Math.min(NAMED, newEntries.entries.length);
   return (
@@ -62,6 +65,37 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
           </p>
         )}
       </Line>
+      {usual && (
+        <Line title="Reported more than usual">
+          {usual.rows.length ? (
+            <>
+              <Chips>
+                {usual.rows.slice(0, NAMED).map((r) => (
+                  <li key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                    <SystemChip id={r.id} name={r.name} />
+                    <span>
+                      <Num>{r.steady}</Num>, was <Num>{rangeOf(r.usual.min, r.usual.max)}</Num> in{" "}
+                      {count(r.usual.weeks, "week")}
+                    </span>
+                  </li>
+                ))}
+              </Chips>
+              <p className="text-xs text-muted-foreground">
+                Separate outlets, without those new to the counts: more than in any week compared
+                and at least twice their median. {Math.min(NAMED, usual.rows.length)} of{" "}
+                {usual.over} shown.{" "}
+                <a href="#usual" className={linkClass}>
+                  The list
+                </a>
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No system was reported more than usual this week.
+            </p>
+          )}
+        </Line>
+      )}
       <Line title="Above all four weeks before, also without outlets new to the counts">
         {above.rows.length ? (
           <>
@@ -86,6 +120,7 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
               {NOT_COUNTED}. {above.rows.length} of {above.over} shown, the furthest above first.
               With four weeks to compare, a system can pass this by chance; it is a count, not a
               verdict.
+              {usual && " It is a weaker fact than more than usual, which compares more weeks."}
             </p>
           </>
         ) : (

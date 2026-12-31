@@ -219,6 +219,40 @@ entry out of `promises` and gets a panel. Where it differs from the design above
   (39 % dropped, 20 to 30 % on each day since the 19th) and the sources repaired on the 29th show only there
   until the week reaches them.
 
+### Steps 2 and 3: built (2026-12-31)
+
+Firsts (`src/entities/radar/firsts.ts`), the figures list with its proof (`src/entities/radar/figures.ts`),
+the verdict and silence (`src/entities/radar/usual.ts`), and what the radar steers
+(`src/shared/infra/radar/steering.server.ts`, switch `radar_steering`). A stored night is of version 2.
+Measured on a copy of the archive of 2026-12-31. Where it differs from the design above:
+
+- **The first new operator is read from the readings, not from `pictureChanges`.** Operators have been
+  recorded with a date only since 22 December: 60 in the newest week and none before, one source each and
+  mostly old news. The list has the first user outside a system's own country that two outlets name, when an
+  earlier post named only the maker's country. With it Firsts has 6 rows in the newest week and 0 to 3 in the
+  ten before; of the 6 one is a strike and five are users, mostly old facts read for the first time. They
+  stand under a heading of their own.
+- **"Only unveiled or tested before" is judged by earlier weeks**, not earlier posts: Dan's production was
+  read a day before its strikes.
+- **The figures list takes changes between two confirmed values that lie further apart than two sources may
+  without disagreeing, or where sources began to disagree.** All changes were 22, 18 and 9 in the newest three
+  weeks. The chosen rule gives 1, 3, 1, 1 and then none, so the list goes back four weeks; a demand for two
+  outlets left it habitually empty, and `findStepChange` alone gave none in twelve weeks. What is left out is
+  counted on the page (41 small, 9 not confirmed, 21 outside the subject).
+- **The verdict comes a week later than step 1's page said: 7 March 2027 at the earliest.** Rule 5
+  compares with eight recorded weeks before this one, and this one must be recorded whole too, so nine are
+  needed. `recordedWeeks` counts the newest among its eight.
+- **The rule flags about 4 % of system-weeks** (29 of 682, over the newest three weeks, when weeks read from
+  the archive are treated as recorded; a simulation, not on the page). With eight weeks compared, chance alone
+  puts a system above all of them in at most one week of nine.
+- **The week's attention comes after the class, never searched, and the day of the last search**, and before
+  the exact time of it and the outlets of the last 60 days. 6 of the 15 rows shown move up for it. The ledger
+  row of such a search has `radar` with the night and the outlets; no event kind is new, because only the
+  order of work already done is changed.
+- **The second reader takes disputed figures first whether or not a night exists**; what the newest night
+  lists is added to them. 154 of 2,535 confirmed values were in a disputed figure, 107 of them unread.
+- **After a deploy the page says that the newest night is of another version** until `radar:scan` has run.
+
 ## Step 0: what the probe measured (2026-12-30)
 
 Run read-only against the live database; weeks end 2026-12-28. The probe is cruder than the plan:

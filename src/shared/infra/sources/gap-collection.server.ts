@@ -31,6 +31,7 @@ import type { WebSearch } from "@/shared/contracts/web-search";
 import { extractArticle } from "@/shared/infra/article.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
+import { radarSteering } from "@/shared/infra/radar/steering.server";
 import { gapDailySearches } from "@/shared/infra/config.server";
 import { openNextChecks } from "@/shared/infra/dossier-brief";
 import { collectSource } from "@/shared/infra/ingest/collect";
@@ -453,11 +454,16 @@ async function judgedSearches(
 export async function figureSearches(
   catalogue: readonly Drone[],
   now: Date,
-): Promise<{ memory: ReturnType<typeof gapMemory>; made: GapYieldRow[] }> {
+): Promise<{
+  memory: ReturnType<typeof gapMemory>;
+  made: GapYieldRow[];
+  /** Posts and outlets per entry in the last 60 days, as the loop ranks its targets by. */
+  reports: ReturnType<typeof recentReports>;
+}> {
   const events = await serverServices().ledger.byActions(["gap_searched"], EVENTS_READ);
   const figures = events.filter((e) => readGapSearched(e.after)?.kind === "missing_figure");
-  const { memory, judged } = await judgedSearches(figures, catalogue, [], now);
-  return { memory, made: judged };
+  const { archive, memory, judged } = await judgedSearches(figures, catalogue, [], now);
+  return { memory, made: judged, reports: recentReports(catalogue, archive, now.getTime()) };
 }
 
 /** Searches the ledger holds for the 24 hours before `now`: a rolling day, not a UTC day. */
@@ -529,7 +535,9 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   }
   const view = catalogueView(catalogue);
   const braked = figureBrake(judged, now.getTime());
+  const radar = await radarSteering(now.getTime());
   const chosen = collectionTargets({
+    attention: radar?.attention,
     drones: catalogue,
     view,
     ...(braked ? {} : { reports: recentReports(catalogue, archive, now.getTime()) }),
@@ -632,12 +640,16 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
         ...(target.figure ? { figure: target.figure } : {}),
         ...(target.alias ? { alias: target.alias } : {}),
         ...(target.site ? { site: target.site, siteItem: target.siteItem } : {}),
+        // The radar's week put it before targets it would otherwise have come after.
+        ...(target.attention && radar
+          ? { radar: { night: radar.night, outlets: target.attention } }
+          : {}),
         provider: search.provider,
         results: r.results,
         stored: r.stored,
         rejected: r.rejected,
       },
-      reason: `${target.reason}; ${r.results} result(s), ${r.stored.length} stored`,
+      reason: `${target.reason}${target.attention ? `; put earlier because ${target.attention} separate outlet(s) named it in the radar's week` : ""}; ${r.results} result(s), ${r.stored.length} stored`,
       reversible: r.stored.length > 0,
     });
   }

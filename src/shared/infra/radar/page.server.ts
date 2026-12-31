@@ -24,5 +24,10 @@ export async function radarAnswer(): Promise<RadarAnswer> {
     latest,
     ...(newest && newest !== latest?.night ? { unreadable: newest } : {}),
     scanning: autonomySwitchEnabled("radar_scan"),
+    steers: {
+      on: autonomySwitchEnabled("radar_steering"),
+      search: autonomySwitchEnabled("gap_collection"),
+      reader: autonomySwitchEnabled("ai_verifier") && autonomySwitchEnabled("reader_hold"),
+    },
   };
 }

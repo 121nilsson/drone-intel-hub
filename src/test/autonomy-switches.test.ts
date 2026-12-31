@@ -109,6 +109,7 @@ describe("autonomy switch definitions", () => {
       "probe_brake",
       "queue_drain",
       "radar_scan",
+      "radar_steering",
       "reader_hold",
       "relevance_recovery",
       "rule_probation",

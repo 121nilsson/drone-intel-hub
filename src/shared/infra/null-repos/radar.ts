@@ -12,6 +12,8 @@ export const nullRadarRepo: RadarRepo = {
   recorded: async () => ({ posts: [], mentions: [] }),
   facts: async () => new Map(),
   queuedNames: async () => [],
+  operatorReadings: async () => [],
+  shownFigures: async () => [],
   saveNight: async () => {},
   nights: async () => [],
 };

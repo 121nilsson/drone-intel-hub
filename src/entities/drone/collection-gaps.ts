@@ -70,6 +70,11 @@ export interface GapTarget {
   outletKeys?: string[];
   /** The entry has its Wikipedia article already: another copy of it says nothing new. */
   skipWikipedia?: boolean;
+  /**
+   * The separate outlets that named it in the radar's week, when that put it before targets it would
+   * otherwise have come after.
+   */
+  attention?: number;
   /** The maker's own site the search is kept to, and the Wikidata item it came from (maker-site.ts). */
   site?: string;
   siteItem?: string;
@@ -289,14 +294,25 @@ function figureToSeek(d: Drone, barren: (figure: KeyFigureId) => boolean) {
  * Those known to be unmanned or counter-drone come first: an unclassed entry is often an aircraft, a
  * company or a word. Then the ones not searched for yet, or longest ago, or the first few would take
  * every slot; among them the most reported.
+ *
+ * `attention` is how many separate outlets named each entry in the radar's newest week. It orders
+ * only targets that are alike in both: the same class, and never searched for or last searched for on
+ * the same day. Without it the order is what it was.
  */
 export function missingFigureTargets(
   view: readonly Drone[],
   reports: ReadonlyMap<string, EntryReports>,
   memory: ReadonlyMap<string, { lastAt: number; barren: number }>,
   now: number,
+  attention: ReadonlyMap<string, number> = new Map(),
 ): GapTarget[] {
-  const out: { t: GapTarget; scoped: boolean; seen: EntryReports; searchedAt: number }[] = [];
+  const out: {
+    t: GapTarget;
+    scoped: boolean;
+    seen: EntryReports;
+    searchedAt: number;
+    named: number;
+  }[] = [];
   const searchedAt = new Map<string, number>();
   for (const [key, m] of memory) {
     const id = /^figure:(.+):[^:]+$/.exec(key)?.[1];
@@ -331,18 +347,29 @@ export function missingFigureTargets(
       scoped: d.scope === "unmanned" || d.scope === "counter_uas",
       seen,
       searchedAt: searchedAt.get(d.id) ?? 0,
+      named: attention.get(d.id) ?? 0,
     });
   }
-  return out
-    .sort(
-      (a, b) =>
-        Number(b.scoped) - Number(a.scoped) ||
-        a.searchedAt - b.searchedAt ||
-        b.seen.outlets - a.seen.outlets ||
-        b.seen.posts - a.seen.posts ||
-        a.t.key.localeCompare(b.t.key),
-    )
-    .map((x) => x.t);
+  type Row = (typeof out)[number];
+  const day = (x: Row) => Math.floor(x.searchedAt / DAY_MS);
+  const classes = (a: Row, b: Row) => Number(b.scoped) - Number(a.scoped) || day(a) - day(b);
+  const usual = (a: Row, b: Row) =>
+    a.searchedAt - b.searchedAt ||
+    b.seen.outlets - a.seen.outlets ||
+    b.seen.posts - a.seen.posts ||
+    a.t.key.localeCompare(b.t.key);
+  out.sort((a, b) => classes(a, b) || usual(a, b));
+  const without = new Map(out.map((x, i) => [x, i]));
+  out.sort((a, b) => classes(a, b) || b.named - a.named || usual(a, b));
+  // The earliest of the targets behind it, by the order without attention.
+  let behind = Infinity;
+  const targets = out.reduceRight<GapTarget[]>((later, x) => {
+    const place = without.get(x)!;
+    later.push(place > behind ? { ...x.t, attention: x.named } : x.t);
+    behind = Math.min(behind, place);
+    return later;
+  }, []);
+  return targets.reverse();
 }
 
 /** How an entry says nobody has reported its propulsion: promotion writes "Unknown". */
@@ -894,6 +921,8 @@ export interface CollectionInput {
   memory: ReadonlyMap<string, { lastAt: number; barren: number }>;
   now: number;
   limit: number;
+  /** Separate outlets per entry in the radar's newest week (`missingFigureTargets`). */
+  attention?: ReadonlyMap<string, number> | undefined;
 }
 
 /** Whether the loop's own record says a target should wait. */
@@ -927,6 +956,7 @@ export function collectionTargets(input: CollectionInput): GapTarget[] {
         input.reports ?? new Map(),
         input.memory,
         now,
+        input.attention,
       ),
     ),
     next_check: ready(nextCheckTargets(input.drones, input.nextChecks)),

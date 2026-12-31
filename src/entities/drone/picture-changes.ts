@@ -2,13 +2,13 @@ import { readTime } from "@/entities/dispatch/post-time";
 import { countryName } from "@/entities/normalization/country";
 import { isAhead, eventRows } from "./event-rows";
 import { claimCounts } from "./claim-review";
-import { consensus, type ConsensusOptions } from "./consensus";
+import { consensus, type Consensus, type ConsensusOptions } from "./consensus";
 import { figureStanding, type FigureStanding } from "./capabilities";
 import { isHardwareFigure } from "./headline-figure";
 import { eventTime } from "./reported-events";
 import { attributeSemantic } from "./spec-engine";
 import { withoutReport } from "./starting-data";
-import type { Drone, ReportedEventKind, SpecClaim } from "./types";
+import type { Drone, ReportedEventKind, SpecAttribute, SpecClaim } from "./types";
 
 /**
  * What changed the picture of a system, newest first: a first figure, a figure that moved, one that
@@ -57,31 +57,49 @@ const byDay = (claims: readonly { claim: SpecClaim; day: string }[]) => {
   return [...days].sort((a, b) => a[0].localeCompare(b[0]));
 };
 
+/** A figure as it stood after the reports of one day. */
+export interface FigureMoment {
+  day: string;
+  /** The claims of that day's reports. */
+  claims: readonly SpecClaim[];
+  /** The attribute with the claims there were by then. */
+  known: SpecAttribute;
+  figure: Consensus;
+  standing: FigureStanding;
+}
+
+/** The day a claim's report was published, from its post or the claim itself; "" when neither says. */
+export const publishedDay = (claim: SpecClaim, options: ConsensusOptions): string =>
+  isoDay(options.publishedAt?.get(claim.sourceId ?? "")) || isoDay(claim.publishedAt);
+
+/**
+ * A figure's history, one moment per day with a counted report, oldest first. A report without a date
+ * of its own stands on the day it was read.
+ */
+export function figureHistory(spec: SpecAttribute, options: ConsensusOptions): FigureMoment[] {
+  if (!isHardwareFigure(spec, attributeSemantic(spec))) return [];
+  const dated = spec.claims.flatMap((claim) => {
+    if (!claimCounts(claim) || withoutReport(claim)) return [];
+    const day = publishedDay(claim, options) || isoDay(claim.date);
+    return day ? [{ claim, day }] : [];
+  });
+  const soFar: SpecClaim[] = [];
+  return byDay(dated).flatMap(([day, claims]) => {
+    soFar.push(...claims);
+    // The stored order decides ties between wordings in the consensus, so it is kept.
+    const known = { ...spec, claims: spec.claims.filter((c) => soFar.includes(c)) };
+    const figure = consensus(known, options);
+    if (figure.display === "—" || figure.display === "unit unknown") return [];
+    return [{ day, claims, known, figure, standing: figureStanding(known, figure) }];
+  });
+}
+
 function figureChanges(d: Pick<Drone, "specs">, options: ConsensusOptions): PictureChange[] {
   const out: PictureChange[] = [];
   d.specs.forEach((spec, at) => {
-    if (!isHardwareFigure(spec, attributeSemantic(spec))) return;
-    const dated = spec.claims.flatMap((claim) => {
-      if (!claimCounts(claim) || withoutReport(claim)) return [];
-      const day =
-        isoDay(options.publishedAt?.get(claim.sourceId ?? "")) ||
-        isoDay(claim.publishedAt) ||
-        isoDay(claim.date);
-      return day ? [{ claim, day }] : [];
-    });
     let before: { display: string; standing: FigureStanding; disputed: boolean } | undefined;
-    const soFar: SpecClaim[] = [];
-    for (const [day, claims] of byDay(dated)) {
-      soFar.push(...claims);
-      // The stored order decides ties between wordings in the consensus, so it is kept.
-      const known = { ...spec, claims: spec.claims.filter((c) => soFar.includes(c)) };
-      const c = consensus(known, options);
-      if (c.display === "—" || c.display === "unit unknown") continue;
-      const now = {
-        display: c.display,
-        standing: figureStanding(known, c),
-        disputed: c.disputed,
-      };
+    for (const { day, claims, figure, standing } of figureHistory(spec, options)) {
+      const now = { display: figure.display, standing, disputed: figure.disputed };
       const line = {
         key: `${at}|${spec.key}|${day}`,
         date: day,

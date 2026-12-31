@@ -1,3 +1,5 @@
+import type { ShownFigure } from "@/entities/radar/figures";
+import type { OperatorReading } from "@/entities/radar/firsts";
 import type { QueuedName } from "@/entities/radar/new-entries";
 import type { PostFacts } from "@/entities/radar/reports";
 import type { RadarResult } from "@/entities/radar/result";
@@ -32,7 +34,17 @@ export type RadarAnswer =
       unreadable?: string;
       /** False while the job is switched off: no new night comes. */
       scanning: boolean;
+      /** Which queues the radar orders now, by the switches on the server. */
+      steers: RadarSteers;
     };
+
+export interface RadarSteers {
+  /** The switch `radar_steering`. */
+  on: boolean;
+  /** The gap search runs, and so does the second reader on confirmed values. */
+  search: boolean;
+  reader: boolean;
+}
 
 /**
  * Port for the radar's recording (`radar_posts`, `radar_mentions`, `radar_nights`) and for the lean
@@ -73,6 +85,10 @@ export interface RadarRepo {
   facts(sinceIso: string): Promise<Map<string, PostFacts>>;
   /** Names the Queue holds, or set aside only because nobody else reported them in time. */
   queuedNames(): Promise<QueuedName[]>;
+  /** What every reading filed on an entry says of its users; those that name none are left out. */
+  operatorReadings(): Promise<OperatorReading[]>;
+  /** The figures that the nights from `since` to the one before `before` listed, both UTC days. */
+  shownFigures(since: string, before: string): Promise<ShownFigure[]>;
   /** Keeps a night's result; computed again the same night, the later one stands. */
   saveNight(night: RadarNight): Promise<void>;
   /** The newest nights first, at most `limit`. */

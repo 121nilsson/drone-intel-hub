@@ -49,6 +49,8 @@ export interface WeekReports {
    * before is not new.
    */
   newOutlets(week: number): ReadonlySet<string>;
+  /** The outlets with a post in that stream. */
+  outlets(week: number): ReadonlySet<string>;
   /** How many systems a post names today, filed or matched. */
   named(postId: string): number;
 }
@@ -111,6 +113,7 @@ export function weekReports(
     systems: (week) =>
       [...(weeks.get(week) ?? [])].filter(([, r]) => r.counted.length > 0).map(([id]) => id),
     stream: (week) => streams.get(week)?.length ?? 0,
+    outlets: (week) => new Set(outletsOf(streams.get(week) ?? [])),
     newOutlets: (week) => {
       const heard = new Set(
         Array.from({ length: COMPARED_WEEKS }, (_, i) =>

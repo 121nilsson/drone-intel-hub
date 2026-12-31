@@ -200,6 +200,47 @@ describe.skipIf(!configured)("the radar's recording in PostgreSQL", () => {
     expect(names.map((q) => q.name).sort()).toEqual(["Aged", "Chorna"]);
   });
 
+  it("reads what every filed reading says of users, without the rest of the reading", async () => {
+    const part = { name: "Two", aliases: ["2"], operators: ["PL"], specs: [{ key: "range" }] };
+    const extraction = {
+      name: "One",
+      operators: ["UA"],
+      metadata: { engine: "ai", tokens: 9 },
+      systemExtractions: [part, { name: "Three" }],
+      summary: "long",
+    };
+    const filed = { dispatchId: `${ID}p`, resolvedInto: "x" };
+    await candidate("filed", "merged", { ...filed, extraction });
+    await candidate("none", "merged", { ...filed, extraction: { name: "None", operators: [] } });
+    await candidate("queued", "pending", { ...filed, extraction });
+    const mine = (await repo.operatorReadings()).filter((r) => r.postId.startsWith(ID));
+    expect(mine).toEqual([
+      {
+        postId: `${ID}p`,
+        subject: "x",
+        reading: {
+          name: "One",
+          operators: ["UA"],
+          metadata: { engine: "ai" },
+          systemExtractions: [
+            { name: "Two", aliases: ["2"], operators: ["PL"] },
+            { name: "Three", aliases: [] },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("gives the figures earlier nights listed, and nothing of a night that had no such list", async () => {
+    const rows = [{ key: "x|range", day: "1999-12-30", claims: ["c"], held: false }];
+    const shown = (since: string, before: string) => repo.shownFigures(since, before);
+    await repo.saveNight({ night: TEST_NIGHT, computedAt: AT, result: { figures: { rows } } });
+    expect(await shown("1999-12-01", "2000-01-01")).toEqual([{ night: TEST_NIGHT, rows }]);
+    expect(await shown("1999-12-01", TEST_NIGHT)).toEqual([]);
+    await repo.saveNight({ night: TEST_NIGHT, computedAt: AT, result: { version: 1 } });
+    expect(await shown("1999-12-01", "2000-01-01")).toEqual([]);
+  });
+
   it("keeps one result per night, the latest", async () => {
     await repo.saveNight({ night: TEST_NIGHT, computedAt: AT, result: { n: 1 } });
     await repo.saveNight({ night: TEST_NIGHT, computedAt: NIGHT, result: { n: 2 } });

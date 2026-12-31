@@ -716,7 +716,8 @@ describe("what the page is given", () => {
     setServerServices({ radar: nullRadarRepo });
     expect(await radarAnswer()).toEqual({ status: "no_db" });
     start([], []);
-    expect(await radarAnswer()).toEqual({ status: "server", latest: null, scanning: true });
+    const steers = { on: true, search: true, reader: true };
+    expect(await radarAnswer()).toEqual({ status: "server", latest: null, scanning: true, steers });
     vi.stubEnv(AUTONOMY_SWITCHES.radar_scan.env, "off");
     expect(await radarAnswer()).toMatchObject({ scanning: false });
   });

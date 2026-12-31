@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EVENT_KINDS } from "@/entities/drone/types";
 import { PLATFORMS, SOURCE_KINDS } from "@/entities/source/types";
 import { RESULT_VERSION, type RadarResult } from "./result";
 
@@ -36,6 +37,8 @@ const reported = {
 };
 const near = z.object({ id: string, name: string, how: z.enum(["spelling", "part_of"]) });
 const before = z.object({ weeks: number, min: number, max: number });
+
+const usual = z.object({ weeks: number, min: number, max: number, median: number });
 
 const cannotTell = {
   value: z.literal("cannot_tell"),
@@ -77,14 +80,13 @@ const collected = {
   sources: number,
 };
 const versions = z.array(z.object({ version: z.nullable(string), posts: number }));
-const recordedWeeks = z.object({
+const verdict = {
   have: number,
   need: number,
-  gate: string,
-  began: string,
-  since: string,
+  thisWeek: boolean,
+  otherFilter: number,
   ready: string,
-});
+};
 
 export const RESULT_SHAPE = z.object({
   version: z.literal(RESULT_VERSION),
@@ -132,7 +134,15 @@ export const RESULT_SHAPE = z.object({
         what: string,
       }),
     ),
-    recordedWeeks,
+    recordedWeeks: z.object({
+      have: number,
+      need: number,
+      gate: string,
+      began: string,
+      since: string,
+      ready: string,
+    }),
+    verdict: z.object(verdict),
   }),
   newEntries: z.object({
     entries: z.array(
@@ -146,6 +156,77 @@ export const RESULT_SHAPE = z.object({
     over: number,
     outside: number,
     names: z.array(z.object({ ...reported, near: maybe(near) })),
+  }),
+  moreThanUsual: maybe(
+    z.object({
+      weeks: number,
+      rows: z.array(z.object({ ...reported, steady: number, usual, checks: z.array(check) })),
+      over: number,
+      tooNew: number,
+      silent: z.array(
+        z.object({
+          id: string,
+          name: string,
+          usual,
+          weeksReported: number,
+          outlets: number,
+          read: number,
+          beside: number,
+        }),
+      ),
+      silentOver: number,
+      earlier: z.array(z.object({ from: string, more: number, silent: number })),
+    }),
+  ),
+  firsts: z.object({
+    rows: z.array(
+      z.object({
+        ...reported,
+        firsts: z.array(
+          z.object({
+            kind: z.enum(["strike", "delivery", "production", "user_abroad"]),
+            countries: z.array(string),
+            date: maybe(string),
+            before: z.array(z.enum(EVENT_KINDS)),
+          }),
+        ),
+        checks: z.array(check),
+      }),
+    ),
+    over: number,
+    single: number,
+    waiting: number,
+    since: string,
+  }),
+  figures: z.object({
+    rows: z.array(
+      z.object({
+        key: string,
+        id: string,
+        name: string,
+        label: string,
+        before: string,
+        after: string,
+        day: string,
+        dated: boolean,
+        week: number,
+        state: z.enum(["step", "one_later", "disputed", "replaced"]),
+        by: z.array(string),
+        held: boolean,
+        claims: z.array(string),
+        unread: number,
+      }),
+    ),
+    over: number,
+    leftOut: z.object({ small: number, unconfirmed: number, outside: number }),
+    proof: z.object({
+      nights: number,
+      shown: number,
+      held: number,
+      stood: number,
+      unread: number,
+      waiting: number,
+    }),
   }),
   mostReported: z.object({
     rows: z.array(
@@ -182,15 +263,15 @@ export const RESULT_SHAPE = z.object({
           takenBack: number,
         }),
         searchedOn: maybe(string),
+        place: maybe(z.object({ with: number, without: number })),
       }),
     ),
     over: number,
+    attention: z.array(z.object({ id: string, sources: number })),
   }),
   promises: z.array(
     z.discriminatedUnion("id", [
-      z.object({ id: z.literal("firsts"), systems: number, since: string }),
-      z.object({ id: z.literal("figures"), changes: number, most: number }),
-      z.object({ id: z.literal("more_than_usual"), weeks: recordedWeeks }),
+      z.object({ id: z.literal("more_than_usual"), ...verdict, gate: string, began: string }),
       z.object({
         id: z.literal("maker"),
         figures: number,
@@ -207,7 +288,9 @@ export const RESULT_SHAPE = z.object({
       }),
     ]),
   ),
-  rows: z.array(z.object({ from: string, entries: number, reported: number })),
+  rows: z.array(
+    z.object({ from: string, entries: number, reported: number, firsts: number, figures: number }),
+  ),
   networks: z.enum(["read", "unread"]),
 });
 

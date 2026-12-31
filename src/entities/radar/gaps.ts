@@ -1,6 +1,9 @@
 import {
   KEY_FIGURES,
   missingFigureTargets,
+  restingTarget,
+  type EntryReports,
+  type GapTarget,
   type GapYieldRow,
 } from "@/entities/drone/collection-gaps";
 import { HEADLINE_MEASURES } from "@/entities/drone/headline-count";
@@ -12,8 +15,9 @@ import { levelOf, type Level } from "./reports";
 
 /**
  * Systems reported in the week that no confirmed figure says anything about, from the gap search's
- * own list and memory: what it already looks for, and what looking has given. No search is made for
- * this list and none is changed by it.
+ * own list and memory: what it already looks for, and what looking has given. The week's attention
+ * orders that search among targets that are alike to it (`missingFigureTargets`), and the list says
+ * which of its rows come earlier for it.
  */
 
 export const MAX_GAPS = 15;
@@ -24,6 +28,8 @@ export interface FigureSearches {
   memory: ReadonlyMap<string, { lastAt: number; barren: number }>;
   /** Each search, and what came of it. */
   made: readonly Pick<GapYieldRow, "droneId" | "at" | "kept" | "outcome">[];
+  /** Posts and outlets per entry in the last 60 days, as the search ranks its targets by. */
+  reports: ReadonlyMap<string, EntryReports>;
 }
 
 /** What the searches for one system gave, each counted once. */
@@ -54,12 +60,22 @@ export interface GapRow {
   searches: SearchTally;
   /** The day of the last search. */
   searchedOn?: string;
+  /**
+   * Its place among the systems the search could take that night, with the week's attention and
+   * without it. Absent for one that rests after a search.
+   */
+  place?: { with: number; without: number };
 }
 
 export interface Gaps {
   rows: GapRow[];
   /** Systems over the bar without a confirmed figure, shown or not. */
   over: number;
+  /**
+   * Every system the search has as a target that an outlet named this week, with the separate outlets:
+   * what the search reads. Most first.
+   */
+  attention: { id: string; sources: number }[];
 }
 
 /** Why a claim is unconfirmed, where neither the second reader nor its vote can settle it. */
@@ -83,14 +99,21 @@ function tally(made: FigureSearches["made"]): SearchTally {
   return t;
 }
 
-export function gapsOfTheWeek(ctx: ListContext, { memory, made }: FigureSearches): Gaps {
-  const levels = new Map(
-    ctx.reports
-      .systems(0)
-      .map((id) => [id, levelOf(ctx.reports.of(id, 0).counted, ctx)] as const)
-      // At two sources the list had 53 systems in the week of 22 December 2026, at three 20.
-      .filter(([, level]) => level.sources >= MIN_SOURCES),
-  );
+export function gapsOfTheWeek(ctx: ListContext, { memory, made, reports }: FigureSearches): Gaps {
+  const week = ctx.reports
+    .systems(0)
+    .map((id) => [id, levelOf(ctx.reports.of(id, 0).counted, ctx)] as const);
+  const named = new Map(week.map(([id, level]) => [id, level.sources]));
+  // At two sources the list had 53 systems in the week of 22 December 2026, at three 20.
+  const levels = new Map(week.filter(([, level]) => level.sources >= MIN_SOURCES));
+  /** The search's own queue: what it may take now, in its order. */
+  const queue = (attention?: ReadonlyMap<string, number>) =>
+    missingFigureTargets(ctx.view, reports, memory, ctx.now, attention).filter(
+      (t) => !restingTarget(memory, t.key, ctx.now),
+    );
+  const places = (of: readonly GapTarget[]) => new Map(of.map((t, i) => [t.droneId, i + 1]));
+  const placed = places(queue(named));
+  const unplaced = places(queue());
   // Without its memory the search's list keeps the systems that rest after searches in vain.
   const all = missingFigureTargets(ctx.view, levels, new Map(), ctx.now);
   const next = new Map(
@@ -116,6 +139,9 @@ export function gapsOfTheWeek(ctx: ListContext, { memory, made }: FigureSearches
         figure: KEY_FIGURES.find((f) => f.id === figure)?.label ?? "key figure",
         searches: tally(searches),
         ...(last ? { searchedOn: last.slice(0, 10) } : {}),
+        ...(placed.has(d.id)
+          ? { place: { with: placed.get(d.id)!, without: unplaced.get(d.id)! } }
+          : {}),
       },
     ];
   });
@@ -125,5 +151,8 @@ export function gapsOfTheWeek(ctx: ListContext, { memory, made }: FigureSearches
       b.level.posts - a.level.posts ||
       a.name.localeCompare(b.name),
   );
-  return { rows: rows.slice(0, MAX_GAPS), over: rows.length };
+  const attention = missingFigureTargets(ctx.view, reports, memory, ctx.now)
+    .flatMap(({ droneId: id }) => (id && named.get(id) ? [{ id, sources: named.get(id)! }] : []))
+    .sort((a, b) => b.sources - a.sources || a.id.localeCompare(b.id));
+  return { rows: rows.slice(0, MAX_GAPS), over: rows.length, attention };
 }

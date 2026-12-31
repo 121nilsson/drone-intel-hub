@@ -42,7 +42,9 @@ const empty = (): RadarResult =>
     gate: "gate/1",
     networks: new Map(),
     began: "2026-12-30T03:21:00.000Z",
-    searches: { memory: new Map(), made: [] },
+    searches: { memory: new Map(), made: [], reports: new Map() },
+    operators: [],
+    shown: [],
   });
 const night = (result: RadarResult, hoursAgo = 1) => ({
   night: "2026-12-31",
@@ -53,6 +55,7 @@ const answer = (over: Partial<Extract<RadarAnswer, { status: "server" }>>): Rada
   status: "server",
   latest: null,
   scanning: true,
+  steers: { on: true, search: true, reader: true },
   ...over,
 });
 
@@ -271,6 +274,119 @@ it("sums the week up in four lines: a count each, and no verdict", async () => {
   expect(short.getByText(/1 of 17 shown.*a system can pass this by chance/)).toBeInTheDocument();
   expect(short.getByText(/^Not measured yet/)).toBeInTheDocument();
   expect(screen.getAllByText(/^Not measured yet/)).toHaveLength(1);
+});
+
+const usualRow = { steady: 9, usual: { weeks: 8, min: 1, max: 4, median: 2.5 } };
+
+it("gives the verdict its own list once there is one, before the weaker line of the summary", async () => {
+  const result = empty();
+  result.promises = result.promises.filter((p) => p.id !== "more_than_usual");
+  result.moreThanUsual = {
+    weeks: 8,
+    rows: [{ ...row(), ...usualRow }],
+    over: 1,
+    tooNew: 2,
+    silent: [
+      {
+        id: "q",
+        name: "Orlan",
+        usual: { weeks: 8, min: 0, max: 5, median: 3 },
+        weeksReported: 6,
+        outlets: 4,
+        read: 1,
+        beside: 0,
+      },
+    ],
+    silentOver: 1,
+    earlier: [
+      { from: "2026-12-15", more: 3, silent: 0 },
+      { from: "2026-12-08", more: 5, silent: 1 },
+    ],
+  };
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  const list = within(
+    await screen.findByRole("table", { name: "Systems reported more than usual" }),
+  );
+  expect(list.getByText("1 to 4, median 2.5, in 8 weeks")).toBeInTheDocument();
+  expect(
+    screen.getByText(/1 system this week; 3 to 5 a week in the 2 earlier weeks with 8 to compare/),
+  ).toHaveTextContent(/2 more systems had that many outlets and an entry too young for 8 weeks/);
+  expect(
+    screen.getByText(/Its outlets were mostly not read, which may explain it: 1 of the 4 outlets/),
+  ).toBeInTheDocument();
+  const [verdict, weaker] = [/^Reported more than usual$/, /^Above all four weeks before/].map(
+    (text) => screen.getAllByText(text, { selector: "h3" })[0]!,
+  );
+  expect(verdict!.compareDocumentPosition(weaker!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(
+    screen.queryByText(/recorded weeks under filter version/, { selector: "li *" }),
+  ).toBeNull();
+});
+
+it("shows firsts as what we have read, and changed figures with what each may be", async () => {
+  const result = empty();
+  result.firsts = {
+    ...result.firsts,
+    rows: [
+      {
+        ...row({ name: "Dan" }),
+        firsts: [{ kind: "strike", countries: [], date: "2026-12-24", before: ["test"] }],
+      },
+    ],
+    over: 1,
+    single: 1,
+  };
+  result.figures = {
+    ...result.figures,
+    rows: [
+      {
+        key: "x|range",
+        id: "x",
+        name: "Banderol",
+        label: "Range",
+        before: "50 km",
+        after: "160 km",
+        day: "2026-12-25",
+        dated: true,
+        week: 0,
+        state: "one_later",
+        by: ["Defense Express"],
+        held: true,
+        claims: ["1", "2", "3"],
+        unread: 1,
+      },
+    ],
+    over: 1,
+    leftOut: { small: 41, unconfirmed: 9, outside: 21 },
+  };
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  const firsts = within(await screen.findByRole("table", { name: "Firsts of the week" }));
+  expect(firsts.getByText("Strike, dated 24 Dec 2026. Only tested before.")).toBeInTheDocument();
+  expect(screen.getByText(/A first we have read is not a first in the world/)).toHaveTextContent(
+    "events have been read since 11 Dec 2026",
+  );
+  expect(screen.getByText(/Left out is 1 system with a first told this week/)).toBeInTheDocument();
+  const figures = within(screen.getByRole("table", { name: "Figures that changed or disagree" }));
+  expect(figures.getByText("One side held")).toBeInTheDocument();
+  expect(figures.getByText(/One later outlet says something else/)).toHaveTextContent(
+    "Defense Express, 25 Dec. 1 of the 3 values behind it is not read by the second reader, which takes it first.",
+  );
+  expect(screen.getByText(/variant.s figure or our misreading/)).toHaveTextContent("17 were wrong");
+  expect(
+    screen.getByText(/Left out in these weeks: 41 changes too small.*, 9 not confirmed/),
+  ).toBeInTheDocument();
+});
+
+it("says that nothing is steered when that is switched off", async () => {
+  const steers = { on: false, search: true, reader: true };
+  fetchRadar.mockResolvedValue(answer({ latest: night(empty()), steers }));
+  render(<RadarPage />);
+  expect(await screen.findAllByText(/^This list steers nothing now.*radar_steering/)).toHaveLength(
+    2,
+  );
+  expect(screen.queryByText(/^What it steers/)).toBeNull();
 });
 
 it("says what changed in our own reading, and which sources it touched", async () => {

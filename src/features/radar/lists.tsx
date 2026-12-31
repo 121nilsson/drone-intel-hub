@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { CircleHelp, ListOrdered, Sparkles } from "lucide-react";
-import { useState, type ReactNode } from "react";
 import { MAX_GAPS, type GapRow, type Gaps } from "@/entities/radar/gaps";
 import {
   MIN_SOURCES,
@@ -17,6 +16,7 @@ import {
 } from "@/entities/radar/new-entries";
 import type { RadarResult } from "@/entities/radar/result";
 import { COMPARED_WEEKS } from "@/entities/radar/strip";
+import type { RadarSteers } from "@/shared/contracts/radar";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel, Sparkline } from "@/shared/ui/primitives";
@@ -28,40 +28,13 @@ import {
   count,
   gapText,
   num,
-  rangeText,
+  searchSteerText,
   spanText,
   weeklyText,
 } from "./copy";
+import { Note, Workload } from "./list-parts";
+import { grouped, number, useOpenRow } from "./list-rows";
 import { MayExplain, RowDetails, RowName, type OpenRow } from "./row-details";
-
-const Note = ({ children }: { children: ReactNode }) => (
-  <p className="text-sm text-muted-foreground">{children}</p>
-);
-
-/** How many rows the rule gave in the weeks before: a workload, not how often it was right. */
-function Workload({ rows, one, many }: { rows: readonly number[]; one: string; many: string }) {
-  const [now = 0, ...before] = rows;
-  return (
-    <>
-      {count(now, one, many)} this week
-      {before.length > 0 &&
-        `; ${rangeText(before)} a week in the ${count(before.length, "week")} before`}
-      .
-    </>
-  );
-}
-
-function useOpenRow(list: string): OpenRow {
-  const [id, setId] = useState<string>();
-  return { list, id, toggle: (next) => setId((held) => (held === next ? undefined : next)) };
-}
-
-const number = <T,>(id: string, header: string, value: (row: T) => number): Column<T> => ({
-  id,
-  header,
-  align: "right",
-  cell: (row) => <Num>{num(value(row))}</Num>,
-});
 
 // ---------------------------------------------------------------------------------------------
 // New in the catalogue
@@ -223,18 +196,6 @@ const reportedColumns = (open: OpenRow, weeks: number): Column<ReportedRow>[] =>
 
 const STANDINGS: readonly Standing[] = ["above", "above_with_new", "not_above", "too_new"];
 
-/** The rows in labelled groups, without the empty ones. */
-const grouped = <T, K extends string>(
-  rows: readonly T[],
-  order: readonly K[],
-  of: (row: T) => K,
-  label: (key: K, rows: readonly T[]) => string,
-) =>
-  order.flatMap((id) => {
-    const mine = rows.filter((r) => of(r) === id);
-    return mine.length ? [{ id, label: label(id, mine), rows: mine }] : [];
-  });
-
 export function MostReportedPanel({ list, result }: { list: MostReported; result: RadarResult }) {
   const open = useOpenRow("reported");
   const weeks = Math.min(COMPARED_WEEKS, result.strip.weeks.length - 1);
@@ -286,16 +247,22 @@ export function MostReportedPanel({ list, result }: { list: MostReported; result
 // ---------------------------------------------------------------------------------------------
 // No confirmed figure
 
-const GAP_COLUMNS: Column<GapRow>[] = [
+const gapColumns = (steered: boolean): Column<GapRow>[] => [
   { id: "name", header: "System", cell: (g) => <SystemChip id={g.id} name={g.name} /> },
   number("sources", "Separate outlets", (g) => g.level.sources),
   number("days", "Days", (g) => g.level.days),
-  { id: "state", header: "What our search has given", inCard: "line", cell: gapText },
+  {
+    id: "state",
+    header: "What our search has given",
+    inCard: "line",
+    cell: (g) => gapText(g, steered),
+  },
 ];
 
 const GAP_STATES = ["one_short", "searched", "not_searched"] as const;
 
-export function GapsPanel({ gaps }: { gaps: Gaps }) {
+export function GapsPanel({ gaps, steers }: { gaps: Gaps; steers: RadarSteers }) {
+  const steered = steers.on && steers.search;
   return (
     <Panel id="missing" title="Reported, but no confirmed figure" icon={CircleHelp}>
       <div className="space-y-4">
@@ -307,10 +274,11 @@ export function GapsPanel({ gaps }: { gaps: Gaps }) {
           {gaps.over > MAX_GAPS &&
             ` Shown are the ${gaps.rows.length} most reported of ${gaps.over}.`}
         </Note>
+        <Note>{searchSteerText(gaps, steers)}</Note>
         {gaps.rows.length ? (
           <DataTable
             label="Systems without a confirmed figure"
-            columns={GAP_COLUMNS}
+            columns={gapColumns(steered)}
             rows={gaps.rows}
             sections={grouped(
               gaps.rows,

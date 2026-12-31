@@ -1,5 +1,6 @@
 import { radarSteps, recordedSince, type RadarResult } from "@/entities/radar/result";
 import type { Strip } from "@/entities/radar/strip";
+import { DAY_MS, utcDay } from "@/entities/radar/weeks";
 import { documentsOf, type ServerDocumentStore } from "@/shared/contracts/store";
 import { inSteps } from "@/shared/infra/event-loop";
 import { loadIndependence } from "@/shared/infra/identity/independence.server";
@@ -7,6 +8,9 @@ import { GATE_VERSION } from "@/shared/infra/ingest/ingest-relevance";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { figureSearches } from "@/shared/infra/sources/gap-collection.server";
 import { again } from "./again.server";
+
+/** Earlier nights whose figures are followed up: what became of them is told of the last 90 days. */
+const PROOF_DAYS = 90;
 
 /**
  * The night's result of the radar, read together from the recording, the catalogue, the Queue, the
@@ -25,13 +29,16 @@ export async function computeNight(
   const at = new Date(now);
   const since = recordedSince(at.getTime());
   const documents = await read(() => services.backend.documents());
-  const [recorded, facts, queued, drones, sources, networks] = await Promise.all([
+  const night = now.slice(0, 10);
+  const [recorded, facts, queued, drones, sources, networks, operators, shown] = await Promise.all([
     read(() => radar.recorded(since)),
     read(() => radar.facts(since)),
     read(() => radar.queuedNames()),
     read(() => documents.load("drones")),
     read(() => documents.load("sources")),
     echoNetworks(documents, at, read),
+    read(() => radar.operatorReadings()),
+    read(() => radar.shownFigures(utcDay(at.getTime() - PROOF_DAYS * DAY_MS), night)),
   ]);
   const stored = documentsOf(drones) ?? [];
   const steps = radarSteps({
@@ -46,11 +53,12 @@ export async function computeNight(
     began,
     networks,
     searches: await read(() => figureSearches(stored, at)),
+    operators,
+    shown,
   });
   const result = await inSteps(steps);
-  const night = { night: now.slice(0, 10), computedAt: new Date().toISOString(), result };
   // The same night written twice is written once.
-  await read(() => radar.saveNight(night));
+  await read(() => radar.saveNight({ night, computedAt: new Date().toISOString(), result }));
   return result;
 }
 

@@ -3,6 +3,7 @@ import { challengerStrata } from "@/entities/drone/challenger";
 import { parseModelJson } from "@/shared/infra/model-json";
 import {
   ENTAILMENT_VERSION,
+  confirmedOrder,
   extractorModels,
   entailmentPrompt,
   entailmentQuestion,
@@ -42,6 +43,8 @@ import { controlStrata } from "@/entities/drone/verifier-controls";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { stampImageReaderVotes } from "@/shared/infra/verification/image-vote.server";
 import { stampHolds } from "@/shared/infra/verification/reader-hold.server";
+import { radarSteering } from "@/shared/infra/radar/steering.server";
+import { consensus } from "@/entities/drone/consensus";
 
 /**
  * The second reader on the server (plan §4.3, step 5; §9 Phase 2, step 3): for each post, one or
@@ -248,6 +251,23 @@ export function resetReaderRun(): void {
   unansweredClaims.clear();
 }
 
+/**
+ * The claims of figures whose sources disagree, and those of the figures the radar's newest night
+ * listed, when there is one that is not old. None while `radar_steering` is off.
+ */
+async function contestedClaims(
+  posts: readonly { due: readonly Target[] }[],
+): Promise<ReadonlySet<string>> {
+  if (!autonomySwitchEnabled("radar_steering")) return new Set();
+  const radar = await radarSteering(Date.now());
+  const specs = new Set(posts.flatMap((p) => p.due.map((t) => t.spec)));
+  const disputed = [...specs].filter((s) => s.claims.length > 1 && consensus(s).disputed);
+  return new Set([
+    ...(radar?.claims ?? []),
+    ...disputed.flatMap((s) => s.claims.flatMap((c) => c.id ?? [])),
+  ]);
+}
+
 async function readDueClaims(): Promise<SecondReaderRun> {
   const empty = {
     posts: 0,
@@ -368,7 +388,8 @@ async function readDueClaims(): Promise<SecondReaderRun> {
   );
   const first = readingOrder(waiting, REREAD_POSTS_PER_RUN, Math.floor(now / 3_600_000));
   const later = waiting.length - first.length;
-  const verifiedDue = dueIn(verifiedByPost).sort((a, b) => b.at - a.at);
+  const confirmed = dueIn(verifiedByPost);
+  const verifiedDue = confirmedOrder(confirmed, await contestedClaims(confirmed));
 
   const verdicts = new Map<string, ClaimEntailment>();
   const postTexts = new Map<string, string>();

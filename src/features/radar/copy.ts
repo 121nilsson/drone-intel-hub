@@ -1,11 +1,24 @@
 import { explained, type Check, type CheckId, type Share } from "@/entities/radar/checks";
-import type { GapRow } from "@/entities/radar/gaps";
+import { wilson } from "@/entities/drone/wilson";
+import { countryName } from "@/entities/normalization/country";
+import {
+  DECIDE_DAYS,
+  MIN_DECIDED,
+  type FigureRow,
+  type FigureState,
+  type FiguresLeftOut,
+  type FiguresProof,
+} from "@/entities/radar/figures";
+import type { FirstKind, FirstRow } from "@/entities/radar/firsts";
+import type { GapRow, Gaps } from "@/entities/radar/gaps";
 import type { ReportedRow, Standing } from "@/entities/radar/most-reported";
 import type { Promised, PromiseId } from "@/entities/radar/promises";
 import type { Level } from "@/entities/radar/reports";
 import type { Reported, Side } from "@/entities/radar/row";
 import { gateNumber, type SourceChange } from "@/entities/radar/strip";
+import type { SilentRow, Usual } from "@/entities/radar/usual";
 import type { SourceKind } from "@/entities/source/types";
+import type { RadarSteers } from "@/shared/contracts/radar";
 import { pct, pctPrecise } from "@/shared/ui/format";
 import { shortUrl } from "@/shared/ui/link-text";
 
@@ -296,10 +309,133 @@ function searchesText({ searches: s, searchedOn }: GapRow): string {
   return `Searched ${times(made)}${last}: ${made > 1 && some.length === 1 ? "each " : ""}${what}.${back ? ` ${back} besides.` : ""}`;
 }
 
-export const gapText = (g: GapRow): string =>
-  [searchesText(g), `Looks for its ${g.figure}${g.state === "not_searched" ? " first" : " next"}.`]
+/** Where the week's attention puts it in the search's queue; "" when it comes no earlier for it. */
+const placeText = ({ place }: GapRow): string =>
+  place && place.with < place.without
+    ? `Moved from place ${num(place.without)} to ${num(place.with)} in the search's queue by the week's attention.`
+    : "";
+
+/** `steered`: the radar orders the search now. */
+export const gapText = (g: GapRow, steered = false): string =>
+  [
+    searchesText(g),
+    `Looks for its ${g.figure}${g.state === "not_searched" ? " first" : " next"}.`,
+    steered && placeText(g),
+  ]
     .filter(Boolean)
     .join(" ");
+
+const STEERING_OFF =
+  "This list steers nothing now: the radar's steering is switched off on the server (radar_steering).";
+
+export function searchSteerText(gaps: Gaps, steers: RadarSteers): string {
+  if (!steers.on) return STEERING_OFF;
+  if (!steers.search)
+    return "This list steers nothing now: the gap search is switched off on the server (gap_collection).";
+  const moved = gaps.rows.filter((g) => placeText(g)).length;
+  return `What it steers: among systems of the same class that were never searched for, or last searched for on the same day, the gap search takes the one that most separate outlets named this week first. ${count(moved, "row")} shown ${moved === 1 ? "comes" : "come"} earlier for it, as the queue stood when this was counted.`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reported more than usual
+
+/** "1 to 4, median 2, in 9 weeks". */
+export const usualText = (u: Usual): string =>
+  `${rangeOf(u.min, u.max)}, median ${num(u.median)}, in ${count(u.weeks, "week")}`;
+
+export function silentText({ outlets, read, weeksReported, usual, beside }: SilentRow): string {
+  const often = `Named by enough outlets in ${weeksReported} of ${count(usual.weeks, "week")}.`;
+  const left = beside
+    ? ` ${count(beside, "post")} of the week that may be about it ${beside === 1 ? "is" : "are"} not in the counts.`
+    : "";
+  if (!outlets) return `${often} Cannot tell: no outlet named it in two of them.${left}`;
+  const known = count(outlets, "outlet");
+  return read * 2 < outlets
+    ? `${often} Its outlets were mostly not read, which may explain it: ${read} of the ${known} that named it in two weeks or more gave a post that counts this week.${left}`
+    : `${often} ${read} of the ${known} that named it in two weeks or more gave posts that count this week, none about it.${left}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Firsts
+
+export const FIRST_GROUP = {
+  event: "First strike, delivery or production",
+  user: "First user outside its own country",
+};
+
+const FIRST_LABEL: Record<Exclude<FirstKind, "user_abroad">, string> = {
+  strike: "Strike",
+  delivery: "Delivery",
+  production: "Production",
+};
+
+/** "22 Dec 2026", "Dec 2026" or "2026", as far as the report goes. */
+const periodText = (date: string): string => {
+  if (date.length > 7) return fullDay(date);
+  const [y, m] = date.split("-");
+  return m ? `${MONTHS[Number(m) - 1] ?? m} ${y}` : date;
+};
+
+const BEFORE_TEXT: Partial<Record<string, string>> = { unveiling: "unveiled", test: "tested" };
+
+export const firstText = ({ firsts }: Pick<FirstRow, "firsts">): string =>
+  firsts
+    .map((f) => {
+      if (f.kind === "user_abroad") return `User: ${joined(f.countries.map(countryName))}.`;
+      const when = f.date ? `, dated ${periodText(f.date)}` : ", without a date";
+      const before = joined(f.before.map((k) => BEFORE_TEXT[k] ?? k));
+      return `${FIRST_LABEL[f.kind]}${when}. Only ${before} before.`;
+    })
+    .join(" ");
+
+// ---------------------------------------------------------------------------------------------
+// Figures
+
+export const FIGURE_STATE: Record<FigureState, string> = {
+  step: "At least two later sources agree on the new figure.",
+  one_later: "One later outlet says something else.",
+  disputed: "Sources disagree.",
+  replaced: "The figure is another one now, and sources do not disagree on it.",
+};
+
+/** Who said it and when; the day we read it where the report has none. */
+export const figureReportText = (f: Pick<FigureRow, "by" | "day" | "dated">): string =>
+  f.dated
+    ? `${joined(f.by)}, ${dayText(f.day)}.`
+    : `${joined(f.by)}, read on ${dayText(f.day)}: the report has no date, so it may be the older one.`;
+
+export function figureReadText(f: Pick<FigureRow, "claims" | "unread">, steered: boolean): string {
+  if (!f.unread) return "";
+  const what = `${num(f.unread)} of the ${count(f.claims.length, "value")} behind it ${f.unread === 1 ? "is" : "are"} not read by the second reader`;
+  return steered ? `${what}, which takes ${f.unread === 1 ? "it" : "them"} first.` : `${what}.`;
+}
+
+export const figuresLeftOutText = ({ small, unconfirmed, outside }: FiguresLeftOut): string =>
+  `Left out in these weeks: ${count(small, "change")} too small to be a disagreement or only of wording, ${num(unconfirmed)} not confirmed on both sides, and ${num(outside)} on entries the catalogue is not about, such as a fighter or a tank.`;
+
+export const readerSteerText = (steers: RadarSteers): string =>
+  !steers.on
+    ? STEERING_OFF
+    : !steers.reader
+      ? "This list steers nothing now: the second reader does not read confirmed values, by a switch on the server (ai_verifier or reader_hold)."
+      : "What it steers: the second reader takes confirmed values last, and among those the ones behind a row here, or behind another figure whose sources disagree, first. A row whose one side it has held stays, and says so.";
+
+/** What became of the figures shown on earlier nights: the list's own proof. */
+export function proofText(p: FiguresProof): string {
+  if (!p.nights)
+    return `How many of these figures the second reader goes on to hold within ${DECIDE_DAYS} days is not measured yet: no earlier night has shown this list, and it takes ${MIN_DECIDED} decided figures to tell.`;
+  const decided = p.held + p.stood;
+  const open = [
+    p.waiting && `${num(p.waiting)} shown for less than ${DECIDE_DAYS} days`,
+    p.unread && `${num(p.unread)} not read to the end by then`,
+  ].filter((x): x is string => !!x);
+  const rest = open.length ? ` Not decided: ${joined(open)}.` : "";
+  const what = `Of ${count(p.shown, "figure")} this list showed on ${count(p.nights, "earlier night")}, ${num(decided)} ${decided === 1 ? "is" : "are"} decided and the second reader held ${num(p.held)} of them within ${DECIDE_DAYS} days`;
+  if (decided < MIN_DECIDED)
+    return `${what}: too few to tell, which takes ${MIN_DECIDED}.${rest} One it has not held is not thereby right.`;
+  const { lower, upper } = wilson(p.held, decided);
+  return `${what}: ${pct(p.held / decided)}, between ${pct(lower)} and ${pct(upper)} with 95 % confidence.${rest} One it has not held is not thereby right. The number steers nothing.`;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Promises
@@ -317,16 +453,6 @@ export interface PromiseText {
 }
 
 const TITLES: Record<PromiseId, Pick<PromiseText, "title" | "what" | "until">> = {
-  firsts: {
-    title: "Firsts",
-    what: "The first strike, delivery or production we have read of for a system that so far was only unveiled or tested, and a first new operator.",
-    until: "Until then a system's dossier lists its events with their dates.",
-  },
-  figures: {
-    title: "Figures that changed or disagree",
-    what: "Headline figures that moved, or that sources began to disagree on. It may be an upgrade, a variant's figure or our misreading.",
-    until: "Until then a system's dossier shows how its figures changed.",
-  },
   more_than_usual: {
     title: "Reported more than usual",
     what: "Systems reported by at least twice as many outlets as in a usual week, and more than in any week compared, and systems that fell silent.",
@@ -350,21 +476,21 @@ const fullDay = (day: string) => dayText(day, "");
 export function promiseText(p: Promised): PromiseText {
   const t = TITLES[p.id];
   switch (p.id) {
-    case "firsts":
-      return {
-        ...t,
-        progress: `${count(p.systems, "system")} have only been unveiled or tested so far, in the events read since ${fullDay(p.since)}. The data is there; the rule that reads it is not.`,
-      };
-    case "figures":
-      return {
-        ...t,
-        progress: `${count(p.changes, "change")} in the newest week. A list of more than ${p.most} a week is not read, so the rule must be narrower first.`,
-      };
     case "more_than_usual":
       return {
         ...t,
-        progress: `${p.weeks.have} of ${p.weeks.need} recorded weeks under ${filterText(p.weeks.gate)}. A week counts when each of its days was recorded as it was read, all under this version. The recording began on ${fullDay(p.weeks.began)}.`,
-        ...(p.weeks.have < p.weeks.need ? { earliest: fullDay(p.weeks.ready) } : {}),
+        progress: [
+          `${p.have} of ${p.need} recorded weeks under ${filterText(p.gate)} before the newest week. A week counts when each of its days was recorded as it was read, all under this version.`,
+          p.otherFilter &&
+            `${count(p.otherFilter, "week")} ${p.otherFilter === 1 ? "was" : "were"} judged wholly or in part under another version of the filter and cannot be compared with.`,
+          p.have >= p.need &&
+            !p.thisWeek &&
+            "The newest week was not recorded whole, so it is compared with nothing.",
+          `The recording began on ${fullDay(p.began)}.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        earliest: fullDay(p.ready),
       };
     case "maker": {
       const share = p.claims ? p.known / p.claims : 0;

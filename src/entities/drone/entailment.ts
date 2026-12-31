@@ -97,6 +97,19 @@ export function readingOrder<T extends { again: boolean }>(
 }
 
 /**
+ * The posts of confirmed claims in the order they are read, which is after everything that waits for
+ * a reader. The newest first, and before them those with a claim in `contested`: a figure in doubt is
+ * where a hold tells a reader most. Nothing else moves, and an empty set leaves the newest first.
+ */
+export const confirmedOrder = <T extends { at: number; due: readonly { claim: { id: string } }[] }>(
+  posts: readonly T[],
+  contested: ReadonlySet<string>,
+): T[] => {
+  const first = (p: T) => Number(p.due.some((t) => contested.has(t.claim.id)));
+  return [...posts].sort((a, b) => first(b) - first(a) || b.at - a.at);
+};
+
+/**
  * Claims asked about in one question. A post with more is asked about in several. The answer grows
  * with the claims: of the questions NVIDIA's reader answered from 2026-12-20 to 12-25, those with one
  * claim took 16 s on average (142), with three 37 s (38), with six 66 s (10), and a call ends at
