@@ -4,12 +4,12 @@
  * read: a scan on 30 December has 21 to 27 December as its week.
  */
 
-const DAY_MS = 86_400_000;
-const WEEK_MS = 7 * DAY_MS;
+export const DAY_MS = 86_400_000;
+export const WEEK_MS = 7 * DAY_MS;
 /** Whole days between the end of the newest week and the scan's day. */
 const SETTLE_DAYS = 2;
 
-const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+export const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** Epoch ms where the newest week of a scan at `now` ended; that moment is not in the week. */
 export const weeksEnd = (now: number): number =>

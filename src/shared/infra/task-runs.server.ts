@@ -28,6 +28,7 @@ export {
   entryKindOutcome,
 } from "./task-outcomes-catalogue.server";
 export {
+  radarOutcome,
   ranOutcome,
   syncOutcome,
   externalOutcome,

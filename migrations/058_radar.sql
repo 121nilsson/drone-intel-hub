@@ -47,7 +47,8 @@ create table if not exists radar_mentions (
   filed      boolean not null,
   late       boolean not null,
   written_at timestamptz not null,
-  primary key (post_id, subject)
+  -- A post only matched to an entry and filed on it later has two rows: the match and the filing.
+  primary key (post_id, subject, filed)
 );
 
 create table if not exists radar_nights (

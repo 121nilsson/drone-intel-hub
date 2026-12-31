@@ -1,0 +1,308 @@
+import type { MonitoredSource, SourcePlatform } from "@/entities/source/types";
+import type { RadarPost } from "./record";
+import type { PostFacts } from "./reports";
+import { DAY_MS, WEEK_MS, utcDay, weekDays, weekOf, weeksEnd } from "./weeks";
+
+/**
+ * The collection strip: how much was read, of what and through which gate, week by week. A rise in
+ * the lists under it may only mean that the app began to read more, and this is where that shows.
+ */
+
+/** Weeks read beside the newest one. Eight are needed for a verdict; the rest say "highest in n". */
+export const EARLIER_WEEKS = 12;
+/** The weeks a week is held against until eight are recorded. */
+export const COMPARED_WEEKS = 4;
+/** Recorded weeks under one gate version that "more than usual" needs. */
+export const VERDICT_WEEKS = 8;
+/** Days shown one by one, the ones after the newest week among them. */
+const DAYS_SHOWN = 14;
+/**
+ * The share of a day's judged posts that must carry the gate's version. Not all do: a post let past
+ * the gate has none, and one such post must not cost a week.
+ */
+const STAMPED_SHARE = 0.9;
+
+export interface GateChange {
+  /** The UTC day it was committed. A post judged that day may have met either gate. */
+  day: string;
+  what: string;
+}
+
+/**
+ * Changes to the relevance gate from before posts carried its version
+ * (`src/shared/infra/ingest/ingest-relevance.ts`). Later ones show as versions on the posts.
+ */
+export const GATE_CHANGES_BEFORE_STAMP: readonly GateChange[] = [
+  {
+    day: "2026-12-11",
+    what: "The gate began to learn terms from posts it had wrongly dropped, and keeps posts that carry one.",
+  },
+  {
+    day: "2026-12-30",
+    what: "The gate was rewritten to read whole words. On the 30 days before, 28% of the posts it had kept would have been dropped.",
+  },
+];
+
+/** How many posts were collected, and what the gate made of them. */
+export interface Collected {
+  /** Every post: analysed, dropped and copies. */
+  collected: number;
+  analysed: number;
+  dropped: number;
+  copies: number;
+  /** Sources that gave at least one post, our own search left out. */
+  sources: number;
+}
+
+export interface StripDay extends Collected {
+  day: string;
+  /** Whether the day is in the newest week; the days after it are in none yet. */
+  inWeek: boolean;
+}
+
+export interface StripWeek extends Collected {
+  from: string;
+  to: string;
+  /** Fetched by our own search, among the collected. */
+  ownSearch: number;
+  /** No date, or only the collector's own clock. */
+  undated: number;
+  /** A date of a kind the source did not state. */
+  unsureDate: number;
+  /** Judged posts per gate version. */
+  gates: { version: string | null; posts: number }[];
+  /** Analysed posts per pipeline version that last read them, most first. */
+  readers: { version: string | null; posts: number }[];
+  /** Read by a fallback because a model did not answer. */
+  degraded: number;
+  /** Entries first created that week from reports. */
+  newEntries: number;
+  /** Judged before the recording began: these rows say how the archive had them that night. */
+  backfilled: number;
+  /** Days without a post: the app was down, and the week's numbers are low for that. */
+  emptyDays: number;
+  /** Every day was recorded as it was read, under today's gate: the week counts towards a verdict. */
+  recorded: boolean;
+}
+
+/**
+ * new: gave no post in any week read before the newest one. back: none in the four weeks before it,
+ * some earlier. silent: gave posts in at least three of those four and none in the newest week nor
+ * since. after: none in the newest week and some since, which the next weeks will show as a rise.
+ */
+export type SourceChange = "new" | "back" | "silent" | "after";
+
+export interface SourceWeek {
+  id: string;
+  name: string;
+  platform?: SourcePlatform;
+  /** Posts in the newest week. */
+  week: number;
+  /** In each of the four weeks before, the nearest first. */
+  before: number[];
+  /** In the whole days since the newest week ended. */
+  since: number;
+  change?: SourceChange;
+}
+
+/** How far the recording has come towards the weeks a verdict compares. */
+export interface RecordedWeeks {
+  have: number;
+  need: number;
+  gate: string;
+  /** The first day recorded under that gate; the day of the scan while there is none. */
+  since: string;
+  /** The day of the scan that first has them all, if no day is lost. */
+  ready: string;
+}
+
+export interface Strip {
+  /** Newest first. */
+  weeks: StripWeek[];
+  /** Oldest first, through the day before the scan. */
+  days: StripDay[];
+  /** Sources with a post in any of the counts shown, most posts in the newest week first. */
+  sources: SourceWeek[];
+  /** Posts that wait to be judged, or failed, at the scan: in no count above until they are read. */
+  waiting: { pending: number; failed: number };
+  gateChanges: GateChange[];
+  recordedWeeks: RecordedWeeks;
+}
+
+const isJudged = (p: RadarPost) => p.status !== "duplicate";
+
+function collected(posts: readonly RadarPost[]): Collected {
+  const n = (status: RadarPost["status"]) => posts.filter((p) => p.status === status).length;
+  return {
+    collected: posts.length,
+    analysed: n("processed"),
+    dropped: n("irrelevant"),
+    copies: n("duplicate"),
+    sources: new Set(posts.filter((p) => !p.ownSearch).map((p) => p.sourceId)).size,
+  };
+}
+
+/** The share of judged posts the gate dropped; undefined when none was judged. */
+export const droppedShare = (c: Pick<Collected, "analysed" | "dropped">): number | undefined =>
+  c.analysed + c.dropped > 0 ? c.dropped / (c.analysed + c.dropped) : undefined;
+
+function tally<T>(items: readonly T[], of: (item: T) => string | undefined) {
+  const n = new Map<string | null, number>();
+  for (const item of items) n.set(of(item) ?? null, (n.get(of(item) ?? null) ?? 0) + 1);
+  return [...n]
+    .map(([version, posts]) => ({ version, posts }))
+    .sort((a, b) => b.posts - a.posts || (a.version ?? "").localeCompare(b.version ?? ""));
+}
+
+const groupBy = <K, T>(items: readonly T[], key: (item: T) => K): Map<K, T[]> => {
+  const out = new Map<K, T[]>();
+  for (const item of items) {
+    const list = out.get(key(item));
+    if (list) list.push(item);
+    else out.set(key(item), [item]);
+  }
+  return out;
+};
+
+export interface StripInput {
+  now: number;
+  posts: readonly RadarPost[];
+  facts: ReadonlyMap<string, PostFacts>;
+  /** When entries made from reports were created. */
+  createdAt: readonly string[];
+  sources: readonly Pick<MonitoredSource, "id" | "name" | "platform">[];
+  waiting: Strip["waiting"];
+  /** The gate version in force now. */
+  gate: string;
+}
+
+export function collectionStrip(input: StripInput): Strip {
+  const { now, posts, facts, gate } = input;
+  const end = weeksEnd(now);
+  const today = Math.floor(now / DAY_MS) * DAY_MS;
+  const byDay = groupBy(posts, (p) => utcDay(Date.parse(p.collectedAt)));
+  const byWeek = groupBy(posts, (p) => weekOf(Date.parse(p.collectedAt), end));
+  const first = posts.map((p) => p.collectedAt.slice(0, 10)).sort()[0];
+  const whole = first ? Math.max(0, Math.floor((end - Date.parse(first)) / WEEK_MS)) : 0;
+  const count = Math.min(EARLIER_WEEKS + 1, Math.max(1, whole));
+
+  // A day without a judged post was not recorded either: the app was down.
+  const goodDay = (day: number): boolean => {
+    const judged = (byDay.get(utcDay(day)) ?? []).filter(isJudged);
+    if (!judged.length || judged.some((p) => p.backfilled || (p.gateVersion ?? gate) !== gate))
+      return false;
+    return judged.filter((p) => p.gateVersion === gate).length >= STAMPED_SHARE * judged.length;
+  };
+
+  const weeks = Array.from({ length: count }, (_, week): StripWeek => {
+    const of = byWeek.get(week) ?? [];
+    const judged = of.filter(isJudged);
+    return {
+      ...weekDays(week, end),
+      ...collected(of),
+      ownSearch: of.filter((p) => p.ownSearch).length,
+      undated: of.filter((p) => p.dateBasis === "none" || p.dateBasis === "collection").length,
+      unsureDate: of.filter((p) => p.dateBasis === "unstamped").length,
+      gates: tally(judged, (p) => p.gateVersion),
+      readers: tally(
+        judged.filter((p) => p.status === "processed"),
+        (p) => facts.get(p.postId)?.reader,
+      ),
+      degraded: of.filter((p) => facts.get(p.postId)?.degraded).length,
+      newEntries: input.createdAt.filter((at) => weekOf(Date.parse(at), end) === week).length,
+      backfilled: of.filter((p) => p.backfilled).length,
+      emptyDays: daysOf(week, end).filter((day) => !byDay.has(utcDay(day))).length,
+      recorded: daysOf(week, end).every(goodDay),
+    };
+  });
+
+  const days = Array.from({ length: DAYS_SHOWN }, (_, i): StripDay => {
+    const at = today - (DAYS_SHOWN - i) * DAY_MS;
+    return {
+      day: utcDay(at),
+      ...collected(byDay.get(utcDay(at)) ?? []),
+      inWeek: weekOf(at, end) === 0,
+    };
+  });
+
+  /** Whole weeks that count, seen from a later scan if every day from today on is recorded. */
+  const countedOn = (scan: number) =>
+    Array.from({ length: EARLIER_WEEKS + 1 }, (_, week) =>
+      daysOf(week, weeksEnd(scan)).every((day) => day >= today || goodDay(day)),
+    ).filter(Boolean).length;
+  let ready = today;
+  while (countedOn(ready) < VERDICT_WEEKS) ready += DAY_MS;
+  const good = [...byDay.keys()].filter(
+    (day) => Date.parse(day) < today && goodDay(Date.parse(day)),
+  );
+  const recordedWeeks: RecordedWeeks = {
+    have: weeks.filter((w) => w.recorded).length,
+    need: VERDICT_WEEKS,
+    gate,
+    since: good.sort()[0] ?? utcDay(today),
+    ready: utcDay(ready),
+  };
+
+  return {
+    weeks,
+    days,
+    sources: sourceWeeks(input, byWeek, today),
+    waiting: input.waiting,
+    gateChanges: [...GATE_CHANGES_BEFORE_STAMP],
+    recordedWeeks,
+  };
+}
+
+/** The first moment of each day of a week, oldest first. */
+const daysOf = (week: number, end: number) =>
+  Array.from({ length: 7 }, (_, i) => end - (week + 1) * WEEK_MS + i * DAY_MS);
+
+function sourceWeeks(
+  input: StripInput,
+  byWeek: ReadonlyMap<number, readonly RadarPost[]>,
+  today: number,
+): SourceWeek[] {
+  const end = weeksEnd(input.now);
+  const known = new Map(input.sources.map((s) => [s.id, s]));
+  const counts = new Map<string, { post: RadarPost; weeks: Map<number, number>; since: number }>();
+  for (const [week, posts] of byWeek)
+    for (const p of posts) {
+      if (p.ownSearch) continue;
+      const c = counts.get(p.sourceId) ?? { post: p, weeks: new Map(), since: 0 };
+      counts.set(p.sourceId, c);
+      if (week >= 0) c.weeks.set(week, (c.weeks.get(week) ?? 0) + 1);
+      else if (Date.parse(p.collectedAt) >= end && Date.parse(p.collectedAt) < today) c.since++;
+    }
+  return [...counts]
+    .map(([id, c]): SourceWeek => {
+      const at = (week: number) => c.weeks.get(week) ?? 0;
+      const before = Array.from({ length: COMPARED_WEEKS }, (_, i) => at(i + 1));
+      const earlier = [...c.weeks.keys()].some((w) => w > COMPARED_WEEKS);
+      const change = changeOf({ week: at(0), before, earlier, since: c.since });
+      const source = known.get(id);
+      const platform = source?.platform ?? c.post.platform;
+      return {
+        id,
+        name: source?.name ?? c.post.outlet,
+        ...(platform ? { platform } : {}),
+        week: at(0),
+        before,
+        since: c.since,
+        ...(change ? { change } : {}),
+      };
+    })
+    .filter((s) => s.week + s.since + s.before.reduce((n, x) => n + x, 0) > 0)
+    .sort((a, b) => b.week - a.week || b.since - a.since || a.name.localeCompare(b.name));
+}
+
+function changeOf(s: {
+  week: number;
+  before: readonly number[];
+  earlier: boolean;
+  since: number;
+}): SourceChange | undefined {
+  const active = s.before.filter((n) => n > 0).length;
+  if (s.week > 0) return active > 0 ? undefined : s.earlier ? "back" : "new";
+  if (s.since > 0) return "after";
+  return active >= 3 ? "silent" : undefined;
+}

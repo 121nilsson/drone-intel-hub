@@ -13,7 +13,8 @@ import type { RadarNight, RadarRepo } from "@/shared/contracts/radar";
 /** The archive the recorder reads: tests change it between two runs, as the pipeline would. */
 export interface Archive {
   posts: RawDispatch[];
-  candidates: Pick<Candidate, "id" | "dispatchId" | "status" | "resolvedInto">[];
+  candidates: (Pick<Candidate, "id" | "dispatchId" | "status" | "resolvedInto"> &
+    Partial<Pick<Candidate, "origins" | "photos" | "agedOut">> & { name?: string })[];
   sources: Pick<MonitoredSource, "id" | "platform" | "kind" | "alignment">[];
 }
 
@@ -58,7 +59,7 @@ export function memoryRadar(archive: Archive) {
     };
   };
   const add = (m: RadarMention): number => {
-    const key = `${m.postId} ${m.subject}`;
+    const key = `${m.postId} ${m.subject} ${m.filed}`;
     if (mentions.has(key)) return 0;
     mentions.set(key, m);
     return 1;
@@ -90,8 +91,22 @@ export function memoryRadar(archive: Archive) {
     async tiedSince(before) {
       return archive.posts
         .filter((d) => (posts.get(d.id)?.recordedAt ?? before) < before)
-        .map((d) => ({ ...linksOf(d), mentioned: mentionsOf(d.id).map((m) => m.subject) }))
-        .filter((p) => [...p.droneIds, ...p.filedOn].some((id) => !p.mentioned.includes(id)));
+        .map((d) => {
+          const rows = mentionsOf(d.id);
+          const mentioned = [...new Set(rows.map((m) => m.subject))];
+          const matchedOnly = mentioned.filter(
+            (id) => !rows.some((m) => m.subject === id && m.filed),
+          );
+          return { ...linksOf(d), mentioned, matchedOnly };
+        })
+        .filter((p) => {
+          const direct = p.outcome === "auto-merged" || p.outcome === "auto-promoted";
+          const filed = [...p.filedOn, ...(direct ? p.droneIds : [])];
+          return (
+            [...p.droneIds, ...p.filedOn].some((id) => !p.mentioned.includes(id)) ||
+            filed.some((id) => p.matchedOnly.includes(id))
+          );
+        });
     },
     addMentions: async (rows) => rows.reduce((n, m) => n + add(m), 0),
     async waiting() {
@@ -103,6 +118,30 @@ export function memoryRadar(archive: Archive) {
       const shown = [...posts.values()].filter((p) => p.collectedAt >= since);
       return { posts: shown, mentions: shown.flatMap((p) => mentionsOf(p.postId)) };
     },
+    async facts(since) {
+      const shown = archive.posts.filter((d) => (posts.get(d.id)?.collectedAt ?? "") >= since);
+      return new Map(
+        shown.map((d) => {
+          const read = archive.candidates.find((c) => c.dispatchId === d.id);
+          return [
+            d.id,
+            {
+              ...(d.contentHash ? { contentHash: d.contentHash } : {}),
+              ...(read?.origins ? { origins: read.origins } : {}),
+              ...(read?.photos ? { photos: read.photos } : {}),
+              ...(d.pipelineVersion ? { reader: d.pipelineVersion } : {}),
+              ...(d.degradedRead ? { degraded: true } : {}),
+            },
+          ];
+        }),
+      );
+    },
+    queuedNames: async () =>
+      archive.candidates.flatMap((c) =>
+        c.name && c.dispatchId && (c.status === "pending" || c.agedOut?.reason === "uncorroborated")
+          ? [{ name: c.name, postId: c.dispatchId }]
+          : [],
+      ),
     saveNight: async (night) => void nights.set(night.night, night),
     nights: async (limit) =>
       [...nights.values()].sort((a, b) => b.night.localeCompare(a.night)).slice(0, limit),

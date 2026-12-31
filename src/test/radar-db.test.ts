@@ -115,13 +115,64 @@ describe.skipIf(!configured)("the radar's recording in PostgreSQL", () => {
     await candidate("c", "promoted", { resolvedInto: "new", dispatchId: `${ID}a` });
     expect(await tied(NIGHT)).toEqual([]);
     expect(await tied(NEXT)).toEqual([
-      { id: `${ID}a`, outcome: "queued", droneIds: ["x"], filedOn: ["new"], mentioned: ["x"] },
+      {
+        id: `${ID}a`,
+        outcome: "queued",
+        droneIds: ["x"],
+        filedOn: ["new"],
+        mentioned: ["x"],
+        matchedOnly: ["x"],
+      },
     ]);
     const late = { postId: `${ID}a`, subject: "new", filed: true, late: true, writtenAt: NEXT };
     expect(await repo.addMentions([late])).toBe(1);
     expect(await repo.addMentions([{ ...late, late: false }])).toBe(0);
     expect(await tied(NEXT)).toEqual([]);
     expect((await recorded()).mentions).toContainEqual(late);
+  });
+
+  it("finds a filing on an entry the post was only matched to, and keeps both rows", async () => {
+    await dispatch("a", "processed", { outcome: "queued", droneIds: ["x"] });
+    await recordMine();
+    await candidate("c", "merged", { resolvedInto: "x", dispatchId: `${ID}a` });
+    const tied = async () => (await repo.tiedSince(NEXT)).filter((p) => p.id.startsWith(ID));
+    expect(await tied()).toMatchObject([{ filedOn: ["x"], matchedOnly: ["x"] }]);
+    const filing = { postId: `${ID}a`, subject: "x", filed: true, late: true, writtenAt: NEXT };
+    expect(await repo.addMentions([filing])).toBe(1);
+    expect(await tied()).toEqual([]);
+    expect((await recorded()).mentions.map((m) => m.filed).sort()).toEqual([false, true]);
+  });
+
+  it("reads what the archive says of a recorded post, and the names that wait", async () => {
+    await dispatch("a", "processed", {
+      contentHash: "h",
+      pipelineVersion: "v10",
+      degradedRead: { at: AT, notes: [], rereads: 0 },
+    });
+    await dispatch("dropped", "irrelevant");
+    await recordMine();
+    const read = { dispatchId: `${ID}a`, origins: ["other"], photos: ["p"] };
+    await candidate("waits", "pending", { ...read, extraction: { name: " Chorna " } });
+    await candidate("aged", "discarded", {
+      dispatchId: `${ID}a`,
+      agedOut: { reason: "uncorroborated" },
+      extraction: { name: "Aged" },
+    });
+    await candidate("refused", "discarded", {
+      dispatchId: `${ID}a`,
+      extraction: { name: "Refused" },
+    });
+    const facts = await repo.facts(AT);
+    expect(facts.get(`${ID}a`)).toEqual({
+      contentHash: "h",
+      origins: ["other"],
+      photos: ["p"],
+      reader: "v10",
+      degraded: true,
+    });
+    expect(facts.has(`${ID}dropped`)).toBe(false);
+    const names = (await repo.queuedNames()).filter((q) => q.postId.startsWith(ID));
+    expect(names.map((q) => q.name).sort()).toEqual(["Aged", "Chorna"]);
   });
 
   it("keeps one result per night, the latest", async () => {

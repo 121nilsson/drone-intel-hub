@@ -18,6 +18,7 @@ export const NAV_GROUPS: readonly {
     label: "Intel",
     pages: [
       { to: "/", label: "Briefing", hint: "What changed, summarised" },
+      { to: "/radar", label: "Radar", hint: "What stood out, and what else explains it" },
       { to: "/events", label: "Events", hint: "What happened where, on a map" },
       { to: "/dispatches", label: "Feed", hint: "Every collected post" },
       { to: "/intake", label: "Queue", hint: "Candidates waiting for a decision" },

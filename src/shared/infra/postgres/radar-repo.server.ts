@@ -1,5 +1,6 @@
 import type { JSONValue } from "postgres";
 import {
+  FILED_OUTCOMES,
   RECORDED_STATUSES,
   WAITING_STATUSES,
   type ArchivedPost,
@@ -38,6 +39,15 @@ interface ArchivedRow extends LinksRow {
   alignment: string | null;
 }
 
+interface FactsRow {
+  post_id: string;
+  content_hash: string | null;
+  reader: string | null;
+  degraded: boolean;
+  origins: unknown;
+  photos: unknown;
+}
+
 /** An absent field is left out: the domain has no nulls. */
 const present = <T extends object>(row: Nullable<T>): T =>
   Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null)) as T;
@@ -61,7 +71,7 @@ const linksOf = (r: LinksRow): PostLinks =>
     filedOn: strings(r.filed_on),
   });
 
-/** PostgreSQL adapter for RadarRepo (migrations/058). */
+/** PostgreSQL adapter for RadarRepo (migrations/058, 059). */
 export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
   const json = (v: unknown) => connection().json(sanitizeJson(v as JSONValue));
 
@@ -171,7 +181,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
             from jsonb_to_recordset(${json(records.flatMap((r) => r.mentions))}) as m(
               "postId" text, subject text, filed boolean, late boolean, "writtenAt" timestamptz)
            where "postId" in (select post_id from added)
-          on conflict (post_id, subject) do nothing
+          on conflict (post_id, subject, filed) do nothing
           returning 1)
         select (select count(*)::int from added) as posts,
                (select count(*)::int from named) as mentions`;
@@ -180,7 +190,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
 
     async tiedSince(before) {
       const sql = connection();
-      const rows = await sql<(LinksRow & { mentioned: unknown })[]>`
+      const rows = await sql<(LinksRow & { mentioned: unknown; matched_only: unknown })[]>`
         with posts as materialized (
           select d.id, d.data->>'outcome' as outcome, d.data->'droneIds' as drone_ids,
                  d.data->'candidateIds' as candidate_ids
@@ -188,18 +198,34 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
            where r.recorded_at < ${before}::timestamptz),
         filed as (${filedOn()}),
         named as (
-          select post_id, jsonb_agg(subject) as subjects from radar_mentions group by post_id),
+          select post_id, jsonb_agg(subject) as subjects,
+                 jsonb_agg(subject) filter (where not filed) as matched
+            from (select post_id, subject, bool_or(filed) as filed
+                    from radar_mentions group by post_id, subject) m
+           group by post_id),
         tied as (
-          select p.id, p.outcome, p.drone_ids, f.subjects as filed_on,
-                 coalesce(n.subjects, '[]'::jsonb) as mentioned
+          select p.id, p.outcome,
+                 case when jsonb_typeof(p.drone_ids) = 'array'
+                      then p.drone_ids else '[]'::jsonb end as drone_ids,
+                 coalesce(f.subjects, '[]'::jsonb) as filed_on,
+                 coalesce(n.subjects, '[]'::jsonb) as mentioned,
+                 coalesce(n.matched, '[]'::jsonb) as matched_only
             from posts p
             left join filed f on f.post_id = p.id
             left join named n on n.post_id = p.id)
-        select id, outcome, drone_ids, filed_on, mentioned from tied
-         where not mentioned @> (case when jsonb_typeof(drone_ids) = 'array'
-                                      then drone_ids else '[]'::jsonb end)
-            or not mentioned @> coalesce(filed_on, '[]'::jsonb)`;
-      return rows.map((r) => ({ ...linksOf(r), mentioned: strings(r.mentioned) }));
+        select id, outcome, drone_ids, filed_on, mentioned, matched_only from tied
+         where not mentioned @> drone_ids
+            or not mentioned @> filed_on
+            -- Only matched when its row was written, and filed since.
+            or exists (
+              select 1 from jsonb_array_elements_text(matched_only) as m(subject)
+               where filed_on ? m.subject
+                  or (outcome = any(${[...FILED_OUTCOMES]}) and drone_ids ? m.subject))`;
+      return rows.map((r) => ({
+        ...linksOf(r),
+        mentioned: strings(r.mentioned),
+        matchedOnly: strings(r.matched_only),
+      }));
     },
 
     async addMentions(mentions) {
@@ -209,7 +235,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
         select "postId", subject, filed, late, "writtenAt"
           from jsonb_to_recordset(${json(mentions)}) as m(
             "postId" text, subject text, filed boolean, late boolean, "writtenAt" timestamptz)
-        on conflict (post_id, subject) do nothing
+        on conflict (post_id, subject, filed) do nothing
         returning 1`;
       return rows.length;
     },
@@ -248,6 +274,46 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
         posts: posts.map((r) => isoDates<RadarPost>(r)),
         mentions: mentions.map((r) => isoDates<RadarMention>(r)),
       };
+    },
+
+    async facts(sinceIso) {
+      const rows = await connection()<FactsRow[]>`
+        with read as (
+          select distinct on (data->>'dispatchId') data->>'dispatchId' as post_id,
+                 data->'origins' as origins, data->'photos' as photos
+            from candidates
+           where data ? 'origins' or data ? 'photos'
+           order by data->>'dispatchId', created_at desc)
+        select r.post_id, d.data->>'contentHash' as content_hash,
+               d.data->>'pipelineVersion' as reader, d.data ? 'degradedRead' as degraded,
+               c.origins, c.photos
+          from radar_posts r
+          join dispatches d on d.id = r.post_id
+          left join read c on c.post_id = r.post_id
+         where r.collected_at >= ${sinceIso}::timestamptz and r.status <> 'irrelevant'`;
+      return new Map(
+        rows.map((r) => [
+          r.post_id,
+          {
+            ...(r.content_hash ? { contentHash: r.content_hash } : {}),
+            ...(strings(r.origins).length ? { origins: strings(r.origins) } : {}),
+            ...(strings(r.photos).length ? { photos: strings(r.photos) } : {}),
+            ...(r.reader ? { reader: r.reader } : {}),
+            ...(r.degraded ? { degraded: true } : {}),
+          },
+        ]),
+      );
+    },
+
+    async queuedNames() {
+      const rows = await connection()<{ name: string; post_id: string }[]>`
+        select btrim(data->'extraction'->>'name') as name, data->>'dispatchId' as post_id
+          from candidates
+         where (status = 'pending'
+                or (status = 'discarded' and data->'agedOut'->>'reason' = 'uncorroborated'))
+           and coalesce(btrim(data->'extraction'->>'name'), '') <> ''
+           and coalesce(data->>'dispatchId', '') <> ''`;
+      return rows.map((r) => ({ name: r.name, postId: r.post_id }));
     },
 
     async saveNight(n) {

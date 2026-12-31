@@ -161,6 +161,33 @@ differs from the design above:
   on 2026-12-31).
 - **The week of a scan on 30 December is 21 to 27 December**: it ended when the 28th began, as in step 0.
 
+### Step 1b: built (2026-12-31)
+
+The night's result and the page `/radar`. `src/entities/radar/result.ts` puts the result together
+from one file per part (`strip.ts`, `new-entries.ts`, `most-reported.ts`, `gaps.ts`, `promises.ts`,
+`checks.ts` beside it), `src/shared/infra/radar/night.server.ts` reads what it needs and stores it, and
+`src/features/radar/radar-page.tsx` draws the newest stored night. A step 2 to 4 list takes its
+entry out of `promises` and gets a panel. Where it differs from the design above:
+
+- **A level counts what was filed.** Posts whose reading only matched the entry are said beside it:
+  of 24 read, most were words such as "POWER" and "San" with a confidence of 0.05 to 0.2.
+- **A filing on an entry the post was only matched to got lost** in the recording of step 1a: one row
+  per post and entry left no room for it. The key of `radar_mentions` now has `filed` in it, so the
+  filing gets a row of its own.
+- **Only the catalogue's subject is listed** (`inCatalogueScope`). Without that the week of 22 December
+  had 18 new entries, 7 of them fighters and tanks, which is over the stop rule; with it 11, and 1 to
+  11 in the ten weeks before.
+- **Most reported shows the 15 with most sources and the number over the bar** (56, and 7 to 47 in
+  the weeks before): at three sources it is too long to list.
+- **Names without an entry are of every week read, not of the week**: a week had none, all of them four.
+- **A check that explains something says how much of the row** ("explains 4 of 10 outlets"), so that
+  one round-up among 60 posts does not read as the explanation.
+- **Two checks are always "cannot tell" for now**: an identity change (the Ledger is not read) and a
+  handout (who published a picture first is not compared).
+- **The days after the week are on the strip**, marked as in no week yet. The gate change of 30 December
+  (39 % dropped, 20 to 30 % on each day since the 19th) and the sources repaired on the 29th show only there
+  until the week reaches them.
+
 ## Step 0: what the probe measured (2026-12-30)
 
 Run read-only against the live database; weeks end 2026-12-28. The probe is cruder than the plan:

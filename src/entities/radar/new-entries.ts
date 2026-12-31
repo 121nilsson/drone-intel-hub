@@ -1,0 +1,141 @@
+import { isImported } from "@/entities/briefing/reference";
+import { catalogNames } from "@/entities/drone/catalog-names";
+import { inCatalogueScope } from "@/entities/drone/headline-count";
+import { phoneticKey } from "@/entities/drone/name-key";
+import type { Drone } from "@/entities/drone/types";
+import { checksOfNew, type Check } from "./checks";
+import type { ListContext } from "./most-reported";
+import { nearestName, type NearName } from "./nearest-name";
+import { splitByLevel } from "./read";
+import type { RadarPost } from "./record";
+import { outletsOf } from "./reports";
+import { reportedIn, type Reported } from "./row";
+import { weekOf, weeksEnd } from "./weeks";
+
+/**
+ * Entries first reported in the week that several outlets name, and names that wait without an
+ * entry. No baseline is claimed: a new name has no usual level. The names are not the week's alone:
+ * one gets an entry almost as soon as a second outlet has it, so a week has none, and the whole time
+ * the radar reads had four on 2026-12-31.
+ */
+
+/** Outlets that must name a new entry. At two, a week has had 50 and more. */
+export const MIN_OUTLETS_ENTRY = 3;
+/** And a name with no entry: the Queue makes an entry of most names before a third outlet has it. */
+export const MIN_OUTLETS_NAME = 2;
+/** Rows shown of each list. */
+export const MAX_NEW = 15;
+
+export interface NewEntryRow extends Reported {
+  createdAt: string;
+  /** Another entry its name is close to: it may be the same system under another spelling. */
+  near?: NearName;
+  checks: Check[];
+}
+
+export interface NewNameRow extends Reported {
+  near?: NearName;
+}
+
+export interface NewEntries {
+  entries: NewEntryRow[];
+  /** Entries over the bar, shown or not. */
+  over: number;
+  /** Entries over the bar that are not the catalogue's subject (a fighter, a tank), not shown. */
+  outside: number;
+  /** Names without an entry, over every week read and the days since. */
+  names: NewNameRow[];
+}
+
+/** A name read in a post and still without an entry (the Queue). */
+export interface QueuedName {
+  name: string;
+  postId: string;
+}
+
+/** An entry made in the week from a report, not one that the reference import brought in. */
+const madeIn = (d: Drone, week: number, end: number) =>
+  !d.mergedInto && !isImported(d) && weekOf(Date.parse(d.createdAt), end) === week;
+
+/** The new entries over the bar in a week, whatever they are. */
+export function newSystems(ctx: ListContext, week: number): Drone[] {
+  const end = weeksEnd(ctx.now);
+  return ctx.view.filter(
+    (d) =>
+      madeIn(d, week, end) &&
+      outletsOf(ctx.reports.of(d.id, week).counted).length >= MIN_OUTLETS_ENTRY,
+  );
+}
+
+const byLevel = (a: Reported, b: Reported) =>
+  b.level.sources - a.level.sources ||
+  b.level.outlets - a.level.outlets ||
+  b.level.posts - a.level.posts ||
+  a.name.localeCompare(b.name);
+
+export function newEntries(
+  ctx: ListContext,
+  posts: readonly RadarPost[],
+  queued: readonly QueuedName[],
+): NewEntries {
+  const over = newSystems(ctx, 0);
+  const shown = over.filter(inCatalogueScope);
+  return {
+    entries: shown
+      .map((d) => entryRow(d, ctx))
+      .sort(byLevel)
+      .slice(0, MAX_NEW),
+    over: shown.length,
+    outside: over.length - shown.length,
+    names: namesWithoutEntry(ctx, posts, queued),
+  };
+}
+
+function entryRow(d: Drone, ctx: ListContext): NewEntryRow {
+  const reports = ctx.reports.of(d.id, 0);
+  const row = reportedIn({ id: d.id, name: d.name }, reports, ctx, d);
+  const near = nearestName(
+    catalogNames(d),
+    ctx.view.filter((o) => o.id !== d.id),
+  );
+  return {
+    ...row,
+    createdAt: d.createdAt,
+    ...(near ? { near } : {}),
+    checks: checksOfNew({
+      reports,
+      level: row.level,
+      system: d,
+      named: ctx.reports.named,
+      newSources: ctx.newSources(0),
+    }),
+  };
+}
+
+function namesWithoutEntry(
+  ctx: ListContext,
+  posts: readonly RadarPost[],
+  queued: readonly QueuedName[],
+): NewNameRow[] {
+  const known = new Set(ctx.view.flatMap((d) => catalogNames(d).map(phoneticKey)));
+  const analysed = new Map(posts.filter((p) => p.status === "processed").map((p) => [p.postId, p]));
+  const names = new Map<string, { name: string; posts: Map<string, RadarPost> }>();
+  for (const q of queued) {
+    const post = analysed.get(q.postId);
+    const key = phoneticKey(q.name);
+    if (!post || !key || known.has(key)) continue;
+    const held = names.get(key) ?? { name: q.name, posts: new Map() };
+    held.posts.set(post.postId, post);
+    names.set(key, held);
+  }
+  return [...names]
+    .map(([key, n]) => {
+      const { counted, beside } = splitByLevel([...n.posts.values()]);
+      const near = nearestName([n.name], ctx.view);
+      const row = reportedIn({ id: key, name: n.name }, { counted, matched: [], beside }, ctx);
+      return { ...row, ...(near ? { near } : {}) };
+    })
+    .filter((r) => r.level.outlets >= MIN_OUTLETS_NAME)
+    .sort(byLevel)
+    .slice(0, MAX_NEW);
+}

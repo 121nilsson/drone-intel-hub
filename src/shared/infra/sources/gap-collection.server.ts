@@ -423,6 +423,33 @@ const postsBehind = (events: readonly AutonomyEvent[], since: Date) =>
     events.flatMap((e) => readGapSearched(e.after)?.stored ?? []),
   );
 
+/** How each search of the ledger came out, and what the loop remembers from that per target. */
+async function judgedSearches(
+  events: readonly AutonomyEvent[],
+  catalogue: readonly Drone[],
+  queue: readonly Candidate[],
+  now: Date,
+) {
+  const archive = await postsBehind(events, new Date(now.getTime() - REPORTED_WINDOW_MS));
+  const views = events.map(afterOf);
+  const judged = gapYield(views, catalogue, archive, now.getTime(), queue).rows;
+  const outcomes = new Map<string, GapOutcome>(judged.map((r) => [r.eventId, r.outcome]));
+  return { archive, judged, memory: gapMemory(views, outcomes) };
+}
+
+/**
+ * What the loop remembers of its searches for a missing figure, for the radar to show. Their outcome
+ * is read from the catalogue and the posts; the queue matters only to a search for a new name.
+ */
+export async function figureSearchMemory(
+  catalogue: readonly Drone[],
+  now: Date,
+): Promise<ReturnType<typeof gapMemory>> {
+  const events = await serverServices().ledger.byActions(["gap_searched"], EVENTS_READ);
+  const figures = events.filter((e) => readGapSearched(e.after)?.kind === "missing_figure");
+  return (await judgedSearches(figures, catalogue, [], now)).memory;
+}
+
 /** Searches the ledger holds for the 24 hours before `now`: a rolling day, not a UTC day. */
 const searchesInLastDay = (events: readonly AutonomyEvent[], now: Date) =>
   events.filter((e) => now.getTime() - Date.parse(e.at) < DAY_MS).length;
@@ -482,12 +509,8 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     candidates.attach(store),
   ]);
   const catalogue = drones.list();
-  const archive = await postsBehind(events, new Date(now.getTime() - REPORTED_WINDOW_MS));
   const queue = candidates.list();
-
-  const views = events.map(afterOf);
-  const judged = gapYield(views, catalogue, archive, now.getTime(), queue).rows;
-  const outcomes = new Map<string, GapOutcome>(judged.map((r) => [r.eventId, r.outcome]));
+  const { archive, judged, memory } = await judgedSearches(events, catalogue, queue, now);
   let missing: Awaited<ReturnType<typeof services.recall.missing>> = [];
   try {
     missing = await services.recall.missing();
@@ -496,7 +519,6 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
   }
   const view = catalogueView(catalogue);
   const braked = figureBrake(judged, now.getTime());
-  const memory = gapMemory(views, outcomes);
   const chosen = collectionTargets({
     drones: catalogue,
     view,

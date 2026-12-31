@@ -115,7 +115,10 @@ export interface RadarMention {
    * matched: a queued or discarded post keeps such a match in `droneIds`.
    */
   filed: boolean;
-  /** Added on a later night than the post's own row. */
+  /**
+   * Added on a later night than the post's own row. An entry that was only matched then and filed
+   * since has two rows: the match, and the filing as a late one.
+   */
   late: boolean;
   writtenAt: string;
 }
@@ -125,12 +128,13 @@ export interface RadarRecord {
   mentions: RadarMention[];
 }
 
-const FILED_OUTCOMES: ReadonlySet<PostLinks["outcome"]> = new Set(["auto-merged", "auto-promoted"]);
+/** The outcomes that say the pipeline itself filed the post on the entries in its `droneIds`. */
+export const FILED_OUTCOMES = ["auto-merged", "auto-promoted"] as const;
 
 /** Each entry the post is tied to, once, and whether it was filed there. */
 function subjectsOf(post: PostLinks): Map<string, boolean> {
   const filed = new Set(post.filedOn);
-  const direct = FILED_OUTCOMES.has(post.outcome);
+  const direct = FILED_OUTCOMES.some((o) => o === post.outcome);
   return new Map(
     [...post.droneIds, ...post.filedOn].filter(Boolean).map((id) => [id, direct || filed.has(id)]),
   );
@@ -184,14 +188,17 @@ export function recordOf(
 /**
  * What a post already recorded is tied to now and was not when its mentions were written: mostly a
  * reading the queue filed days later. One it is no longer tied to stays, and is not looked at.
+ * `matchedOnly` are those of `mentioned` that no row says were filed: a filing on one of them is new.
  */
 export function lateMentions(
   post: PostLinks,
   mentioned: readonly string[],
   now: string,
+  matchedOnly: readonly string[] = [],
 ): RadarMention[] {
   const known = new Set(mentioned);
+  const matched = new Set(matchedOnly);
   return [...subjectsOf(post)]
-    .filter(([subject]) => !known.has(subject))
+    .filter(([subject, filed]) => !known.has(subject) || (filed && matched.has(subject)))
     .map(([subject, filed]) => ({ postId: post.id, subject, filed, late: true, writtenAt: now }));
 }

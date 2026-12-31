@@ -2,12 +2,13 @@ import { defineTask } from "nitro/task";
 import { ensureMigrated } from "../../src/shared/infra/postgres/migrate.server";
 import { runRadarScan } from "../../src/shared/infra/radar/scan.server";
 import { serverServices } from "../../src/shared/infra/server-services.server";
-import { ranOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
+import { radarOutcome, recordTaskRun } from "../../src/shared/infra/task-runs.server";
 
 export default defineTask({
   meta: {
     name: "radar:scan",
-    description: "Radar recording: one row per judged post and system, never changed afterwards",
+    description:
+      "Radar: one row per judged post and system, never changed afterwards, and the night's result",
   },
   async run() {
     if (!serverServices().backend.capabilities.sql) {
@@ -15,8 +16,9 @@ export default defineTask({
       return { result: "skipped: no database configured" };
     }
     await ensureMigrated();
-    const r = await recordTaskRun("radar:scan", "schedule", () => runRadarScan(), ranOutcome);
+    const r = await recordTaskRun("radar:scan", "schedule", () => runRadarScan(), radarOutcome);
     console.log(`[radar:scan] ${r.ran ? "ran" : "skipped"} - ${r.reason}`);
+    if (r.alert) console.error(`[radar:scan] ${r.alert}`);
     return { result: r.reason };
   },
 });

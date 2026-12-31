@@ -10,6 +10,8 @@ export const nullRadarRepo: RadarRepo = {
   addMentions: async () => 0,
   waiting: async () => ({ pending: 0, failed: 0 }),
   recorded: async () => ({ posts: [], mentions: [] }),
+  facts: async () => new Map(),
+  queuedNames: async () => [],
   saveNight: async () => {},
   nights: async () => [],
 };

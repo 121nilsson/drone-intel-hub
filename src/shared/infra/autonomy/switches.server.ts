@@ -20,7 +20,7 @@ export const AUTONOMY_SWITCHES = {
     env: "RADAR_SCAN",
     default: true,
     description:
-      "Lets the radar record each night what was reported: one row per judged post and one per system it is tied to, never changed afterwards. It changes no catalogue data. Off records nothing; when it is turned on again, the posts judged meanwhile are recorded as they stand then.",
+      "Lets the radar record each night what was reported (one row per judged post and one per system it is tied to, never changed afterwards) and count the week the Radar page shows. It changes no catalogue data. Off records nothing and the page keeps the last night, saying how old it is; when it is turned on again, the posts judged meanwhile are recorded as they stand then.",
   },
   rules_autopromote: {
     env: "RULES_AUTOPROMOTE",

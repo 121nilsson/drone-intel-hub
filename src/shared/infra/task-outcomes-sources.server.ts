@@ -15,6 +15,9 @@ export const ranOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => 
 export const syncOutcome = (r: { ran: boolean; reason: string; alert?: string }): TaskOutcome =>
   r.ran && r.alert ? { status: "alert", summary: `${r.alert}. ${r.reason}` } : ranOutcome(r);
 
+/** The radar: a night whose result could not be computed is an alert, though its rows were kept. */
+export const radarOutcome = syncOutcome;
+
 /** The Wikidata loop: a run Wikidata cut short is an alert whatever it got to (it was always ok). */
 export const externalOutcome = (r: {
   ran: boolean;

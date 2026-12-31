@@ -1,0 +1,476 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RawDispatch } from "@/entities/dispatch/types";
+import { SEED_DRONES } from "@/entities/drone/seed";
+import type { Drone } from "@/entities/drone/types";
+import type { Check, CheckId } from "@/entities/radar/checks";
+import { readRadarResult, type RadarResult } from "@/entities/radar/result";
+import type { MonitoredSource } from "@/entities/source/types";
+import { RADAR_SCAN_TIME } from "@/shared/contracts/radar";
+import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
+import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
+import { nullRadarRepo } from "@/shared/infra/null-repos/radar";
+import { radarAnswer } from "@/shared/infra/radar/page.server";
+import { runRadarScan } from "@/shared/infra/radar/scan.server";
+import { setServerServices } from "@/shared/infra/server-services.server";
+import { radarOutcome } from "@/shared/infra/task-runs.server";
+import { memoryRadar, type Archive } from "./radar-helpers";
+
+/**
+ * Constructed archives through the whole nightly job: what a post, an entry or the Queue does to
+ * the archive must land in the right number of the night's result.
+ */
+
+const DAY = 86_400_000;
+const NOW = Date.parse("2027-03-31T03:21:00Z");
+const END = Date.parse("2027-03-29T00:00:00Z");
+/** Noon of a day of a week; 0 is the week's last day. */
+const at = (week: number, day = 0) =>
+  new Date(END - (week * 7 + day) * DAY - DAY / 2).toISOString();
+const LONG_AGO = "2026-10-01T00:00:00.000Z";
+
+let n = 0;
+const post = (outlet: string, week: number, over: Partial<RawDispatch> = {}): RawDispatch => {
+  const id = `${outlet}|${n++}`;
+  const when = over.createdAt ?? at(week);
+  return {
+    id,
+    sourceId: outlet,
+    sourceName: outlet,
+    externalId: id,
+    url: `https://example.com/${id}`,
+    text: "text",
+    publishedAt: when,
+    processedAt: when,
+    status: "processed",
+    outcome: "auto-merged",
+    droneIds: ["x"],
+    ...over,
+    createdAt: when,
+  };
+};
+const { cyrillic: _, ...base } = SEED_DRONES[0]!;
+const entry = (id: string, over: Partial<Drone> = {}): Drone => ({
+  ...base,
+  id,
+  name: id,
+  aliases: [],
+  specs: [],
+  evolution: [],
+  createdAt: LONG_AGO,
+  ...over,
+});
+const source = (id: string, over: Partial<MonitoredSource> = {}): MonitoredSource => ({
+  id,
+  name: id,
+  platform: "RSS",
+  handle: `https://${id}.example`,
+  domain: "Multi",
+  notes: "",
+  ...over,
+});
+
+let archive: Archive;
+let radar: ReturnType<typeof memoryRadar>;
+let drones: Drone[];
+let load: (collection: string) => Promise<unknown>;
+function start(posts: RawDispatch[], catalogue: Drone[], more: Partial<Archive> = {}) {
+  drones = catalogue;
+  const sources = [...new Set(posts.map((p) => p.sourceId))].map((id) => source(id));
+  archive = { posts, candidates: [], sources, ...more };
+  radar = memoryRadar(archive);
+  load = async (collection) =>
+    (collection === "drones" ? drones : collection === "sources" ? archive.sources : []).map(
+      (doc) => ({ doc, rev: 1 }),
+    );
+  const documents = { load: (c: string) => load(c) };
+  setServerServices({
+    radar: radar.repo,
+    backend: { capabilities: { sql: true }, documents: async () => documents },
+  } as never);
+}
+async function scan(now = NOW): Promise<RadarResult> {
+  const r = await runRadarScan({ now });
+  expect(r.alert).toBeUndefined();
+  const stored = (await radar.repo.nights(1))[0]!;
+  // As the page gets it: through JSON.
+  return readRadarResult(JSON.parse(JSON.stringify(stored.result)))!;
+}
+const check = (checks: readonly Check[], id: CheckId) => checks.find((c) => c.id === id);
+const reported = (r: RadarResult, id = "x") => r.mostReported.rows.find((x) => x.id === id);
+/** Posts of outlets a, b and c on `x`, and whatever else. */
+const three = (week: number, over: Partial<RawDispatch> = {}) =>
+  ["a", "b", "c"].map((o) => post(o, week, over));
+
+beforeEach(() => vi.stubEnv(AUTONOMY_SWITCHES.radar_scan.env, ""));
+afterEach(() => {
+  setServerServices(null);
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("Most reported", () => {
+  it("gives this week's sources and days with their range in the weeks before", async () => {
+    start(
+      [
+        ...three(0),
+        post("d", 0, { createdAt: at(0, 2) }),
+        post("a", 1),
+        ...three(2),
+        post("a", 4),
+        post("a", 5),
+      ],
+      [entry("x")],
+    );
+    const row = reported(await scan())!;
+    expect(row.level).toEqual({ sources: 4, outlets: 4, days: 2, posts: 4 });
+    expect(row.before).toEqual({ weeks: 4, min: 0, max: 3 });
+    expect(row.highestIn).toBe(4);
+  });
+
+  it("says nothing of a highest week when an earlier one was as high", async () => {
+    start([...three(0), ...three(3), post("a", 5)], [entry("x")]);
+    expect(reported(await scan())!.highestIn).toBeUndefined();
+  });
+
+  it("compares a young entry only with weeks it was there for", async () => {
+    start([...three(0), post("a", 5)], [entry("x", { createdAt: at(1, 6) })]);
+    const row = reported(await scan())!;
+    expect(row.before).toEqual({ weeks: 0, min: 0, max: 0 });
+    expect(check(row.checks, "new_in_catalogue")).toMatchObject({ value: "explains", n: 4, m: 4 });
+    expect(check(row.checks, "more_volume")).toMatchObject({ value: "cannot_tell" });
+  });
+
+  it("lists the catalogue's subject only, fifteen at most, and says how many there were", async () => {
+    const ids = Array.from({ length: 17 }, (_, i) => `s${i}`);
+    start(
+      [...three(0, { droneIds: ids }), ...three(0, { droneIds: ["jet"] })],
+      [...ids.map((id) => entry(id)), entry("jet", { scope: "other" })],
+    );
+    const { mostReported } = await scan();
+    expect(mostReported.rows).toHaveLength(15);
+    expect(mostReported.over).toBe(17);
+  });
+
+  it("counts outlets that carry one text as one source, by the day and not over the week", async () => {
+    start(
+      [
+        post("a", 0, { contentHash: "ffffffffffffffff" }),
+        post("b", 0, { contentHash: "ffffffffffffffff" }),
+        post("c", 0),
+        post("d", 0),
+        // The same outlet as on the other day: no fifth source, and it does not tie a and b to d.
+        post("d", 0, { createdAt: at(0, 1) }),
+      ],
+      [entry("x")],
+    );
+    const row = reported(await scan())!;
+    expect(row.level).toMatchObject({ sources: 3, outlets: 4, days: 2, posts: 5 });
+    expect(check(row.checks, "one_voice")).toMatchObject({ value: "explains", n: 1, m: 4 });
+  });
+
+  it("gives copies as outlets that carried it, not as sources", async () => {
+    const posts = three(0);
+    const copy = (outlet: string) =>
+      post(outlet, 0, { status: "duplicate", duplicateOf: posts[0]!.id, droneIds: [] });
+    start([...posts, copy("e"), copy("f"), copy("b")], [entry("x")]);
+    const row = reported(await scan())!;
+    expect(row.level.sources).toBe(3);
+    // b has a post of its own.
+    expect(row.carriedBy).toBe(2);
+  });
+});
+
+describe("what happens to a post", () => {
+  it("leaves one collected late, undated, or found by our own search beside the level", async () => {
+    start(
+      [
+        ...three(0),
+        post("late", 0, { publishedAt: at(1) }),
+        { ...post("undated", 0), publishedAt: undefined } as unknown as RawDispatch,
+        post("ours", 0, { collectedBy: { loop: "gap", target: "t", query: "q", at: at(0) } }),
+      ],
+      [entry("x")],
+    );
+    const row = reported(await scan())!;
+    expect(row.level.sources).toBe(3);
+    expect(row.beside).toEqual({ own_search: 1, no_date: 1, not_live: 1 });
+  });
+
+  it("keeps the week as it was when a re-read files a post elsewhere", async () => {
+    start(three(0), [entry("x"), entry("y")]);
+    await scan();
+    for (const p of archive.posts) p.droneIds = ["y"];
+    const next = await scan(NOW + DAY);
+    expect(reported(next)!.level.sources).toBe(3);
+    // The new tie is a late mention of a recorded post, and counts in the week it was collected.
+    expect(reported(next, "y")!.level.sources).toBe(3);
+  });
+
+  it("counts one that waits when it has been judged, and shows it as waiting until then", async () => {
+    const waits = post("d", 0, { status: "pending" });
+    start([...three(0), waits], [entry("x")]);
+    const first = await scan();
+    expect(first.strip.waiting).toEqual({ pending: 1, failed: 0 });
+    expect(reported(first)!.level.sources).toBe(3);
+    waits.status = "processed";
+    waits.processedAt = new Date(NOW + 1000).toISOString();
+    const next = await scan(NOW + DAY);
+    expect(next.strip.waiting.pending).toBe(0);
+    expect(reported(next)!.level.sources).toBe(4);
+  });
+
+  it("says one that is only matched to an entry beside it, and counts it once the Queue files it", async () => {
+    const queued = post("d", 0, { outcome: "queued" });
+    start([...three(0), queued], [entry("x")]);
+    const first = reported(await scan())!;
+    expect([first.level.sources, first.matched]).toEqual([3, 1]);
+    archive.candidates.push({
+      id: "c",
+      dispatchId: queued.id,
+      status: "merged",
+      resolvedInto: "x",
+    });
+    const next = reported(await scan(NOW + DAY))!;
+    expect([next.level.sources, next.matched]).toEqual([4, 0]);
+  });
+
+  it("does not let an earlier week know more than the newest one can", async () => {
+    // Recorded live from here on, so that a filing has a date.
+    start([post("old", 9)], [entry("x")]);
+    await scan(NOW - 60 * DAY);
+    const queued = post("d", 1, { outcome: "queued" });
+    archive.posts.push(...three(0), ...three(1), queued);
+    await scan(NOW - DAY);
+    archive.candidates.push({
+      id: "c",
+      dispatchId: queued.id,
+      status: "merged",
+      resolvedInto: "x",
+    });
+    // Filed nine days after the week ended: the newest week has had two.
+    expect(reported(await scan())!.before.max).toBe(3);
+  });
+
+  it("counts a post once that names two entries merged since", async () => {
+    start(three(0, { droneIds: ["x", "y"] }), [entry("x"), entry("y")]);
+    expect((await scan()).mostReported.rows).toHaveLength(2);
+    drones = [entry("x"), entry("y", { mergedInto: "x" })];
+    const { mostReported } = await scan(NOW + DAY);
+    expect(mostReported.rows.map((r) => [r.id, r.level.posts])).toEqual([["x", 3]]);
+  });
+});
+
+describe("other explanations", () => {
+  it("say how much of the row new sources explain", async () => {
+    start([...three(0), post("d", 0), post("a", 1), post("b", 3), post("e", 6)], [entry("x")]);
+    const { checks } = reported(await scan())!;
+    expect(check(checks, "more_sources")).toEqual({
+      id: "more_sources",
+      value: "explains",
+      n: 2,
+      m: 4,
+      unit: "outlets",
+    });
+  });
+
+  it("find more reading behind a rise only when the system's share did not rise", async () => {
+    const other = (count: number, week: number) =>
+      Array.from({ length: count }, () => post("a", week, { droneIds: ["y"] }));
+    const volume = async (now: number) => {
+      start(
+        [...three(0), ...other(now, 0), post("a", 1), ...other(3, 1), post("a", 5)],
+        [entry("x"), entry("y")],
+      );
+      return check(reported(await scan())!.checks, "more_volume");
+    };
+    expect(await volume(17)).toMatchObject({ value: "explains", n: 20, m: 4 });
+    expect(await volume(3)).toMatchObject({ value: "not_seen" });
+  });
+
+  it("cannot tell a one-sided row from a mixed one while sides are unknown", async () => {
+    const sided = async (sides: (string | undefined)[]) => {
+      start(three(0), [entry("x")], {
+        sources: ["a", "b", "c"].map((id, i) =>
+          source(id, sides[i] ? { alignment: sides[i] } : {}),
+        ),
+      });
+      return check(reported(await scan())!.checks, "one_side")!;
+    };
+    expect(await sided(["UA", "UA", undefined])).toMatchObject({
+      value: "cannot_tell",
+      n: 2,
+      m: 3,
+    });
+    expect(await sided(["UA", "UA", "UA"])).toMatchObject({ value: "explains", n: 3, m: 3 });
+    expect(await sided(["UA", "RU", undefined])).toMatchObject({ value: "not_seen" });
+    expect(await sided(["independent", undefined, undefined])).toMatchObject({ value: "not_seen" });
+  });
+
+  it("find round-ups, and posts that look back", async () => {
+    const posts = three(0);
+    posts[0]!.droneIds = ["x", "1", "2", "3", "4"];
+    const event = (id: string, date: string, of: RawDispatch) => ({
+      id,
+      kind: "strike" as const,
+      date,
+      sources: [{ source: "s", sourceId: of.id, evidence: "e", date }],
+    });
+    const reportedEvents = [
+      event("1", "2026-05-01", posts[0]!),
+      event("2", "2027-03-27", posts[1]!),
+    ];
+    start(posts, [entry("x", { reportedEvents })]);
+    const row = reported(await scan())!;
+    expect(check(row.checks, "roundup")).toMatchObject({ value: "explains", n: 1, m: 3 });
+    expect(check(row.checks, "look_back")).toMatchObject({ value: "explains", n: 1, m: 2 });
+    expect(row.events).toBe("several");
+  });
+
+  it("call the week one story at most as a possibility, and never tell what is not read", async () => {
+    start(three(0), [entry("x")]);
+    const row = reported(await scan())!;
+    expect(row.events).toBe("maybe_one");
+    for (const id of ["look_back", "identity_change", "handout"] as const)
+      expect(check(row.checks, id)).toMatchObject({ value: "cannot_tell" });
+  });
+});
+
+describe("New entries and new names", () => {
+  const fresh = (id: string, over: Partial<Drone> = {}) => entry(id, { createdAt: at(0), ...over });
+
+  it("lists entries made in the week that three outlets named, and counts the rest", async () => {
+    const wikipedia = {
+      date: at(0),
+      kind: "other" as const,
+      description: "Imported from Wikipedia (X)",
+      source: "https://en.wikipedia.org/wiki/X",
+    };
+    start(
+      [
+        ...three(0, { droneIds: ["new", "imported", "old", "jet"] }),
+        post("a", 0, { droneIds: ["thin"] }),
+        post("b", 0, { droneIds: ["thin"] }),
+      ],
+      [
+        fresh("new"),
+        fresh("thin"),
+        fresh("imported", { evolution: [wikipedia] }),
+        fresh("jet", { scope: "other" }),
+        entry("old"),
+      ],
+    );
+    const { newEntries, rows } = await scan();
+    expect(newEntries.entries.map((e) => e.id)).toEqual(["new"]);
+    expect(newEntries).toMatchObject({ over: 1, outside: 1 });
+    expect(rows[0]!.entries).toBe(1);
+    expect(newEntries.entries[0]!.checks.map((c) => c.id)).not.toContain("more_volume");
+  });
+
+  it("says when our own search had it before anybody else", async () => {
+    const collectedBy = { loop: "gap", target: "t", query: "q", at: at(0, 3) } as const;
+    start(
+      [...three(0), post("ours", 0, { createdAt: at(0, 3), collectedBy })],
+      [entry("x", { createdAt: at(0, 3) })],
+    );
+    const { checks } = (await scan()).newEntries.entries[0]!;
+    expect(check(checks, "own_search")).toMatchObject({ value: "explains", n: 1, m: 4 });
+  });
+
+  it("points at a known name that is spelled almost alike or shared, never at another number", async () => {
+    const near = async (name: string, known: string) => {
+      start(three(0, { droneIds: ["new"] }), [fresh("new", { name }), entry("k", { name: known })]);
+      return (await scan()).newEntries.entries[0]!.near;
+    };
+    expect(await near("Skywalkar", "Skywalker")).toMatchObject({ id: "k", how: "spelling" });
+    expect(await near("Shrike SELENA", "Shrike")).toMatchObject({ id: "k", how: "part_of" });
+    expect(await near("Geran-2", "Geran-3")).toBeUndefined();
+    expect(await near("ALPV", "ALPAY")).toBeUndefined();
+  });
+
+  it("lists queued names of any week that two outlets gave and no entry has", async () => {
+    const posts = ["a", "b", "a", "b", "a"].map((o, i) =>
+      post(o, i < 2 ? 3 : 0, { outcome: "queued", droneIds: [] }),
+    );
+    const names = ["Chorna", "Chorna", "Known", "Known", "Alone"];
+    start(posts, [entry("k", { name: "Known" })], {
+      candidates: posts.map((p, i) => ({
+        id: `c${i}`,
+        dispatchId: p.id,
+        status: "pending" as const,
+        name: names[i]!,
+      })),
+    });
+    const { names: listed } = (await scan()).newEntries;
+    expect(listed.map((x) => [x.name, x.level.outlets])).toEqual([["Chorna", 2]]);
+  });
+});
+
+describe("Missing and looked for", () => {
+  it("lists the week's systems without a confirmed figure, with what searching gave", async () => {
+    start(three(0, { droneIds: ["x", "y"] }), [entry("x"), entry("y")]);
+    const searched = {
+      id: "e1",
+      at: at(0),
+      action: "gap_searched",
+      after: {
+        key: "figure:y:range",
+        kind: "missing_figure",
+        droneId: "y",
+        name: "y",
+        query: "y range km",
+        figure: "range",
+        stored: [],
+      },
+    };
+    setServerServices({
+      radar: radar.repo,
+      backend: { capabilities: { sql: true }, documents: async () => ({ load }) },
+      ledger: { byActions: async () => [searched] },
+    } as never);
+    const { gaps } = await scan();
+    expect(gaps.over).toBe(2);
+    expect(gaps.rows.map((g) => [g.id, g.state, g.barren, g.searchedOn])).toEqual([
+      ["x", "not_searched", 0, undefined],
+      ["y", "nothing_found", 1, at(0).slice(0, 10)],
+    ]);
+  });
+});
+
+describe("a night that cannot be counted", () => {
+  it("keeps the recording and is an alert that says why", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    start(three(0), [entry("x")]);
+    load = async () => Promise.reject(new Error("the store is gone"));
+    const r = await runRadarScan({ now: NOW });
+    expect(radar.posts.size).toBe(3);
+    expect(await radar.repo.nights(1)).toEqual([]);
+    const outcome = radarOutcome(r);
+    expect(outcome.status).toBe("alert");
+    expect(outcome.summary).toMatch(/^The rows were recorded, .*the store is gone.*3 post\(s\)/);
+  });
+});
+
+describe("what the page is given", () => {
+  it("says that there is no database, and that no night has been counted", async () => {
+    setServerServices({ radar: nullRadarRepo });
+    expect(await radarAnswer()).toEqual({ status: "no_db" });
+    start([], []);
+    expect(await radarAnswer()).toEqual({ status: "server", latest: null, scanning: true });
+    vi.stubEnv(AUTONOMY_SWITCHES.radar_scan.env, "off");
+    expect(await radarAnswer()).toMatchObject({ scanning: false });
+  });
+
+  it("gives the newest night it can draw and names a newer one it cannot", async () => {
+    start(three(0), [entry("x")]);
+    await scan();
+    const unknown = { night: "2027-04-01", computedAt: at(0), result: { version: 99 } };
+    await radar.repo.saveNight(unknown);
+    const answer = await radarAnswer();
+    expect(answer).toMatchObject({ latest: { night: "2027-03-31" }, unreadable: "2027-04-01" });
+  });
+
+  it("names the time the job runs at", () => {
+    const [minute, hour] = SCHEDULED_TASKS.find((t) => t.name === "radar:scan")!.cron.split(" ");
+    expect(RADAR_SCAN_TIME).toBe(`${hour!.padStart(2, "0")}:${minute!.padStart(2, "0")} UTC`);
+  });
+});

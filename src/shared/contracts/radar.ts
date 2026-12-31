@@ -1,3 +1,6 @@
+import type { QueuedName } from "@/entities/radar/new-entries";
+import type { PostFacts } from "@/entities/radar/reports";
+import type { RadarResult } from "@/entities/radar/result";
 import type {
   ArchivedPost,
   PostLinks,
@@ -6,13 +9,30 @@ import type {
   RadarRecord,
 } from "@/entities/radar/record";
 
-/** One night's result: the plain JSON the page is drawn from. */
+/** One night's result: the plain JSON the page is drawn from (`readRadarResult`). */
 export interface RadarNight {
   /** The UTC day of the scan, YYYY-MM-DD. */
   night: string;
   computedAt: string;
   result: unknown;
 }
+
+/** When the job runs, for the page's text. A test holds it to the job's cron. */
+export const RADAR_SCAN_TIME = "03:21 UTC";
+
+/** What the Radar page is given: a stored night, never one computed for it. */
+export type RadarAnswer =
+  /** No database: nothing is recorded, so there is nothing to show. */
+  | { status: "no_db" }
+  | {
+      status: "server";
+      /** The newest night this code can draw, whatever its age; null before the first. */
+      latest: { night: string; computedAt: string; result: RadarResult } | null;
+      /** A newer night was stored in a shape this code does not know. */
+      unreadable?: string;
+      /** False while the job is switched off: no new night comes. */
+      scanning: boolean;
+    };
 
 /**
  * Port for the radar's recording (`radar_posts`, `radar_mentions`, `radar_nights`) and for the lean
@@ -31,14 +51,26 @@ export interface RadarRepo {
    * mention from here either. Returns what was new.
    */
   record(records: readonly RadarRecord[]): Promise<{ posts: number; mentions: number }>;
-  /** The posts recorded before `before` that are tied to an entry they have no mention of. */
-  tiedSince(before: string): Promise<(PostLinks & { mentioned: string[] })[]>;
+  /**
+   * The posts recorded before `before` that are tied to an entry they have no mention of, or filed on
+   * one they were only matched to (`matchedOnly`: those of `mentioned` with no filed mention).
+   */
+  tiedSince(
+    before: string,
+  ): Promise<(PostLinks & { mentioned: string[]; matchedOnly: string[] })[]>;
   /** Adds mentions of recorded posts; one that exists stays as it is. Returns how many were new. */
   addMentions(mentions: readonly RadarMention[]): Promise<number>;
   /** Posts without a row that still wait to be judged. */
   waiting(): Promise<{ pending: number; failed: number }>;
   /** The recorded posts collected since `sinceIso`, with their mentions. */
   recorded(sinceIso: string): Promise<{ posts: RadarPost[]; mentions: RadarMention[] }>;
+  /**
+   * What the archive says today about the recorded posts collected since `sinceIso`, per post id. One
+   * that is gone from the archive has none.
+   */
+  facts(sinceIso: string): Promise<Map<string, PostFacts>>;
+  /** Names the Queue holds, or set aside only because nobody else reported them in time. */
+  queuedNames(): Promise<QueuedName[]>;
   /** Keeps a night's result; computed again the same night, the later one stands. */
   saveNight(night: RadarNight): Promise<void>;
   /** The newest nights first, at most `limit`. */

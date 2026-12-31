@@ -30,6 +30,7 @@ import { Route as LedgerRouteImport } from './routes/ledger'
 import { Route as LinksRouteImport } from './routes/links'
 import { Route as OperationsRouteImport } from './routes/operations'
 import { Route as ProcurementRouteImport } from './routes/procurement'
+import { Route as RadarRouteImport } from './routes/radar'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SourcesRouteImport } from './routes/sources'
 import { Route as SpecsRouteImport } from './routes/specs'
@@ -144,6 +145,11 @@ const ProcurementRoute = ProcurementRouteImport.update({
   path: '/procurement',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RadarRoute = RadarRouteImport.update({
+  id: '/radar',
+  path: '/radar',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -207,6 +213,7 @@ export interface FileRoutesByFullPath {
   '/links': typeof LinksRoute
   '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
+  '/radar': typeof RadarRoute
   '/settings': typeof SettingsRoute
   '/sources': typeof SourcesRoute
   '/specs': typeof SpecsRoute
@@ -238,6 +245,7 @@ export interface FileRoutesByTo {
   '/links': typeof LinksRoute
   '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
+  '/radar': typeof RadarRoute
   '/settings': typeof SettingsRoute
   '/sources': typeof SourcesRoute
   '/specs': typeof SpecsRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/links': typeof LinksRoute
   '/operations': typeof OperationsRoute
   '/procurement': typeof ProcurementRoute
+  '/radar': typeof RadarRoute
   '/settings': typeof SettingsRoute
   '/sources': typeof SourcesRoute
   '/specs': typeof SpecsRoute
@@ -303,6 +312,7 @@ export interface FileRouteTypes {
     | '/links'
     | '/operations'
     | '/procurement'
+    | '/radar'
     | '/settings'
     | '/sources'
     | '/specs'
@@ -334,6 +344,7 @@ export interface FileRouteTypes {
     | '/links'
     | '/operations'
     | '/procurement'
+    | '/radar'
     | '/settings'
     | '/sources'
     | '/specs'
@@ -365,6 +376,7 @@ export interface FileRouteTypes {
     | '/links'
     | '/operations'
     | '/procurement'
+    | '/radar'
     | '/settings'
     | '/sources'
     | '/specs'
@@ -397,6 +409,7 @@ export interface RootRouteChildren {
   LinksRoute: typeof LinksRoute
   OperationsRoute: typeof OperationsRoute
   ProcurementRoute: typeof ProcurementRoute
+  RadarRoute: typeof RadarRoute
   SettingsRoute: typeof SettingsRoute
   SourcesRoute: typeof SourcesRoute
   SpecsRoute: typeof SpecsRoute
@@ -556,6 +569,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProcurementRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/radar': {
+      id: '/radar'
+      path: '/radar'
+      fullPath: '/radar'
+      preLoaderRoute: typeof RadarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -637,6 +657,7 @@ const rootRouteChildren: RootRouteChildren = {
   LinksRoute: LinksRoute,
   OperationsRoute: OperationsRoute,
   ProcurementRoute: ProcurementRoute,
+  RadarRoute: RadarRoute,
   SettingsRoute: SettingsRoute,
   SourcesRoute: SourcesRoute,
   SpecsRoute: SpecsRoute,

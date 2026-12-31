@@ -236,6 +236,19 @@ describe("the systems of a post", () => {
     expect(filed({ outcome: "auto-promoted", droneIds: ["x", "x"] })).toEqual([["x", true]]);
   });
 
+  it("adds the filing of an entry the post was only matched to, once, and keeps the match", async () => {
+    const queued = post("a", { outcome: "queued", droneIds: ["x"] });
+    start([queued]);
+    await runRadarScan({ now: FIRST_NIGHT });
+    archive.candidates.push({ id: "c", dispatchId: "a", status: "merged", resolvedInto: "x" });
+    expect((await runRadarScan({ now: nightAfter(1) })).late).toBe(1);
+    expect((await runRadarScan({ now: nightAfter(2) })).late).toBe(0);
+    expect(radar.mentionsOf("a").map((m) => [m.subject, m.filed, m.late])).toEqual([
+      ["x", false, false],
+      ["x", true, true],
+    ]);
+  });
+
   it("adds nothing late for an entry that has its mention or is gone from the post", () => {
     const links = { id: "a", droneIds: ["x"], filedOn: ["x"] };
     expect(lateMentions(links, ["x", "gone"], "2026-12-31T03:21:00.000Z")).toEqual([]);
