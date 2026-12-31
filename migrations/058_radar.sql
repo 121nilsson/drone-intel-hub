@@ -6,8 +6,8 @@
 -- radar_posts has one row per post, written on the first night after the post was judged. kind and
 -- alignment are the source's on that night. date_basis says what published_at rests on. judged_at is
 -- when the pipeline judged the post, which tells a post that waited to be read from a recorder that
--- was late. backfilled marks a post judged before the recording began: its row says how the archive
--- had it then, not how it was first read.
+-- was late. backfilled marks a post judged before the recording began, or collected more than 48 hours
+-- before it: its row says how the archive had it then, not how it was first read.
 --
 -- radar_mentions has one row per post and entry id, as filed; merged entries are resolved when read.
 -- filed is false where a reading only matched the entry (a queued or a discarded post). late marks a

@@ -7,6 +7,7 @@ import {
 import type { RadarRepo } from "@/shared/contracts/radar";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
+import { again } from "./again.server";
 import { computeNight } from "./night.server";
 
 /**
@@ -32,7 +33,7 @@ export interface RadarScanReport {
   reason: string;
   posts: number;
   mentions: number;
-  /** Of the posts, those judged before the recording began. */
+  /** Of the posts, those recorded as the archive had them when the recording began. */
   backfilled: number;
   late: number;
   waiting: number;
@@ -62,7 +63,8 @@ interface Written<T> {
 
 /**
  * Writes the rows together, and one by one when that fails, so that one the database does not take
- * costs only itself. A database that has stopped answering is no fault of a row: `ask` throws then.
+ * costs only itself. A database that does not answer is no fault of a row: `ask` waits for it and
+ * throws when it stays away. A row is refused when it fails again right after an answer.
  */
 async function writeEach<R, T>(
   rows: readonly R[],
@@ -79,9 +81,13 @@ async function writeEach<R, T>(
   for (const row of rows)
     try {
       out.results.push(await write([row]));
-    } catch (e) {
+    } catch {
       await ask();
-      out.refused.push({ id: idOf(row), why: messageOf(e) });
+      try {
+        out.results.push(await write([row]));
+      } catch (e) {
+        out.refused.push({ id: idOf(row), why: messageOf(e) });
+      }
     }
   return out;
 }
@@ -94,8 +100,13 @@ const refusedText = (what: string, refused: Written<unknown>["refused"]): string
     .join(", ")}${refused.length > NAMED ? ` and ${refused.length - NAMED} more` : ""}`;
 
 /** Only posts of earlier nights: one recorded a moment ago has every entry it is tied to. */
-async function addLate(radar: RadarRepo, now: string, limit: number): Promise<Written<number>> {
-  const found = (await radar.tiedSince(now)).flatMap((p) =>
+async function addLate(
+  radar: RadarRepo,
+  now: string,
+  limit: number,
+  read: <T>(ask: () => Promise<T>) => Promise<T>,
+): Promise<Written<number>> {
+  const found = (await read(() => radar.tiedSince(now))).flatMap((p) =>
     lateMentions(p, p.mentioned, now, p.matchedOnly),
   );
   const out: Written<number> = { results: [], refused: [] };
@@ -104,7 +115,7 @@ async function addLate(radar: RadarRepo, now: string, limit: number): Promise<Wr
       found.slice(i, i + limit),
       (m) => m.postId,
       (rows) => radar.addMentions(rows),
-      () => radar.recordingBegan(),
+      () => read(() => radar.recordingBegan()),
     );
     out.results.push(...wrote.results);
     out.refused.push(...wrote.refused);
@@ -113,7 +124,8 @@ async function addLate(radar: RadarRepo, now: string, limit: number): Promise<Wr
 }
 
 export async function runRadarScan(
-  opts: { now?: number; batch?: number } = {},
+  /** `waits`: how long to wait before each new try of a read that failed. */
+  opts: { now?: number; batch?: number; waits?: readonly number[] } = {},
 ): Promise<RadarScanReport> {
   // "off" ends the sentence: the job history reads a switched-off run from it (task-run-repo).
   if (!autonomySwitchEnabled("radar_scan")) return skipped("the radar's recording is off");
@@ -121,27 +133,26 @@ export async function runRadarScan(
   if (!radar.available) return skipped("no database configured");
   const now = new Date(opts.now ?? Date.now()).toISOString();
   const limit = opts.batch ?? BATCH;
+  const read = <T>(ask: () => Promise<T>) => again(ask, opts.waits);
   // Asked before the first row is written, and the same for the whole run.
-  const began = (await radar.recordingBegan()) ?? now;
+  const began = (await read(() => radar.recordingBegan())) ?? now;
 
   let posts = 0;
   let mentions = 0;
   let backfilled = 0;
   const refused: Written<unknown>["refused"] = [];
   const record = async (batch: readonly ArchivedPost[]) => {
-    const records = batch.flatMap((post) => recordOf(post, { now, began }) ?? []);
-    const wrote = await radar.record(records);
-    return { ...wrote, backfilled: records.filter((r) => r.post.backfilled).length };
+    return radar.record(batch.flatMap((post) => recordOf(post, { now, began }) ?? []));
   };
   // By id and not "until none is left": a post that could not be recorded must not be read for ever.
   for (let after = ""; ;) {
-    const batch = await radar.unrecorded(after, limit);
+    const batch = await read(() => radar.unrecorded(after, limit));
     if (!batch.length) break;
     const wrote = await writeEach(
       batch,
       (post) => post.id,
       record,
-      () => radar.recordingBegan(),
+      () => read(() => radar.recordingBegan()),
     );
     for (const w of wrote.results) {
       posts += w.posts;
@@ -155,7 +166,7 @@ export async function runRadarScan(
   const alerts = refused.length ? [refusedText("post(s) could not be recorded", refused)] : [];
   let late = 0;
   try {
-    const wrote = await addLate(radar, now, limit);
+    const wrote = await addLate(radar, now, limit, read);
     late = wrote.results.reduce((n, x) => n + x, 0);
     if (wrote.refused.length)
       alerts.push(refusedText("late mention(s) could not be added, by post", wrote.refused));
@@ -164,10 +175,12 @@ export async function runRadarScan(
     alerts.push(`The late mentions could not be read or added (${messageOf(e)})`);
   }
 
-  const { pending, failed } = await radar.waiting();
+  const { pending, failed } = await read(() => radar.waiting());
   const recorded =
     `${posts} post(s) recorded with ${mentions} mention(s)` +
-    (backfilled ? `, ${backfilled} of them judged before the recording began` : "") +
+    (backfilled
+      ? `, ${backfilled} of them from the archive as it stood when the recording began`
+      : "") +
     `; ${late} late mention(s) added; ${pending + failed} post(s) wait to be judged` +
     (failed ? `, ${failed} of them failed` : "") +
     (refused.length ? `; ${refused.length} post(s) could not be recorded` : "");
@@ -182,7 +195,12 @@ export async function runRadarScan(
   };
   const alert = () => (alerts.length ? { alert: alerts.join(". ") } : {});
   try {
-    const { newEntries, mostReported, gaps } = await computeNight(now, began, { pending, failed });
+    const { newEntries, mostReported, gaps } = await computeNight(
+      now,
+      began,
+      { pending, failed },
+      opts.waits,
+    );
     const rows = [newEntries.entries, newEntries.names, mostReported.rows, gaps.rows].map(
       (list) => list.length,
     );

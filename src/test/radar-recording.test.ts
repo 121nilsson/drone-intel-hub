@@ -8,10 +8,14 @@ import { weekDays, weekOf, weeksEnd } from "@/entities/radar/weeks";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
 import { nullRadarRepo } from "@/shared/infra/null-repos/radar";
-import { runRadarScan } from "@/shared/infra/radar/scan.server";
+import { runRadarScan as scanRadar } from "@/shared/infra/radar/scan.server";
 import { setServerServices } from "@/shared/infra/server-services.server";
 import { radarOutcome } from "@/shared/infra/task-runs.server";
 import { memoryRadar, type Archive } from "./radar-helpers";
+
+/** The recording alone: there is no catalogue here, so the night's result fails, and at once. */
+const runRadarScan = (opts: NonNullable<Parameters<typeof scanRadar>[0]>) =>
+  scanRadar({ waits: [], ...opts });
 
 const FIRST_NIGHT = Date.parse("2026-12-31T03:21:00Z");
 const DAY = 86_400_000;
@@ -176,7 +180,7 @@ describe("what a night records", () => {
 
   it("does not read a post for ever that the store does not take", async () => {
     start([post("a"), post("b")]);
-    radar.repo.record = async () => ({ posts: 0, mentions: 0 });
+    radar.repo.record = async () => ({ posts: 0, mentions: 0, backfilled: 0 });
     expect(await runRadarScan({ now: FIRST_NIGHT, batch: 1 })).toMatchObject({ posts: 0 });
   });
 
@@ -244,6 +248,39 @@ describe("the first run", () => {
       ["c", true],
       ["d", false],
     ]);
+  });
+});
+
+describe("how an old post is told from a new one", () => {
+  const at = { now: "2027-01-01T03:21:00.000Z", began: "2026-12-31T03:21:00.000Z" };
+  const row = (over: Partial<ArchivedPost>) => recordOf({ ...archived("a"), ...over }, at)!.post;
+
+  it("marks one collected more than 48 hours before the recording, whenever it was judged", () => {
+    const judgedAt = "2026-12-31T20:00:00.000Z";
+    const backfilled = (collectedAt: string) => row({ collectedAt, judgedAt }).backfilled;
+    expect(backfilled("2026-11-12T10:00:00.000Z")).toBe(true);
+    expect(backfilled("2026-12-29T03:20:59.000Z")).toBe(true);
+    expect(backfilled("2026-12-29T03:21:00.000Z")).toBe(false);
+    expect(backfilled("2026-12-30T10:00:00.000Z")).toBe(false);
+  });
+
+  it("does not take a date that a stored page was given later for one it was read with", () => {
+    const later = row({ datedLater: true });
+    expect(later.dateBasis).toBe("none");
+    expect(later).not.toHaveProperty("publishedAt");
+    expect(row({ semantics: "source_published" }).dateBasis).toBe("published");
+  });
+
+  it("counts as recorded from the archive only what this run wrote", async () => {
+    start([post("a"), post("b")]);
+    // Another process wrote a first.
+    const { record } = radar.repo;
+    radar.repo.record = async (rows) => {
+      radar.repo.record = record;
+      await record(rows.slice(0, 1));
+      return record(rows);
+    };
+    expect(await runRadarScan({ now: FIRST_NIGHT })).toMatchObject({ posts: 1, backfilled: 1 });
   });
 });
 

@@ -157,8 +157,8 @@ differs from the design above:
   weeks looks like one the recorder was three weeks late to.
 - **The first run cannot tell when an old post was first read**: the pipeline keeps only the latest
   time. Its rows are marked `backfilled`, and hold the archive as it stood, after its re-reads. A post
-  that waits to be read _again_ during the first run gets its row later, without that mark (4 posts
-  on 2026-12-31).
+  that waits to be read _again_ during the first run gets its row later, and the mark too when it was
+  collected more than 48 hours before the recording began (step 1b).
 - **The week of a scan on 30 December is 21 to 27 December**: it ended when the 28th began, as in step 0.
 
 ### Step 1b: built (2026-12-31)
@@ -187,8 +187,18 @@ entry out of `promises` and gets a panel. Where it differs from the design above
 - **"We read more posts" compares shares.** It explains a row only when the system's posts rose and its
   share of the posts that count did not, against the four weeks before taken together. On the week of 22
   December it explains none of the 15 rows; before, it explained a rise by any growth in what was read.
+- **An outlet is new to the counts when none of its posts could count in the four weeks before**, judged over
+  all its feeds (`newOutlets` in `src/entities/radar/reports.ts`). Judged by feed, a new feed of an outlet
+  long read was called new; judged by whether it was read, an outlet whose pages begin to carry a date raises
+  levels and nothing says why. Dating the 111 web pages of the week of 22 December leaves the systems above
+  their weeks at 17.
+- **Web pages count from 31 December 2026**, when they began to be dated as they are read. A page stored before
+  that and dated since is recorded without a date: only pages a figure was read from are asked, so an outlet's
+  earlier weeks would hold some of its pages and the newest all of them. With them in, 17 became 20.
+- **A post collected more than 48 hours before the recording began is marked `backfilled`, whenever it was
+  judged.** It waited to be read again on the first night, and its judging time would keep it out of its week.
 - **The page opens with the week in short**: what was read, the systems above every one of the four weeks
-  before also when the outlets new to us are left out (17 that week, five shown), the new entries and the
+  before also when the outlets new to the counts are left out (17 that week, five shown), the new entries and the
   number without a confirmed figure. It is a count and not the verdict of rule 5, and some systems pass
   it by chance.
 - **A line of a list shows only what explains something**, the largest part first; every check, also "cannot
@@ -199,7 +209,10 @@ entry out of `promises` and gets a panel. Where it differs from the design above
   posts in three weeks). A row is never changed, so this is said on the page and not repaired.
 - **A post that cannot be recorded is skipped, not waited for**: a refused batch is written post by post, and
   what is still refused is counted, named in an alert and tried again the next night. A date that no
-  calendar has is recorded as no date. A database that does not answer at all still fails the run.
+  calendar has is recorded as no date. A read that fails is tried twice more, and a database that stays away
+  fails the run.
+- **A stored night is read by its shape and not only its version** (`src/entities/radar/stored-result.ts`), and
+  a test fails when the shape changes without the version.
 - **The count gives the event loop back between its steps** (`inSteps` in `src/shared/infra/event-loop.ts`):
   on a copy of the live archive one block was 28 s and is now about 0.4 s, and the scan went from 32 to about 6 s.
 - **The days after the week are on the strip**, marked as in no week yet. The gate change of 30 December

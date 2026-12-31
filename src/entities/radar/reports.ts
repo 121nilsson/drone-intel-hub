@@ -2,6 +2,7 @@ import { groupVoices } from "@/entities/drone/verification-sources";
 import type { Drone } from "@/entities/drone/types";
 import { besideLevel, subjectsToday, type Beside } from "./read";
 import type { RadarMention, RadarPost } from "./record";
+import { COMPARED_WEEKS } from "./strip";
 import { WEEK_MS, weekOf, weeksEnd } from "./weeks";
 
 /**
@@ -40,6 +41,14 @@ export interface WeekReports {
   systems(week: number): string[];
   /** Analysed posts followed live, whatever they name: how much was read that week. */
   stream(week: number): number;
+  /**
+   * The outlets new to a week's counts, by their keys: with a post in that stream and none in the four
+   * weeks before. Most were not read before then. Others were, on another feed or not, but gave only
+   * posts that cannot count, such as web pages without a date: their first dated post raises a level
+   * just as a new outlet's does. Judged over all its feeds, so a new feed of an outlet that counted
+   * before is not new.
+   */
+  newOutlets(week: number): ReadonlySet<string>;
   /** How many systems a post names today, filed or matched. */
   named(postId: string): number;
 }
@@ -78,12 +87,16 @@ export function weekReports(
   );
 
   const weeks = new Map<number, Map<string, Reports>>();
-  const streams = new Map<number, number>();
+  const streams = new Map<number, RadarPost[]>();
   for (const post of recorded.posts) {
     if (post.status !== "processed" || !readInTime(post)) continue;
     const week = weekOf(Date.parse(post.collectedAt), end);
     const why = besideLevel(post);
-    if (!why) streams.set(week, (streams.get(week) ?? 0) + 1);
+    if (!why) {
+      const stream = streams.get(week);
+      if (stream) stream.push(post);
+      else streams.set(week, [post]);
+    }
     const systems = weeks.get(week) ?? new Map<string, Reports>();
     weeks.set(week, systems);
     for (const s of subjects.get(post.postId) ?? []) {
@@ -97,7 +110,15 @@ export function weekReports(
     of: (id, week) => weeks.get(week)?.get(id) ?? none(),
     systems: (week) =>
       [...(weeks.get(week) ?? [])].filter(([, r]) => r.counted.length > 0).map(([id]) => id),
-    stream: (week) => streams.get(week) ?? 0,
+    stream: (week) => streams.get(week)?.length ?? 0,
+    newOutlets: (week) => {
+      const heard = new Set(
+        Array.from({ length: COMPARED_WEEKS }, (_, i) =>
+          outletsOf(streams.get(week + i + 1) ?? []),
+        ).flat(),
+      );
+      return new Set(outletsOf(streams.get(week) ?? []).filter((o) => !heard.has(o)));
+    },
     named: (postId) => subjects.get(postId)?.length ?? 0,
   };
 }
@@ -146,18 +167,6 @@ export function separateSources(
 export const outletsOf = (posts: readonly RadarPost[]): string[] => [
   ...new Set(posts.map((p) => p.outlet)),
 ];
-
-/**
- * The posts of outlets that are not new to us, `fresh` being the sources that are. An outlet with a
- * feed we have read for long is not new, whatever its other feeds are.
- */
-export function fromKnownOutlets(
-  posts: readonly RadarPost[],
-  fresh: ReadonlySet<string>,
-): RadarPost[] {
-  const known = new Set(outletsOf(posts.filter((p) => !fresh.has(p.sourceId))));
-  return posts.filter((p) => known.has(p.outlet));
-}
 
 /** How often something was reported in a week. */
 export interface Level {

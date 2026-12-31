@@ -24,8 +24,8 @@ const isRecorded = (s: DispatchStatus): s is RecordedStatus =>
 
 /**
  * What a post's date rests on. "unstamped": it has one, but its source did not say what kind, which
- * is so for every post before 2026-11-29. "collection": the adapter wrote its own clock.
- * "none": no date that can be one, as for every Web page.
+ * is so for every post before 2026-11-29. "collection": the adapter wrote its own clock. "none": no
+ * date that can be one, or none when the post was read, as for every Web page before 2026-12-31.
  */
 export type DateBasis = "published" | "declared" | "unstamped" | "collection" | "none";
 
@@ -75,6 +75,12 @@ export interface ArchivedPost extends PostLinks {
   judgedAt?: string;
   publishedAt?: string;
   semantics?: TimestampSemantics;
+  /**
+   * Its date was asked for after it had been stored (ingest/page-dates.server.ts). Only pages that a
+   * figure was read from are asked, so a level that took them would hold some of an outlet's pages of
+   * those weeks and not the others.
+   */
+  datedLater?: boolean;
   duplicateOf?: string;
   gateVersion?: string;
   ownSearch: boolean;
@@ -109,8 +115,8 @@ export interface RadarPost {
   /** From its collection to this row. */
   ageHours: number;
   /**
-   * The post was judged before the recording began, so the row says how the archive had it then and
-   * not how it was first read.
+   * The row says how the archive had the post when the recording began and not how it was first read:
+   * it was judged before then, or collected so long before that a later judging must be a re-read.
    */
   backfilled: boolean;
 }
@@ -137,6 +143,13 @@ export interface RadarRecord {
   mentions: RadarMention[];
 }
 
+/**
+ * A post is judged well within this from its collection. One collected longer before the recording
+ * began and judged after it was waiting to be read again on the first night, or had failed. Its
+ * judging time says nothing about when its own week knew it, so it must not be held against that week.
+ */
+const FIRST_READING_MS = 48 * 3_600_000;
+
 /** The outcomes that say the pipeline itself filed the post on the entries in its `droneIds`. */
 export const FILED_OUTCOMES = ["auto-merged", "auto-promoted"] as const;
 
@@ -159,9 +172,12 @@ export function recordOf(
   at: { now: string; began: string },
 ): RadarRecord | undefined {
   if (!isRecorded(post.status)) return undefined;
-  const basis = dateBasis(post.publishedAt, post.semantics);
-  const published = basis === "collection" ? undefined : publicationTime(post.publishedAt);
+  // A date given later is not how the post was read; the post itself keeps it.
+  const stated = post.datedLater ? undefined : post.publishedAt;
+  const basis = dateBasis(stated, post.semantics);
+  const published = basis === "collection" ? undefined : publicationTime(stated);
   const collected = Date.parse(post.collectedAt);
+  const began = Date.parse(at.began);
   // A page our own search found on a host we do not follow has no source to take it from.
   const platform = post.platform ?? (post.ownSearch ? "Web" : undefined);
   return {
@@ -182,7 +198,9 @@ export function recordOf(
       ...(post.judgedAt ? { judgedAt: post.judgedAt } : {}),
       recordedAt: at.now,
       ageHours: Math.round(((Date.parse(at.now) - collected) / 3_600_000) * 100) / 100,
-      backfilled: Date.parse(post.judgedAt ?? post.collectedAt) < Date.parse(at.began),
+      backfilled:
+        Date.parse(post.judgedAt ?? post.collectedAt) < began ||
+        collected < began - FIRST_READING_MS,
     },
     mentions: [...subjectsOf(post)].map(([subject, filed]) => ({
       postId: post.id,

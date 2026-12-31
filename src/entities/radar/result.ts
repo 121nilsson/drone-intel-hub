@@ -16,15 +16,18 @@ import { promises, type Promised } from "./promises";
 import type { RadarMention, RadarPost } from "./record";
 import { weekReports, type PostFacts } from "./reports";
 import { copiesOf } from "./row";
-import { COMPARED_WEEKS, EARLIER_WEEKS, collectionStrip, type Strip } from "./strip";
-import { WEEK_MS, weekDays, weekOf, weeksEnd } from "./weeks";
+import { EARLIER_WEEKS, collectionStrip, type Strip } from "./strip";
+import { WEEK_MS, weekDays, weeksEnd } from "./weeks";
 
 /**
  * One night's result: everything the Radar page shows, computed once by `radar:scan` and stored. The
  * page only reads it. Pure.
  */
 
-/** Raised when the stored shape changes: a night of another version is not drawn. */
+/**
+ * Raised when the stored shape changes: a night of another version is not drawn. A test holds it to
+ * the shape, and stored-result.ts reads a night back.
+ */
 export const RESULT_VERSION = 1;
 
 export interface RadarResult {
@@ -66,20 +69,6 @@ export interface RadarInput {
 export const recordedSince = (now: number): string =>
   new Date(weeksEnd(now) - (EARLIER_WEEKS + 1) * WEEK_MS).toISOString();
 
-/** For any week, the sources with a post in it and none in the four weeks before it. */
-function newSourcesOf(posts: readonly RadarPost[], end: number) {
-  const weeks = new Map<number, Set<string>>();
-  for (const p of posts) {
-    if (p.ownSearch) continue;
-    const week = weekOf(Date.parse(p.collectedAt), end);
-    weeks.set(week, (weeks.get(week) ?? new Set()).add(p.sourceId));
-  }
-  return (week: number): Set<string> => {
-    const before = Array.from({ length: COMPARED_WEEKS }, (_, i) => weeks.get(week + i + 1));
-    return new Set([...(weeks.get(week) ?? [])].filter((id) => !before.some((of) => of?.has(id))));
-  };
-}
-
 /**
  * The result in steps, for a server that must answer others in between: each `yield` ends one that
  * may take a while. `radarResult` takes them all at once.
@@ -107,7 +96,6 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
     networks,
     copies: copiesOf(recorded.posts),
     earlierWeeks: strip.weeks.length - 1,
-    newSources: newSourcesOf(recorded.posts, end),
   };
   yield;
   const entries = yield* newEntries(ctx, recorded.posts, input.queued);
@@ -148,14 +136,3 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
 }
 
 export const radarResult = (input: RadarInput): RadarResult => finish(radarSteps(input));
-
-/** A stored result, or null when it is not one this code can draw. */
-export function readRadarResult(raw: unknown): RadarResult | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as Partial<Record<keyof RadarResult, unknown>>;
-  if (r.version !== RESULT_VERSION) return null;
-  const parts = [r.week, r.strip, r.newEntries, r.mostReported, r.gaps];
-  if (!parts.every((p) => p && typeof p === "object")) return null;
-  if (!Array.isArray(r.promises) || !Array.isArray(r.rows)) return null;
-  return raw as RadarResult;
-}

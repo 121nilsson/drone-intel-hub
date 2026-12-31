@@ -108,7 +108,7 @@ function entryRow(d: Drone, ctx: ListContext): NewEntryRow {
       level: row.level,
       system: d,
       named: ctx.reports.named,
-      newSources: ctx.newSources(0),
+      newOutlets: ctx.reports.newOutlets(0),
     }),
   );
 }

@@ -147,7 +147,8 @@ export function StripPanel({ strip }: { strip: Strip }) {
         </Figures>
         <div className="space-y-1 text-sm text-foreground">
           <p>{changedText(strip.sources)}</p>
-          {filterLines(strip).map((line) => (
+          {datesLine(strip.sources) && <p>{datesLine(strip.sources)}</p>}
+          {changeLines(strip).map((line) => (
             <p key={line}>{line}</p>
           ))}
         </div>
@@ -174,8 +175,13 @@ const CHANGES: readonly {
   },
   {
     change: "after",
-    text: "none this week, posts since: the next weeks will rise for it",
+    text: "none in any week read, posts since: the next weeks will rise for it",
     said: (n, first) => `${first ? count(n, "source") : `${num(n)} more`} started after the week`,
+  },
+  {
+    change: "paused",
+    text: "some in the weeks before, none this week, posts since",
+    said: (n, first) => `${first ? count(n, "source") : num(n)} gave none this week and some since`,
   },
   {
     change: "silent",
@@ -197,14 +203,24 @@ function changedText(sources: readonly SourceWeek[]): string {
     : "No source started or fell silent.";
 }
 
-/** One line per change of the filter in the week or after it, with what it did that day. */
-function filterLines(strip: Strip): string[] {
+/** An outlet whose posts begin to carry a date begins to count, although we have long read it. */
+function datesLine(sources: readonly SourceWeek[]): string {
+  const n = sources.filter((s) => s.datesBegan).length;
+  return n
+    ? `${count(n, "source")} read without dates in the four weeks before ${n === 1 ? "has" : "have"} given dated posts since. Those can count, the earlier ones could not.`
+    : "";
+}
+
+/** One line per change to our own reading in the week or after it, with what the filter did that day. */
+function changeLines(strip: Strip): string[] {
   const [week] = strip.weeks;
   if (!week) return [];
   const shown = strip.weeks.slice(0, COMPARED_WEEKS + 1).flatMap((w) => droppedShare(w) ?? []);
-  return strip.gateChanges
+  return strip.changes
     .filter((c) => c.day >= week.from)
     .map((c) => {
+      if (c.about === "dates")
+        return `On ${dayText(c.day)} ${c.did}. Pages collected from then on can count in the lists; until then none could.`;
       const day = strip.days.find((d) => d.day === c.day);
       const share = day && droppedShare(day);
       const effect =
@@ -215,13 +231,14 @@ function filterLines(strip: Strip): string[] {
         c.day > week.to
           ? "Weeks from then on will not compare with these."
           : "This week has days from before and after it, so it does not compare with the weeks before.";
-      return `On ${dayText(c.day)} the relevance filter ${c.did}${effect}. ${then}`;
+      return `On ${dayText(c.day)} ${c.did}${effect}. ${then}`;
     });
 }
 
 function SourceChanges({ sources }: { sources: readonly SourceWeek[] }) {
   const said = (s: SourceWeek, change: SourceChange) =>
-    `${sourceText(s.name)} (${change === "silent" ? s.before.map(num).join(", ") : num(change === "after" ? s.since : s.week)})`;
+    `${sourceText(s.name)} (${change === "silent" ? s.before.map(num).join(", ") : num(s.week || s.since)})`;
+  const dated = sources.filter((s) => s.datesBegan);
   return (
     <dl className="space-y-3 text-sm">
       {changed(sources).map(({ change, text, of }) => (
@@ -233,25 +250,38 @@ function SourceChanges({ sources }: { sources: readonly SourceWeek[] }) {
           <dd className="text-muted-foreground">{of.map((s) => said(s, change)).join(", ")}</dd>
         </div>
       ))}
+      {dated.length > 0 && (
+        <div>
+          <dt className="font-medium text-foreground">
+            Began to give dated posts: {count(dated.length, "source")}{" "}
+            <span className="font-normal text-muted-foreground">
+              (posts without a date in the four weeks before, which could not count)
+            </span>
+          </dt>
+          <dd className="text-muted-foreground">
+            {dated.map((s) => sourceText(s.name)).join(", ")}
+          </dd>
+        </div>
+      )}
     </dl>
   );
 }
 
-function FilterChanges({ strip }: { strip: Strip }) {
+function ReadingChanges({ strip }: { strip: Strip }) {
   const { gate, began } = strip.recordedWeeks;
   const versions = [
     ...new Set(strip.weeks.flatMap((w) => w.gates.flatMap((g) => g.version ?? []))),
   ];
   return (
     <ul className="space-y-1 text-sm text-muted-foreground">
-      {strip.gateChanges.map((c) => (
+      {strip.changes.map((c) => (
         <li key={`${c.day} ${c.did}`}>
           {dayText(c.day, began)}: {c.what}
         </li>
       ))}
       <li>
-        Since the recording began on {dayText(began, "")} a post carries the version that judged it,
-        now {filterText(gate)}.{" "}
+        Since the recording began on {dayText(began, "")} a post carries the version of the filter
+        that judged it, now {filterText(gate)}.{" "}
         {versions.length
           ? `The weeks shown have posts judged under ${joined(versions.map(filterText))}.`
           : "No week shown has such posts yet."}
@@ -312,18 +342,18 @@ function HowCounted({ strip }: { strip: Strip }) {
       <p>
         The lists count only posts dated within 48 hours of the time we collected them and linked to
         the system. An opened row says what was left out: posts from our own search, posts without a
-        date or with one further away, and posts that may be about the system but were not linked to
-        it, because the Queue still holds them or set them aside.
+        date when we read them or with one further away, and posts that may be about the system but
+        were not linked to it, because the Queue still holds them or set them aside.
       </p>
       <p>
         A post that was set aside as not relevant when it was recorded, and is found relevant later,
         stays as it was recorded and is in no list.
       </p>
       <p>
-        Posts judged before the recording began on {day} were recorded in one go from the archive as
-        it stood that night, after re-reads. Weeks with such posts are shown as plain counts and
-        never count towards the {need} weeks a verdict needs. So far there are {have} recorded weeks
-        under {filterText(gate)}.
+        Posts judged before the recording began on {day}, or collected more than 48 hours before it,
+        were recorded from the archive as it stood then, after re-reads. Weeks with such posts are
+        shown as plain counts and never count towards the {need} weeks a verdict needs. So far there
+        are {have} recorded weeks under {filterText(gate)}.
       </p>
       <p>
         The Briefing counts the last seven days and every outlet, also on posts that are left out
@@ -369,13 +399,13 @@ function Details({ strip }: { strip: Strip }) {
   const since = days
     .filter((d) => d.id > (strip.weeks[0]?.to ?? ""))
     .map((d) => ({ ...d, note: "in no week yet" }));
-  const started = strip.sources.filter((s) => s.change).length;
+  const started = strip.sources.filter((s) => s.change || s.datesBegan).length;
   return (
     <div className="space-y-2">
       {started > 0 &&
         row(
           "changes",
-          "Sources that started or fell silent",
+          "Sources that started, fell silent or began to give dates",
           <SourceChanges sources={strip.sources} />,
           started,
         )}
@@ -394,9 +424,9 @@ function Details({ strip }: { strip: Strip }) {
       {row("days", "Day by day", table("What was read, by day", BY_DAY, days, period), days.length)}
       {row(
         "filter",
-        "Changes to the relevance filter",
-        <FilterChanges strip={strip} />,
-        strip.gateChanges.length,
+        "Changes to what is read and counted",
+        <ReadingChanges strip={strip} />,
+        strip.changes.length,
       )}
       {row(
         "readers",

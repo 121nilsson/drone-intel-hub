@@ -75,9 +75,16 @@ export function beforeText({ before }: Pick<ReportedRow, "before">, weeks: numbe
   return before.weeks < weeks ? `${range} in ${count(before.weeks, "week")}` : range;
 }
 
+/**
+ * What makes an outlet new to the counts (`newOutlets`). One whose every
+ * post was a copy, late or set aside as not relevant is new to them too.
+ */
+export const NOT_COUNTED =
+  "none of its posts could count, for example because we did not read it or its posts came without a date";
+
 export const STANDING_LABEL: Record<Standing, string> = {
-  above: "Above all four weeks before, also without outlets new to us",
-  above_with_new: "Above only with the outlets new to us",
+  above: "Above all four weeks before, also without outlets new to the counts",
+  above_with_new: "Above only with the outlets new to the counts",
   not_above: "Not above the four weeks before",
   too_new: "Fewer than four whole weeks to compare with",
 };
@@ -158,7 +165,7 @@ export const EVENTS_TEXT: Record<Reported["events"], { label: string; text: stri
 type Counted = Exclude<CheckId, "more_volume" | "identity_change" | "handout">;
 
 export const CHECK_LABEL: Record<CheckId, string> = {
-  more_sources: "Outlets we had not read before",
+  new_outlets: "Outlets new to the counts",
   more_volume: "We read more posts",
   one_voice: "Outlets repeating each other",
   one_side: "One side only",
@@ -172,7 +179,7 @@ export const CHECK_LABEL: Record<CheckId, string> = {
 
 /** The same in a table's cell, with its count behind it. */
 const SHORT_LABEL: Record<Counted, string> = {
-  more_sources: "New outlets",
+  new_outlets: "New to the counts",
   one_voice: "Repeating outlets",
   one_side: "One side only",
   own_search: "Our own search",
@@ -183,7 +190,8 @@ const SHORT_LABEL: Record<Counted, string> = {
 
 /** What the part of a row that a check explains has in common. */
 const FOUND: Record<Counted, string> = {
-  more_sources: "they gave us nothing in the four weeks before",
+  new_outlets:
+    "none of their posts could count in the four weeks before, for example because we did not read them or they came without a date",
   one_voice:
     "each counts as one with another that has the same text or picture, is named as its source or habitually repeats it",
   one_side: "all speak for the same side",
@@ -193,7 +201,7 @@ const FOUND: Record<Counted, string> = {
   look_back: "it lies more than four weeks back",
 };
 
-const UNITS = { sources: "source", outlets: "outlet", posts: "post", weeks: "week" } as const;
+const UNITS = { outlets: "outlet", posts: "post", weeks: "week" } as const;
 
 function cannotText(c: Extract<Check, { value: "cannot_tell" }>): string {
   switch (c.why) {
@@ -257,6 +265,7 @@ export const CHANGE_LABEL: Record<SourceChange, string> = {
   back: "Came back",
   silent: "Fell silent",
   after: "First posts after this week",
+  paused: "No post this week, posts since",
 };
 
 // ---------------------------------------------------------------------------------------------

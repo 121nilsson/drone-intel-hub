@@ -22,6 +22,7 @@ import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel, Sparkline } from "@/shared/ui/primitives";
 import {
   GAP_LABEL,
+  NOT_COUNTED,
   STANDING_LABEL,
   beforeText,
   count,
@@ -197,7 +198,7 @@ const reportedColumns = (open: OpenRow, weeks: number): Column<ReportedRow>[] =>
     align: "right",
     cell: (r) => <Num className="whitespace-nowrap">{beforeText(r, weeks)}</Num>,
   },
-  number("steady", "Without new outlets", (r) => r.steady),
+  number("steady", "From outlets counted before", (r) => r.steady),
   number("posts", "Posts", (r) => r.level.posts),
   { ...number<ReportedRow>("days", "Days", (r) => r.level.days), inCard: "none" },
   {
@@ -244,7 +245,8 @@ export function MostReportedPanel({ list, result }: { list: MostReported; result
           <Note>
             How many separate outlets named each system this week and in the weeks before. Outlets
             that carry the same text or picture, name each other as source, or habitually repeat
-            each other count as one.
+            each other count as one. An outlet is new to the counts when, in the four weeks before,{" "}
+            {NOT_COUNTED}.
           </Note>
           <Note>
             At least {MIN_SOURCES} separate outlets named{" "}

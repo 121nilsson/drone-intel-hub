@@ -1,7 +1,7 @@
 import { inCatalogueScope } from "@/entities/drone/headline-count";
 import type { Drone } from "@/entities/drone/types";
 import { checksOfReported, withChecks, type Check } from "./checks";
-import { fromKnownOutlets, levelOf, type WeekReports } from "./reports";
+import { levelOf, type WeekReports } from "./reports";
 import { reportedIn, type Reported, type RowContext } from "./row";
 import { COMPARED_WEEKS } from "./strip";
 import { WEEK_MS, weeksEnd } from "./weeks";
@@ -28,7 +28,7 @@ export interface ReportedRow extends Reported {
   before: { weeks: number; min: number; max: number };
   /** The same, week by week, the nearest first: every earlier week it was there for. */
   weekly: number[];
-  /** Separate outlets this week without those that gave nothing in the four weeks before. */
+  /** Separate outlets this week without those new to the counts (`newOutlets`). */
   steady: number;
   /** So many weeks before this one, in a row, had fewer separate outlets each. */
   highestIn?: number;
@@ -37,7 +37,7 @@ export interface ReportedRow extends Reported {
 
 /**
  * How a row stands against the four weeks before: above each of them also without the outlets new to
- * us, above only with those, not above, or too young to say.
+ * the counts, above only with those, not above, or too young to say.
  */
 export type Standing = "above" | "above_with_new" | "not_above" | "too_new";
 
@@ -70,8 +70,6 @@ export interface ListContext extends RowContext {
   view: readonly Drone[];
   /** Whole weeks the archive has before the newest one, twelve at most. */
   earlierWeeks: number;
-  /** Sources that gave no post in the four weeks before the week. */
-  newSources(week: number): ReadonlySet<string>;
 }
 
 /** The systems over the bar in a week: the catalogue's subject only, or fighters would lead it. */
@@ -129,13 +127,14 @@ function rowOf(d: Drone, ctx: ListContext): ReportedRow {
   const compared = sources.slice(0, COMPARED_WEEKS);
   const higher = sources.findIndex((n) => n >= row.level.sources);
   const highestIn = higher < 0 ? sources.length : higher;
+  const newOutlets = ctx.reports.newOutlets(0);
   const shareIn = (week: number, posts: number) => ({ posts, of: ctx.reports.stream(week) });
   const checks = checksOfReported({
     reports,
     level: row.level,
     system: d,
     named: ctx.reports.named,
-    newSources: ctx.newSources(0),
+    newOutlets,
     now: shareIn(0, row.level.posts),
     compared: compared.map((_, i) => shareIn(i + 1, earlier[i]!.length)),
     weeks: Math.min(COMPARED_WEEKS, ctx.earlierWeeks),
@@ -149,7 +148,10 @@ function rowOf(d: Drone, ctx: ListContext): ReportedRow {
         max: compared.length ? Math.max(...compared) : 0,
       },
       weekly: sources,
-      steady: levelOf(fromKnownOutlets(reports.counted, ctx.newSources(0)), ctx).sources,
+      steady: levelOf(
+        reports.counted.filter((p) => !newOutlets.has(p.outlet)),
+        ctx,
+      ).sources,
       ...(highestIn >= MIN_HIGHEST ? { highestIn } : {}),
     },
     checks,

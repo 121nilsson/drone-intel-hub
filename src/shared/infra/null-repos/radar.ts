@@ -5,7 +5,7 @@ export const nullRadarRepo: RadarRepo = {
   available: false,
   recordingBegan: async () => null,
   unrecorded: async () => [],
-  record: async () => ({ posts: 0, mentions: 0 }),
+  record: async () => ({ posts: 0, mentions: 0, backfilled: 0 }),
   tiedSince: async () => [],
   addMentions: async () => 0,
   waiting: async () => ({ pending: 0, failed: 0 }),

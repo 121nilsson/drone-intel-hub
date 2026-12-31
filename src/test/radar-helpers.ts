@@ -57,6 +57,7 @@ export function memoryRadar(archive: Archive) {
       ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
       ...(semantics ? { semantics } : {}),
       ...(d.duplicateOf ? { duplicateOf: d.duplicateOf } : {}),
+      ...(d.pageDate?.found === "date" ? { datedLater: true } : {}),
       ...(d.gateVersion ? { gateVersion: d.gateVersion } : {}),
       ownSearch: !!d.collectedBy,
       ...(source ? { platform: source.platform } : {}),
@@ -97,7 +98,8 @@ export function memoryRadar(archive: Archive) {
         posts.set(r.post.postId, r.post);
         for (const m of r.mentions) named += add(m);
       }
-      return { posts: fresh.length, mentions: named };
+      const backfilled = fresh.filter((r) => r.post.backfilled).length;
+      return { posts: fresh.length, mentions: named, backfilled };
     },
     async tiedSince(before) {
       return archive.posts

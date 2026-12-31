@@ -1,6 +1,6 @@
 import type { Drone } from "@/entities/drone/types";
 import type { RadarPost } from "./record";
-import { fromKnownOutlets, outletsOf, type Level, type Reports } from "./reports";
+import { outletsOf, type Level, type Reports } from "./reports";
 import { eventDay, eventsIn, type Reported } from "./row";
 import { DAY_MS } from "./weeks";
 
@@ -11,15 +11,18 @@ import { DAY_MS } from "./weeks";
  */
 
 export type CheckId =
-  /** Outlets that had given nothing in the weeks compared with. */
-  | "more_sources"
+  /** Outlets none of whose posts could count in the weeks compared with (`newOutlets`). */
+  | "new_outlets"
   /** It has more posts than before because more was read: its share of what was read did not rise. */
   | "more_volume"
   /** Outlets that count as one with another of them (`groupVoices`). */
   | "one_voice"
   /** Every outlet speaks for the same side. */
   | "one_side"
-  /** Our own search fetched a post on it before anybody else named it. */
+  /**
+   * Our own search fetched a post on it before anybody else named it. Asked of new entries only: no
+   * level counts such a post, so it explains nothing of one.
+   */
   | "own_search"
   /** The entry is younger than the weeks compared with. */
   | "new_in_catalogue"
@@ -31,7 +34,7 @@ export type CheckId =
   | "handout";
 
 /** What a number of a check counts, for the sentence around it. */
-export type CheckUnit = "sources" | "outlets" | "posts" | "weeks";
+export type CheckUnit = "outlets" | "posts" | "weeks";
 
 /** Why a check cannot be answered. */
 export type CannotTell =
@@ -111,6 +114,8 @@ export interface CheckInput {
   reports: Reports;
   level: Level;
   system: Pick<Drone, "reportedEvents">;
+  /** The outlets new to the week's counts. */
+  newOutlets: ReadonlySet<string>;
   /** How many systems a post names. */
   named(postId: string): number;
 }
@@ -134,30 +139,23 @@ function checksOfTheWeek({ reports, level, system, named }: CheckInput): Check[]
 }
 
 /** For an entry first reported in the week: there is no earlier level to explain a rise from. */
-export function checksOfNew(input: CheckInput & { newSources: ReadonlySet<string> }): Check[] {
+export function checksOfNew(input: CheckInput): Check[] {
   const { counted, beside } = input.reports;
   const first = counted.map((p) => p.collectedAt).sort()[0] ?? "";
   const ours = beside.own_search.filter((p) => p.collectedAt <= first).length;
   return [
-    fromNewSources(counted, input.newSources),
+    fromNewOutlets(counted, input.newOutlets),
     share("own_search", "posts", ours, counted.length + beside.own_search.length),
     ...checksOfTheWeek(input),
   ];
 }
 
-const fromNewSources = (posts: readonly RadarPost[], fresh: ReadonlySet<string>): Check => {
-  const all = outletsOf(posts).length;
-  return share(
-    "more_sources",
-    "outlets",
-    all - outletsOf(fromKnownOutlets(posts, fresh)).length,
-    all,
-  );
+const fromNewOutlets = (posts: readonly RadarPost[], fresh: ReadonlySet<string>): Check => {
+  const all = outletsOf(posts);
+  return share("new_outlets", "outlets", all.filter((o) => fresh.has(o)).length, all.length);
 };
 
 export interface ComparedInput extends CheckInput {
-  /** Sources that gave no post in the weeks compared with. */
-  newSources: ReadonlySet<string>;
   /** The system's posts among all that count, in the week and in each compared week. */
   now: Share;
   compared: Share[];
@@ -166,13 +164,10 @@ export interface ComparedInput extends CheckInput {
 }
 
 export function checksOfReported(input: ComparedInput): Check[] {
-  const { counted } = input.reports;
   const { compared, weeks } = input;
   return [
-    fromNewSources(counted, input.newSources),
+    fromNewOutlets(input.reports.counted, input.newOutlets),
     moreVolume(input.now, compared),
-    // None in the count by construction; those left out of it are beside the row.
-    share("own_search", "posts", 0, counted.length),
     share("new_in_catalogue", "weeks", weeks - compared.length, weeks),
     ...checksOfTheWeek(input),
   ];

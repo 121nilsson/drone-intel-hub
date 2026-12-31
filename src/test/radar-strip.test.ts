@@ -50,7 +50,7 @@ describe("sources on the strip", () => {
   const weeks = (sourceId: string, of: number[]) =>
     of.map((w) => post({ sourceId, outlet: sourceId, collectedAt: inWeek(w) }));
 
-  it("names one that is new, came back, fell silent or started after the week", () => {
+  it("names one that is new, came back, paused, fell silent or started after the week", () => {
     const s = strip([
       ...weeks("steady", [0, 1, 2, 3, 4, 5, 6]),
       ...weeks("new", [0]),
@@ -58,6 +58,10 @@ describe("sources on the strip", () => {
       ...weeks("silent", [1, 2, 4]),
       ...weeks("rare", [3]),
       post({ sourceId: "repaired", collectedAt: daysBeforeEnd(0) }),
+      ...weeks("paused", [2]),
+      post({ sourceId: "paused", collectedAt: daysBeforeEnd(0) }),
+      ...weeks("rested", [6]),
+      post({ sourceId: "rested", collectedAt: daysBeforeEnd(0) }),
     ]);
     expect(Object.fromEntries(s.sources.map((x) => [x.id, x.change]))).toEqual({
       steady: undefined,
@@ -66,6 +70,8 @@ describe("sources on the strip", () => {
       silent: "silent",
       rare: undefined,
       repaired: "after",
+      paused: "paused",
+      rested: "paused",
     });
     expect(s.sources.find((x) => x.id === "silent")).toMatchObject({
       week: 0,
@@ -73,6 +79,27 @@ describe("sources on the strip", () => {
     });
     expect(s.sources.find((x) => x.id === "repaired")).toMatchObject({ week: 0, since: 1 });
     expect(s.weeks[0]!.sources).toBe(3);
+  });
+
+  it("names one whose posts began to carry a date, in the week or since", () => {
+    const undated = (sourceId: string) =>
+      weeks(sourceId, [0, 1, 2]).map((p) => ({ ...p, dateBasis: "none" as const }));
+    const s = strip([
+      ...undated("never"),
+      ...undated("week"),
+      ...weeks("week", [0]),
+      ...undated("since"),
+      post({ sourceId: "since", collectedAt: daysBeforeEnd(0) }),
+      ...undated("mixed"),
+      ...weeks("mixed", [0, 3]),
+      ...weeks("new", [0]),
+    ]);
+    expect(
+      s.sources
+        .filter((x) => x.datesBegan)
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual(["since", "week"]);
   });
 
   it("does not call our own search a source, and counts its posts apart", () => {
@@ -100,8 +127,16 @@ describe("weeks and days on the strip", () => {
     expect(droppedShare(last)).toBe(0.4);
     expect(droppedShare(s.days[0]!)).toBeUndefined();
     // Later than the constants: read off the posts, on the day the first one carried it.
-    expect(s.gateChanges.at(-1)).toMatchObject({ day: "2027-03-30", did: "changed to version 2" });
-    expect(strip(judged(2, inWeek(0), "gate/2")).gateChanges).toHaveLength(2);
+    expect(s.changes.at(-1)).toMatchObject({
+      day: "2027-03-30",
+      about: "filter",
+      did: "the relevance filter changed to version 2",
+    });
+    expect(strip(judged(2, inWeek(0), "gate/2")).changes.map((c) => [c.day, c.about])).toEqual([
+      ["2026-12-11", "filter"],
+      ["2026-12-30", "filter"],
+      ["2026-12-31", "dates"],
+    ]);
   });
 
   it("counts copies, undated posts, fallback readings, new entries and days without a post", () => {
@@ -161,6 +196,21 @@ describe("the recorded weeks a verdict waits for", () => {
       have: 8,
       ready: "2027-03-31",
     });
+  });
+
+  it("say the same day on the first night as on the second", () => {
+    /** The archive as the first run on NOW records it. */
+    const first = everyDay(20, () => ({ backfilled: true }));
+    const began = new Date(NOW).toISOString();
+    const night = strip(first, { began }).recordedWeeks;
+    const live = [
+      post({ collectedAt: "2027-03-31T12:00:00.000Z" }),
+      post({ collectedAt: "2027-04-01T01:00:00.000Z" }),
+    ];
+    const next = strip([...first, ...live], { began, now: NOW + DAY }).recordedWeeks;
+    expect(night).toMatchObject({ since: "2027-04-01", ready: next.ready });
+    // Eight weeks from 1 April end when 27 May begins, and are counted two days later.
+    expect(next).toMatchObject({ since: "2027-04-01", ready: "2027-05-29" });
   });
 
   it("never count one from the first run, of another gate, or with a day down", () => {

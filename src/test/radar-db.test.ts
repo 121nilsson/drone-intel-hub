@@ -95,13 +95,13 @@ describe.skipIf(!configured)("the radar's recording in PostgreSQL", () => {
     await dispatch("a", "processed", { publishedAt: AT, outcome: "auto-merged", droneIds: ["x"] });
     const [archived] = await mine();
     const record = recordOf(archived!, { now: NIGHT, began: NIGHT })!;
-    expect(await repo.record([record])).toEqual({ posts: 1, mentions: 1 });
+    expect(await repo.record([record])).toEqual({ posts: 1, mentions: 1, backfilled: 1 });
     expect(await mine()).toEqual([]);
     const changed = {
       post: { ...record.post, outlet: "other" },
       mentions: [{ ...record.mentions[0]!, subject: "y" }],
     };
-    expect(await repo.record([changed])).toEqual({ posts: 0, mentions: 0 });
+    expect(await repo.record([changed])).toEqual({ posts: 0, mentions: 0, backfilled: 0 });
     expect(await recorded()).toEqual({ posts: [record.post], mentions: record.mentions });
     expect((await repo.recordingBegan())! <= NIGHT).toBe(true);
   });
@@ -114,6 +114,20 @@ describe.skipIf(!configured)("the radar's recording in PostgreSQL", () => {
     expect(posts.map((p) => [p.postId.slice(ID.length), p.dateBasis]).sort()).toEqual([
       ["good", "unstamped"],
       ["typo", "none"],
+    ]);
+  });
+
+  it("knows a page that was dated after it was stored from one read with its date", async () => {
+    await dispatch("later", "processed", {
+      publishedAt: AT,
+      pageDate: { at: NIGHT, found: "date" },
+    });
+    await dispatch("read", "processed", { publishedAt: AT });
+    expect((await mine()).map((p) => p.datedLater)).toEqual([true, undefined]);
+    await recordMine();
+    expect((await recorded()).posts.map((p) => [p.dateBasis, p.publishedAt])).toEqual([
+      ["none", undefined],
+      ["unstamped", AT],
     ]);
   });
 

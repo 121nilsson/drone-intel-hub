@@ -154,7 +154,7 @@ const row = (over: Partial<ReportedRow> = {}): ReportedRow => ({
   highestIn: 10,
   checks: [
     { id: "roundup", value: "explains", n: 1, m: 9, unit: "posts" },
-    { id: "more_sources", value: "explains", n: 4, m: 7, unit: "outlets" },
+    { id: "new_outlets", value: "explains", n: 4, m: 7, unit: "outlets" },
     { id: "own_search", value: "not_seen", m: 9, unit: "posts" },
     { id: "one_side", value: "cannot_tell", why: "sides_unknown", n: 1, m: 7 },
   ],
@@ -177,13 +177,13 @@ it("shows a row as counts, with what explains it on the row and every check in t
   // The largest part first.
   expect(
     line
-      .getByText("New outlets 4 of 7")
+      .getByText("New to the counts 4 of 7")
       .compareDocumentPosition(line.getByText("Round-ups 1 of 9")),
   ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(
-    table.getByText("Above all four weeks before, also without outlets new to us"),
+    table.getByText("Above all four weeks before, also without outlets new to the counts"),
   ).toBeInTheDocument();
-  expect(table.getByText("Above only with the outlets new to us")).toBeInTheDocument();
+  expect(table.getByText("Above only with the outlets new to the counts")).toBeInTheDocument();
   expect(table.getByText("Nothing found in the checks that could be made")).toBeInTheDocument();
 
   expect(screen.queryByText("Not seen in 9 posts.")).toBeNull();
@@ -268,9 +268,45 @@ it("sums the week up in four lines: a count each, and no verdict", async () => {
   expect(short.getByText("Hornet").closest("li")).toHaveTextContent(
     "Hornet6, was 1 to 3 (more posts read may explain it)",
   );
-  expect(short.getByText(/1 of 17 shown.*pass this by chance every week/)).toBeInTheDocument();
+  expect(short.getByText(/1 of 17 shown.*a system can pass this by chance/)).toBeInTheDocument();
   expect(short.getByText(/^Not measured yet/)).toBeInTheDocument();
   expect(screen.getAllByText(/^Not measured yet/)).toHaveLength(1);
+});
+
+it("says what changed in our own reading, and which sources it touched", async () => {
+  const result = empty();
+  const source = { platform: "Web" as const, week: 0, before: [0, 0, 0, 0], since: 2 };
+  result.strip.sources = [
+    { ...source, id: "a", name: "First", change: "after" },
+    { ...source, id: "b", name: "Baykar Tech", before: [0, 0, 0, 7], change: "paused" },
+    {
+      ...source,
+      id: "c",
+      name: "Defense Express",
+      week: 9,
+      before: [9, 9, 9, 9],
+      datesBegan: true,
+    },
+  ];
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  expect(
+    await screen.findByText(
+      "1 source started after the week and 1 gave none this week and some since.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/^1 source read without dates in the four weeks before has given dated posts/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /^On 31 Dec web pages began to get the publication date .* until then none could\.$/,
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Sources that started/ }));
+  expect(screen.getByText("Baykar Tech (2)")).toBeInTheDocument();
+  expect(screen.getByText("First (2)")).toBeInTheDocument();
+  expect(screen.getByText("Defense Express")).toBeInTheDocument();
 });
 
 it("says what each search for a figure gave, and one that was taken back apart", () => {

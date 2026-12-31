@@ -1,4 +1,4 @@
-import { readRadarResult } from "@/entities/radar/result";
+import { readRadarResult } from "@/entities/radar/stored-result";
 import type { RadarAnswer } from "@/shared/contracts/radar";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";

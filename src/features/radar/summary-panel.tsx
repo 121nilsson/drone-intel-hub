@@ -6,7 +6,7 @@ import type { RadarResult } from "@/entities/radar/result";
 import { COMPARED_WEEKS, type Strip } from "@/entities/radar/strip";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel } from "@/shared/ui/primitives";
-import { count, num, rangeOf, rangeText } from "./copy";
+import { NOT_COUNTED, count, num, rangeOf, rangeText } from "./copy";
 
 /** New entries named here; the rest are a link away. */
 const NAMED = 5;
@@ -62,7 +62,7 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
           </p>
         )}
       </Line>
-      <Line title="Above all four weeks before, also without the outlets we had not read before">
+      <Line title="Above all four weeks before, also without outlets new to the counts">
         {above.rows.length ? (
           <>
             <Chips>
@@ -82,14 +82,16 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
               ))}
             </Chips>
             <p className="text-xs text-muted-foreground">
-              Separate outlets, without the ones new to us. {above.rows.length} of {above.over}{" "}
-              shown, the furthest above first. Some systems pass this by chance every week; it is a
-              count, not a verdict.
+              Separate outlets. One is new to the counts when, in the four weeks before,{" "}
+              {NOT_COUNTED}. {above.rows.length} of {above.over} shown, the furthest above first.
+              With four weeks to compare, a system can pass this by chance; it is a count, not a
+              verdict.
             </p>
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No system was above all four weeks before once the outlets new to us are left out.
+            No system was above all four weeks before once the outlets new to the counts are left
+            out.
           </p>
         )}
       </Line>

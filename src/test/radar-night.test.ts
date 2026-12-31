@@ -4,7 +4,8 @@ import { SEED_DRONES } from "@/entities/drone/seed";
 import type { Drone } from "@/entities/drone/types";
 import type { Check, CheckId } from "@/entities/radar/checks";
 import { standingOf } from "@/entities/radar/most-reported";
-import { readRadarResult, type RadarResult } from "@/entities/radar/result";
+import type { RadarResult } from "@/entities/radar/result";
+import { readRadarResult } from "@/entities/radar/stored-result";
 import type { MonitoredSource } from "@/entities/source/types";
 import { RADAR_SCAN_TIME } from "@/shared/contracts/radar";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
@@ -89,8 +90,10 @@ function start(posts: RawDispatch[], catalogue: Drone[], more: Partial<Archive> 
     backend: { capabilities: { sql: true }, documents: async () => documents },
   } as never);
 }
+/** A failed read is tried again at once. */
+const waits = [0, 0];
 async function scan(now = NOW): Promise<RadarResult> {
-  const r = await runRadarScan({ now });
+  const r = await runRadarScan({ now, waits });
   expect(r.alert).toBeUndefined();
   const stored = (await radar.repo.nights(1))[0]!;
   // As the page gets it: through JSON.
@@ -190,7 +193,7 @@ describe("the systems above the four weeks before", () => {
   const on = (id: string, outlets: string[], week = 0) =>
     outlets.map((o) => post(o, week, { droneIds: [id] }));
 
-  it("are found without the outlets new to us, over every system and not only those shown", async () => {
+  it("are found without the outlets new to the counts, over every system and not only those shown", async () => {
     const many = Array.from({ length: 16 }, (_, i) => `s${i}`);
     start(
       [
@@ -308,6 +311,15 @@ describe("what happens to a post", () => {
     expect([next.level.sources, next.matched]).toEqual([4, 0]);
   });
 
+  it("keeps one in its week that waited to be read again on the first night", async () => {
+    const again = post("d", 3, { status: "pending", reanalyze: true });
+    start([...three(0), ...three(3), again, post("a", 5)], [entry("x")]);
+    await scan(NOW - DAY);
+    Object.assign(again, { status: "processed", processedAt: new Date(NOW - 1000).toISOString() });
+    expect(reported(await scan())!.before.max).toBe(4);
+    expect(reported(await scan(NOW + DAY))!.before.max).toBe(4);
+  });
+
   it("does not let an earlier week know more than the newest one can", async () => {
     // Recorded live from here on, so that a filing has a date.
     start([post("old", 9)], [entry("x")]);
@@ -349,16 +361,72 @@ describe("what happens to a post", () => {
 });
 
 describe("other explanations", () => {
-  it("say how much of the row new sources explain", async () => {
+  it("say how much of the row outlets new to the counts explain", async () => {
     start([...three(0), post("d", 0), post("a", 1), post("b", 3), post("e", 6)], [entry("x")]);
     const { checks } = reported(await scan())!;
-    expect(check(checks, "more_sources")).toEqual({
-      id: "more_sources",
+    expect(check(checks, "new_outlets")).toEqual({
+      id: "new_outlets",
       value: "explains",
       n: 2,
       m: 4,
       unit: "outlets",
     });
+  });
+
+  /** A page of an outlet we follow on the Web, without a date as all were until 2026-12-31. */
+  const page = (outlet: string, week: number, over: Partial<RawDispatch> = {}): RawDispatch => {
+    const { publishedAt: _, ...rest } = post(`${outlet}-web`, week, { sourceName: outlet });
+    return { ...rest, ...over };
+  };
+  const feed = (outlet: string, week: number, droneIds = ["x"]) =>
+    post(`${outlet}-rss`, week, { sourceName: outlet, droneIds });
+
+  it("judge an outlet over all its feeds, and by the posts of it that could count", async () => {
+    const weeks = [1, 2, 3, 4, 5];
+    start(
+      [
+        ...three(0),
+        ...weeks.flatMap((w) => ["a", "b", "c"].map((o) => post(o, w, { droneIds: ["y"] }))),
+        // A new feed of an outlet that counted before, on another system and in one of the weeks.
+        feed("Counted", 0),
+        post("counted-old", 4, { sourceName: "Counted", droneIds: ["y"] }),
+        // Defense Express in December 2026: long read, without dates, and a new feed that has them.
+        feed("Defense Express", 0),
+        ...weeks.map((w) => page("Defense Express", w)),
+      ],
+      [entry("x"), entry("y")],
+    );
+    const row = reported(await scan())!;
+    expect(row.level.sources).toBe(5);
+    expect(check(row.checks, "new_outlets")).toMatchObject({ value: "explains", n: 1, m: 5 });
+    expect(row.steady).toBe(4);
+  });
+
+  it("find an outlet whose pages begin to carry a date, which nobody else would call new", async () => {
+    const weeks = [1, 2, 3, 4, 5];
+    start(
+      [
+        ...["a", "b"].map((o) => post(o, 0)),
+        ...weeks.flatMap((w) => ["a", "b"].map((o) => post(o, w))),
+        ...weeks.map((w) => page("Dated", w)),
+        page("Dated", 0, { publishedAt: at(0) }),
+      ],
+      [entry("x")],
+    );
+    const night = await scan();
+    const row = reported(night)!;
+    expect([row.level.sources, row.steady, row.before.max]).toEqual([3, 2, 2]);
+    expect(standingOf(row)).toBe("above_with_new");
+    expect(check(row.checks, "new_outlets")).toMatchObject({ value: "explains", n: 1, m: 3 });
+    const source = night.strip.sources.find((s) => s.id === "Dated-web")!;
+    expect(source.datesBegan).toBe(true);
+    // It was read all along: no source that started.
+    expect(source.change).toBeUndefined();
+  });
+
+  it("leave out our own search where it cannot explain anything", async () => {
+    start(three(0), [entry("x")]);
+    expect(check(reported(await scan())!.checks, "own_search")).toBeUndefined();
   });
 
   it("find more reading behind a rise only when the system's share did not rise", async () => {
@@ -596,12 +664,45 @@ describe("Reported, but no confirmed figure", () => {
   });
 });
 
+describe("a connection that drops", () => {
+  /** Fails the first `times` calls of a method. */
+  const drops = <K extends string>(on: Record<K, unknown>, method: K, times: number) => {
+    const real = on[method] as (...args: unknown[]) => Promise<unknown>;
+    let calls = 0;
+    on[method] = async (...args: unknown[]) => {
+      if (++calls <= times) throw new Error("connection lost");
+      return real(...args);
+    };
+  };
+  const reads = ["recordingBegan", "unrecorded", "tiedSince", "waiting"] as const;
+  const nightReads = ["recorded", "facts", "queuedNames", "saveNight"] as const;
+
+  for (const method of [...reads, ...nightReads])
+    it(`does not cost the night when it does so in ${method}`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      start(three(0), [entry("x")]);
+      drops(radar.repo, method, 2);
+      expect(reported(await scan())!.level.sources).toBe(3);
+    });
+
+  it("does not cost the night in a read of the catalogue, nor a post in a write", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    start(three(0), [entry("x")]);
+    const real = load;
+    let calls = 0;
+    load = async (c) => (++calls <= 2 ? Promise.reject(new Error("connection lost")) : real(c));
+    // The batch, and then the first row on its own.
+    drops(radar.repo, "record", 2);
+    expect(reported(await scan())!.level.sources).toBe(3);
+  });
+});
+
 describe("a night that cannot be counted", () => {
   it("keeps the recording and is an alert that says why", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     start(three(0), [entry("x")]);
     load = async () => Promise.reject(new Error("the store is gone"));
-    const r = await runRadarScan({ now: NOW });
+    const r = await runRadarScan({ now: NOW, waits });
     expect(radar.posts.size).toBe(3);
     expect(await radar.repo.nights(1)).toEqual([]);
     const outcome = radarOutcome(r);

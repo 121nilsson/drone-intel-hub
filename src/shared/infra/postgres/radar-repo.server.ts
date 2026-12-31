@@ -31,6 +31,7 @@ interface ArchivedRow extends LinksRow {
   judged_at: Date | null;
   published_at: string | null;
   semantics: ArchivedPost["semantics"] | null;
+  dated_later: boolean;
   duplicate_of: string | null;
   gate_version: string | null;
   own_search: boolean;
@@ -118,6 +119,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
           select d.id, d.source_id, d.status, d.created_at, d.processed_at,
                  d.data->>'sourceName' as source_name, d.data->>'publishedAt' as published_at,
                  d.data->'provenance'->'sourceTimestamp'->>'semantics' as semantics,
+                 coalesce(d.data->'pageDate'->>'found' = 'date', false) as dated_later,
                  d.data->>'duplicateOf' as duplicate_of, d.data->>'gateVersion' as gate_version,
                  d.data ? 'collectedBy' as own_search, d.data->>'outcome' as outcome,
                  d.data->'droneIds' as drone_ids, d.data->'candidateIds' as candidate_ids
@@ -128,7 +130,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
            limit ${limit}),
         filed as (${filedOn()})
         select p.id, p.source_id, p.source_name, p.status, p.created_at as collected_at,
-               p.processed_at as judged_at, p.published_at, p.semantics, p.duplicate_of,
+               p.processed_at as judged_at, p.published_at, p.semantics, p.dated_later, p.duplicate_of,
                p.gate_version, p.own_search, p.outcome, p.drone_ids, f.subjects as filed_on,
                s.platform, s.data->>'kind' as kind, s.data->>'alignment' as alignment
           from posts p
@@ -145,6 +147,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
           judgedAt: r.judged_at?.toISOString() ?? null,
           publishedAt: r.published_at,
           semantics: r.semantics ?? null,
+          datedLater: r.dated_later || null,
           duplicateOf: r.duplicate_of,
           gateVersion: r.gate_version,
           ownSearch: r.own_search,
@@ -156,9 +159,9 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
     },
 
     async record(records) {
-      if (!records.length) return { posts: 0, mentions: 0 };
+      if (!records.length) return { posts: 0, mentions: 0, backfilled: 0 };
       // One statement: a post recorded without its mentions would get them as late ones next night.
-      const [row] = await connection()<{ posts: number; mentions: number }[]>`
+      const [row] = await connection()<{ posts: number; mentions: number; backfilled: number }[]>`
         with added as (
           insert into radar_posts
             (post_id, source_id, outlet, platform, kind, alignment, status, duplicate_of,
@@ -174,7 +177,7 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
               "ownSearch" boolean, "judgedAt" timestamptz, "recordedAt" timestamptz,
               "ageHours" double precision, backfilled boolean)
           on conflict (post_id) do nothing
-          returning post_id),
+          returning post_id, backfilled),
         named as (
           insert into radar_mentions (post_id, subject, filed, late, written_at)
           select "postId", subject, filed, late, "writtenAt"
@@ -184,8 +187,9 @@ export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
           on conflict (post_id, subject, filed) do nothing
           returning 1)
         select (select count(*)::int from added) as posts,
+               (select count(*)::int from added where backfilled) as backfilled,
                (select count(*)::int from named) as mentions`;
-      return row ?? { posts: 0, mentions: 0 };
+      return row ?? { posts: 0, mentions: 0, backfilled: 0 };
     },
 
     async tiedSince(before) {

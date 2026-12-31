@@ -48,9 +48,11 @@ export interface RadarRepo {
   unrecorded(after: string, limit: number): Promise<ArchivedPost[]>;
   /**
    * Writes each post with its mentions, or neither. A post that has a row keeps it, and gets no
-   * mention from here either. Returns what was new.
+   * mention from here either. Returns what was new, and how many of those posts are backfilled.
    */
-  record(records: readonly RadarRecord[]): Promise<{ posts: number; mentions: number }>;
+  record(
+    records: readonly RadarRecord[],
+  ): Promise<{ posts: number; mentions: number; backfilled: number }>;
   /**
    * The posts recorded before `before` that are tied to an entry they have no mention of, or filed on
    * one they were only matched to (`matchedOnly`: those of `mentioned` with no filed mention).
