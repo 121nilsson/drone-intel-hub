@@ -1,6 +1,6 @@
 # What a figure is true of
 
-Written 2026-12-29. Steps 1 and 3a are built, and most of 4a. The owner decides when each of the others starts. It joins three drafts, this one and two
+Written 2026-12-29. Steps 1, 2, 3a, 4a and 5 are built. The owner decides when each of the others starts. It joins three drafts, this one and two
 by other agents, after their claims were checked against the code and the live database. The steps were
 revised after three reviews; what they changed is listed further down.
 
@@ -281,7 +281,29 @@ leave the figure unconfirmed and the page says "the report describes one flight"
 
 **Built 2026-12-30 with `deterministic-38`, by other work:** no vote lifts `one_flight`, which now reads speed and altitude
 too, and a new rule, `attribute_words.planned_figure`, holds a figure the words beside it call planned. The wide `plan` can still
-be voted past. Its own measure is in AGENTS.md, item 1. Left of this step: what the rules miss, counted as below.
+be voted past. Its own measure is in AGENTS.md, item 1.
+
+**The rest, built 2026-12-31: a reader is asked what the figure is said of** (`src/entities/drone/figure-kind.ts`, hourly
+job `verification:kind`, switch `figure_kind`). The rules miss most of them. 523 of the 2,062 confirmed headline
+figures, in 242 posts that no earlier sample or rule had used, were read by readers who did not see the output:
+33 are one occasion or a plan (6.3 %), and the rules had held 8 others in the same posts. They are worded in too many ways for a word
+list ("hit a target at a range of more than 80 kilometres", "is planned to carry", "the 1,000-nautical-mile target").
+
+- _The question_ was written once and not tuned on what scores it. DeepSeek found 15 of 19 on the earlier test
+  sample and 15 of the 19 that the blind readers had found here; it took 2 of 112 and 1 of 142 properties for something else, GLM 3 and 1.
+- _The gate_ is 174 figures with their text (`src/shared/infra/verification/figure-kind-cases.json`): 142 properties, 17 of
+  them picked for being hard, and 32 occasions and plans. Only the properties decide. 13 of the 32 are there because a
+  reader flagged them first, so how many it "saw" flatters it and gates nothing.
+- _What it holds._ Both readers were tried on the confirmed headline figures. DeepSeek alone holds 100 of 2,062, and
+  95 of them are one occasion or a plan when read with their passages (the author, not blind); the others are Molniya's "up to 30 km", the
+  Kh-101's 200 kg of explosive, the FP-5's warhead, a design figure of Nocturn's and one that can be read either way. On the 1,539
+  outside the 242 posts GLM holds 88 where DeepSeek holds 66, 62 the same. The 26 more are nearly all plans; 5 are not
+  (three on Sapsan's 280 km, one on FP-2's 700 km, one on Molniya's altitude).
+- _As the loop reads them_, never by a family that extracted the figure: 97 to 104 of the 2,013 it may ask about, by
+  which reader has the better record. 36 to 44 of 1,005 headline figures lose their only confirmed value, and 21 to 25 of
+  503 systems their only confirmed headline figure (UX2's record speed, ERAM's required range).
+- _What it does not see:_ about one plan in three, mostly those the text calls planned far from the figure, and the 55
+  confirmed figures with no extracting model on record, which it is not asked about.
 
 The plan was: `one_flight` goes among the rules no vote lifts, and is widened to speed, distance flown and engagement range.
 `plan` follows when it reads the words beside the figure and not anywhere in the sentence. Its hits are
@@ -300,8 +322,8 @@ Under 10 of a kind is written as "not known".
 
 **If the rules miss most events:** the second reader is asked the kind as a question of its own, only for
 confirmed headline figures. Not in the reading it does now: a new instruction is a new `ENTAILMENT_VERSION`, which
-asks the whole archive again and drops every control its votes rest on. The gate is real events read by hand,
-since it passes all 100 constructed ones and none of the real.
+asks the whole archive again and drops every control its votes rest on. The gate is real figures read by hand,
+since it passes all 100 constructed events and none of the real. This is what was built.
 
 **Expected move:** up to 6 of the 17 wrong in the sample of 200, so from 8.5 % towards 5.5 %. Up to 88 claims lose a
 confirmation that the vote gave, and some systems a headline figure that was never one. Both are counted
@@ -321,7 +343,7 @@ numbers.
 After 3a, 4a and 3b, draw a third sample of confirmed values, without the 200 of 2026-12-29, and give the
 wrong ones per kind with their intervals. That is the score of the plan.
 
-### 5. The dates of web pages
+### 5. The dates of web pages (built 2026-12-30)
 
 None of the 1,733 stored web pages has a publication date, and 812 claims are from pages we follow. Step 1's
 "latest report" rests on dates.
@@ -335,6 +357,29 @@ None of the 1,733 stored web pages has a publication date, and 812 claims are fr
 
 **Proof:** 50 dates read against their pages. **Stop** at more than 2 wrong. **Expected move:** none on the
 scoreboard; the figures whose latest report changes are listed.
+
+**What was built, and what the pages said.** `statedDate` (`src/shared/infra/sources/page-date.ts`) reads a page when it
+is collected, and the sync asks the stored ones (`src/shared/infra/ingest/page-dates.server.ts`, switch `page_dates`, at most
+10 a run, one ledger event a run, undo on the Ledger page). Three things differ from the draft above:
+
+- JSON-LD counts only for an article. A page dated as a `WebPage` alone is a maker's or a register's product page, and the
+  date is when it was made: aerocorner's MiG-21 page says 2020. For the same reason an article there with another address does not count, and a `time`
+  element does only on a page that calls itself an article and not in a teaser, a menu or a comment.
+- Defense Express marks its date only with the class `article-date`. It has 147 of the 233 pages, so that is read too.
+- It prints Kyiv's day, tomorrow's from 22:00 UTC on: 2 of the first 19 were refused. A day may now be the one it is
+  anywhere on earth when the page was stored.
+
+All 233 pages of followed sources with a claim were fetched on 2026-12-30: 180 get a date, 50 state none that counts or hold another text now, and 3 could not be fetched. **Proof:** 53 dates of followed sources were read against the day the page prints, and none was
+wrong. So were 81 on pages our own search had found; none was shown wrong, but about 20 of those print no day near the
+headline, and three pages of one site state the same day (droneanddefense.com). 13 of the 180 were more than a year old when we stored
+them.
+
+**What moved:** 948 claims of 234 systems get a date, and 8 of 4,894 figures change. The Geran-2's warhead went from 90 to
+52 kg: Kyiv Post's 90 kg is from February 2025 and its later "up to 80" from June 2026, and the older one spoke because
+we read it two days later. DF-1 Roscherk's went from "at most 1.5" to 1.5 kg. The other six are unconfirmed or keep their number: Geran
+(neutralised), SKAT 350M (role and range), Filin, Su-34 (losses) and L-39 Skyfox (units ordered).
+
+Left: 180 pages that our own search found, with 1,961 claims, are not asked. They confirm nothing by themselves.
 
 ### Left out, and what would bring it back
 
@@ -360,7 +405,7 @@ and a reason of their own for 3a, two readers, a record that closes the vote aga
 without `earlier`, and how step 5 reads a date. Not taken:
 
 - A subject test for the other name. It places 31 of 349, and 2 of the 4 it fails among the 50 are right.
-- Gating the kind of event on the `one_off` controls, or asking it in the present reading. See 4a.
+- Gating the kind of event on the `one_off` controls, or asking it in the present reading. See 4a, which gates it on real figures.
 - "7 of 17" for 4a: it is 6. Sea Dart's other size is a `fit`, and the attribute's own label names the size.
 
 ## Taken from the other drafts, and not

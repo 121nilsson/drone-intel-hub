@@ -184,6 +184,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       'Lets the second reader hold a value the deterministic checks verified. When a reader independent of the extractor says "contradicted" and quotes the post, the value is shown as unconfirmed; it is never taken out, and it still counts while nothing else in the attribute is confirmed. Only a model family whose false objections on known answers (the git corpus and Wikidata\'s) are at most 5 % with 95 % confidence may hold. At most 10 new holds a run, fewer until earlier ones have stood. A hold is released when its reading or the verdict changes, when the family proves over budget, or by the owner on the Ledger page. Off releases every hold on the next run, and the reader no longer reads verified values. Those releases count as holds taken back, so after more than a few the loop holds nothing for a week once it is on again.',
   },
+  figure_kind: {
+    env: "FIGURE_KIND",
+    default: true,
+    description:
+      'Lets a reader say what a confirmed headline figure is said of. The other checks ask whether the report states the figure; it does for "hit a target more than 80 km away", and that is not the system\'s range. A model of another family than every one that extracted the figure reads the part of the report around it and answers: what the system can do, one occasion, or a plan or requirement. The last two, with a passage from the report, are held as unconfirmed: shown, and counted while nothing else in the attribute is confirmed. It confirms nothing. A model family may hold only while it takes at most 5 % of known properties for something else, with 95 % confidence, on figures read apart from the catalogue. At most 20 new holds a run, fewer until earlier ones have stood. A hold is released when the figure is read again and is a property, when the record of its family does not keep to the budget, or by the owner on the Ledger page. Off reads nothing and releases every hold on the next run, which counts as holds taken back: after more than a few, the loop holds nothing for a week once it is on again.',
+  },
   ai_challenger: {
     env: "AI_CHALLENGER",
     default: true,
@@ -267,6 +273,12 @@ export const AUTONOMY_SWITCHES = {
     default: true,
     description:
       "Lets the sync look once more at each post collected before 2026-12-30, newest first and without a model, once the queue is clear: at most 60 posts and 20 pages a run. A post goes back to the queue when its article, fetched again, states a measured figure the stored text lacks (the page filter cut a quarter of the text away, and lists and tables were not read), or shows that a stored line with a figure had its middle cut out, or when an older pipeline version read it and the heuristics now read a headline figure in it that its catalogue system lacks. The new reading replaces the earlier one, and the verifier decides as for any post. One ledger event a run that handed something back. Off: no post is looked at, and the archive stays as it was read.",
+  },
+  page_dates: {
+    env: "PAGE_DATES",
+    default: true,
+    description:
+      "Lets the sync ask the web pages stored without a publication date for the one their markup states, once the queue is clear: pages of sources we follow that a figure was read from, at most 10 a run and once each. The date decides which of an outlet's reports is its latest, and so which of its figures speaks; it also places in time the events the page tells of when it is read again, and two outlets with one photograph count as one source only when their reports are close in time. It is taken only when the page states one day, not later than the day we first stored the page, and still carries the article we stored. One ledger event a run that dated something, with an undo. Off: no stored page is asked, and one without a date counts by the day it was read. New pages are dated when they are collected either way.",
   },
   queue_drain: {
     env: "QUEUE_DRAIN",

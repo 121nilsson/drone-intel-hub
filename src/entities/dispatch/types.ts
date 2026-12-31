@@ -138,6 +138,19 @@ export interface RawDispatch {
   };
   /** Times its article could not be fetched for that look; it is judged without after a few. */
   archiveTries?: number;
+  /**
+   * When a web page stored without a publication date was asked for one, and what it stated. Once
+   * (ingest/page-dates.server.ts). A page dated when it was collected has none of this.
+   */
+  pageDate?: {
+    at: string;
+    found: "date" | "none" | "undone";
+    /** Where the date stood, and as the page wrote it. */
+    field?: string;
+    original?: string;
+  };
+  /** Times the page could not be fetched for that; it stays without a date after a few. */
+  pageDateTries?: number;
   /** Optional forward provenance. Absent on historical dispatches; never inferred from other fields. */
   provenance?: DispatchProvenance;
   /** Forward capture declaration written at scheduled collection time. */

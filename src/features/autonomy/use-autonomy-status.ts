@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { fetchFigureKinds } from "@/shared/infra/verification/figure-kind.functions";
 import { fetchReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchChallengerStatus } from "@/shared/infra/verification/challenger.functions";
 import { fetchAuditStatus } from "@/shared/infra/verification/verification.functions";
@@ -22,6 +23,9 @@ export const useChallenger = () => useShared("autonomy:challenger", challenger);
 
 const hold = () => fetchReaderHold();
 export const useReaderHold = () => useShared("autonomy:reader-hold", hold);
+
+const kinds = () => fetchFigureKinds();
+export const useFigureKinds = () => useShared("autonomy:figure-kinds", kinds);
 
 const probes = () => fetchProbeReport();
 export const useProbeReport = () => useShared("autonomy:probes", probes);

@@ -46,6 +46,7 @@ import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { requeueStaleWhenClear, staleStanding } from "@/shared/infra/evaluation/reread-hold.server";
 import { rereadBands } from "@/shared/infra/ingest/bands-reread.server";
 import { lookAtArchive } from "@/shared/infra/ingest/archive-look.server";
+import { dateStoredPages } from "@/shared/infra/ingest/page-dates.server";
 import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import { serverServices } from "../server-services.server";
 import { serverExtraction, serverModelConfig } from "../ingest/server-extraction.server";
@@ -438,6 +439,21 @@ export async function fetchAllSources(
     rereadCount += fromArchive;
     if (fromArchive)
       console.log(`[sources:sync] queued ${fromArchive} old post(s) with a figure that was missed`);
+    // And web pages stored before their date was read. Also after the sweep, for the same reason.
+    try {
+      const dated =
+        backend.capabilities.sql && !health.offline
+          ? await dateStoredPages({
+              dispatches,
+              drones,
+              sources: sources.list(),
+              verification: serverServices().verification,
+            })
+          : 0;
+      if (dated) console.log(`[sources:sync] dated ${dated} stored web page(s)`);
+    } catch (e) {
+      console.error("[sources:sync] could not date stored web pages", e);
+    }
   }
   await recordCatalogDecisions(p.decisions ?? []);
   await recordInjectionSuspects(dispatches);

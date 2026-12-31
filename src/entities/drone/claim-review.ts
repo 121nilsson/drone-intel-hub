@@ -134,7 +134,8 @@ export function claimCounts(c: SpecClaim): boolean {
 /**
  * How firmly a counted claim stands. "confirmed": an analyst, an applied unit correction, a
  * passed verification, or a second reader holding a vote vouches for it. "unconfirmed": nothing
- * could settle it, or the second reader holds what the checks passed (`readerHolds`). "unchecked":
+ * could settle it, the second reader holds what the checks passed (`readerHolds`), or a reader found
+ * one occasion or a plan (`kindHolds`). "unchecked":
  * nothing has looked yet, which counts as before and never as confirmed (plan §14). Consensus lets unconfirmed claims stand only while nothing in the spec is
  * confirmed.
  */
@@ -244,6 +245,16 @@ export const readerHolds = (c: SpecClaim): boolean =>
   c.readerHold.claimFingerprint === c.entailment?.claimFingerprint &&
   readerCouldHold(c);
 
+/**
+ * A reader found the figure to be one occasion's or a plan's, and holds it (figure-kind.ts): it is
+ * unconfirmed whoever confirmed it but an analyst, and still counts as an unconfirmed figure does.
+ */
+export const kindHolds = (c: SpecClaim): boolean =>
+  !c.review &&
+  !!c.figureKind?.heldAt &&
+  !c.figureKind.releasedAt &&
+  (c.figureKind.kind === "event" || c.figureKind.kind === "plan");
+
 /** The quote is only in text a model read from an image of the post (verification `image_text`). */
 export const fromImage = (c: SpecClaim): boolean =>
   !!c.verification?.checks.some((k) => k.kind === "image_text" && k.applicable);
@@ -263,6 +274,7 @@ export const imageVouches = (c: SpecClaim): boolean =>
 
 export function claimGrade(c: SpecClaim): ClaimGrade {
   if (c.review?.verdict === "confirmed") return "confirmed";
+  if (kindHolds(c)) return "unconfirmed";
   const grade = gradeOfChecks(c);
   // A page a search engine found can be written to be found: its figure waits for a known outlet.
   return grade === "confirmed" && isSearchOnly(c) ? "unconfirmed" : grade;
@@ -274,7 +286,10 @@ export const isSearchOnly = (c: SpecClaim): boolean =>
 
 /** Whether everything but a known outlet vouches for the claim. */
 export const waitsForKnownOutlet = (c: SpecClaim): boolean =>
-  c.review?.verdict !== "confirmed" && isSearchOnly(c) && gradeOfChecks(c) === "confirmed";
+  c.review?.verdict !== "confirmed" &&
+  !kindHolds(c) &&
+  isSearchOnly(c) &&
+  gradeOfChecks(c) === "confirmed";
 
 function gradeOfChecks(c: SpecClaim): ClaimGrade {
   if (c.autoCorrection?.applied && c.autoCorrection.kind === "unit") return "confirmed";

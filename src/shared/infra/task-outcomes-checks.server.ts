@@ -1,5 +1,6 @@
 /** How the runs of jobs that measure, verify and learn are summarised. */
 
+import type { FigureKindRun } from "@/shared/contracts/figure-kind";
 import type { SecondReaderRun, VerifierControlRun } from "@/shared/contracts/verification";
 import {
   nothingDone,
@@ -40,6 +41,13 @@ export const challengerOutcome = (r: {
     r,
     r.claims,
     `${r.posts} posts, ${r.claims} claims challenged (${r.contradicted} contradicted), ${r.controls} controls; ${r.reason}`,
+  );
+
+export const figureKindOutcome = (r: FigureKindRun): TaskOutcome =>
+  workOutcome(
+    r,
+    r.read + r.cases,
+    `${r.read} figure(s) read, ${r.found} an occasion or a plan; ${r.held} held, ${r.released} released; ${r.cases} known case(s); ${r.reason}`,
   );
 
 export const juryOutcome = (r: {

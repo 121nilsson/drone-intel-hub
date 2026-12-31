@@ -101,6 +101,7 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
     postsMentioning: async () => [],
     postsFiledUnder: async () => [],
     postsNeverLookedAt: async () => [],
+    pageDates: async () => [],
     askedClaimIds: async (version, kind) => {
       asked.push(version);
       return controls
@@ -271,6 +272,7 @@ describe("verifier controls over the VerificationRepo port", () => {
       "identity",
       "jury",
       "relevance",
+      "figure_kind",
     ]);
   });
 

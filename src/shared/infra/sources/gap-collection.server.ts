@@ -28,7 +28,7 @@ import type { MonitoredSource } from "@/entities/source/types";
 import type { DispatchRepository } from "@/shared/contracts/repository";
 import type { AutonomyEvent } from "@/shared/contracts/verification";
 import type { WebSearch } from "@/shared/contracts/web-search";
-import { extractArticleText } from "@/shared/infra/article.server";
+import { extractArticle } from "@/shared/infra/article.server";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { gapDailySearches } from "@/shared/infra/config.server";
@@ -53,6 +53,7 @@ import { phoneticKey } from "@/entities/drone/name-key";
 import { aiReviewed } from "@/entities/drone/queue-standing";
 import type { GapCollectionView } from "./gap-collection.functions";
 import { askMakersFirst, type MakerLookup } from "./maker-sites.server";
+import { datedBy, type PageDate } from "./page-date";
 import { checkFetchUrl, resolvePublic, safeGet } from "./safe-fetch.server";
 
 export { checkFetchUrl, isPrivateAddress, safeGet } from "./safe-fetch.server";
@@ -221,6 +222,11 @@ interface TargetResult {
   rejected: Record<string, number>;
 }
 
+type Extract = (
+  html: string,
+  url: string,
+) => Promise<{ text: string; published?: PageDate } | null>;
+
 interface Context {
   dispatches: LocalDispatchRepository;
   sources: readonly MonitoredSource[];
@@ -231,7 +237,7 @@ interface Context {
   pattern: CatalogueNames | null;
   search: WebSearch;
   isPublic: (host: string) => Promise<boolean>;
-  extract: (html: string, url: string) => Promise<string | null>;
+  extract: Extract;
   at: string;
 }
 
@@ -327,11 +333,12 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
       bump(rejected, "already_archived");
       continue;
     }
-    const text = await ctx.extract(page.html, page.url);
-    if (!text) {
+    const article = await ctx.extract(page.html, page.url);
+    if (!article) {
       bump(rejected, "no_article_text");
       continue;
     }
+    const { text } = article;
     if (!gateVerdict(text, ctx.pattern).relevant) {
       bump(rejected, "not_relevant");
       continue;
@@ -366,6 +373,7 @@ async function searchTarget(target: GapTarget, ctx: Context): Promise<TargetResu
             text,
             url: page.url,
             provenance: { adapterId: "gap-search" },
+            ...datedBy(article.published, "gap-search"),
           },
         ],
       }),
@@ -471,7 +479,7 @@ export interface GapRunOptions {
   /** Test seams: the provider, the address check and the article reader. */
   search?: WebSearch;
   isPublic?: (host: string) => Promise<boolean>;
-  extract?: (html: string, url: string) => Promise<string | null>;
+  extract?: Extract;
   /** Where the makers' addresses are looked up; Wikidata unless a test says otherwise. */
   makers?: MakerLookup;
   /** The wait between two searches. */
@@ -565,7 +573,7 @@ export async function runGapCollection(opts: GapRunOptions = {}): Promise<GapCol
     pattern: buildCatalogPattern(catalogue),
     search,
     isPublic: opts.isPublic ?? resolvePublic,
-    extract: opts.extract ?? extractArticleText,
+    extract: opts.extract ?? extractArticle,
     at: now.toISOString(),
   };
 

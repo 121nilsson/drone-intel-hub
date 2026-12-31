@@ -374,6 +374,7 @@ const PER_CLAIM_WITHDRAWALS = new Set([
   "entailment_vote_unapplied",
   "entailment_objection_unapplied",
   "entailment_hold_released",
+  "figure_kind_released",
   "image_vote_unapplied",
   "correction_unapplied",
   "spec_key_unmapped",

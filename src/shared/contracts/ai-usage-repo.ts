@@ -36,6 +36,7 @@ export const AI_PURPOSES = [
   "incident_backfill",
   "probe",
   "challenge",
+  "figure_kind",
 ] as const;
 export type AiPurpose = (typeof AI_PURPOSES)[number];
 

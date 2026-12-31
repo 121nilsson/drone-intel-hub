@@ -3,11 +3,13 @@ import {
   fromImage,
   imageVouches,
   isSearchOnly,
+  kindHolds,
   readerHolds,
   readerObjects,
 } from "@/entities/drone/claim-review";
 import { claimDayText } from "@/entities/drone/claim-day";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
+import { KIND_SAID } from "@/entities/drone/unconfirmed-reason";
 import { effectiveVerdict } from "@/entities/drone/verification-check";
 import { heldPathOf, passPathLabel, passPathOf } from "@/entities/drone/verifier-paths";
 import { ChipButton } from "@/shared/ui/primitives";
@@ -118,6 +120,14 @@ export function ClaimChip({
           title={`The checks verified it, but the second reader says the report gives something else, so it is unconfirmed: "${claim.entailment?.span ?? ""}"`}
         >
           ⚠ held by the second reader
+        </span>
+      )}
+      {kindHolds(claim) && (
+        <span
+          className="shrink-0 text-destructive"
+          title={`A reader found that ${KIND_SAID[claim.figureKind!.kind]}, so it is unconfirmed: "${claim.figureKind!.span ?? ""}"`}
+        >
+          ⚠ {claim.figureKind!.kind === "event" ? "one occasion" : "a plan"}
         </span>
       )}
       {readerObjects(claim) && (

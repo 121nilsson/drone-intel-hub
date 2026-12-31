@@ -74,6 +74,8 @@ export interface SpecClaim {
    * `releasedAt`: the owner took the hold back, and this claim is not held again as it stands.
    */
   readerHold?: { at: string; claimFingerprint: string; family: string; releasedAt?: string };
+  /** What the figure is said of, as a reader of another model family read it (figure-kind.ts). */
+  figureKind?: ClaimFigureKind;
   processingLineage?: import("../dispatch/processing-lineage").ClaimProcessingV1;
   /** Survives clearing the review so an earlier submission cannot recreate it. */
   correctionRevision?: number;
@@ -188,6 +190,28 @@ export interface SpecClaim {
    * the stored reading `candidateId` (reread-restore.ts).
    */
   restored?: { at: string; candidateId: string };
+}
+
+/**
+ * property: what the system is or can do. event: what it was on one occasion. plan: what is wanted or
+ * promised for later. unclear: the reader could not say, or quoted what the post does not hold.
+ */
+export type FigureKind = "property" | "event" | "plan" | "unclear";
+
+export interface ClaimFigureKind {
+  kind: FigureKind;
+  /** The passage that shows the occasion or the plan, found in the post. */
+  span?: string;
+  provider: string;
+  model: string;
+  version: string;
+  /** The claim and post text it was given on: a changed one is read again. */
+  claimFingerprint: string;
+  at: string;
+  /** Held as unconfirmed on this reading since. */
+  heldAt?: string;
+  /** The owner took the hold back: not held again as the claim stands. */
+  releasedAt?: string;
 }
 
 /**

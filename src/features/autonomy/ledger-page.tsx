@@ -20,7 +20,9 @@ import {
 import { restoreIncidentRun, undoIncidentRun } from "@/shared/infra/incidents/reader.functions";
 import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { undoArchiveLook } from "@/shared/infra/ingest/archive-look.functions";
+import { undoDatedPages } from "@/shared/infra/ingest/page-dates.functions";
 import { undoMakerQuote } from "@/shared/infra/identity/maker-quotes.functions";
+import { releaseFigureKind } from "@/shared/infra/verification/figure-kind.functions";
 import { releaseReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { useDrones, useSources, useSystemNames } from "@/shared/infra/use-services";
@@ -687,6 +689,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             onDone={onReleased}
           />
         )}
+        {e.action === "figure_kind_held" && !e.reversedBy && (
+          <TakeBack
+            question="Take the hold off this value? It is confirmed again, and is not held again unless the value or its report is read anew."
+            taken="Taken back. The value is confirmed when a page is next opened."
+            run={() => releaseFigureKind({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
         {e.action === "relation_auto_demoted" && !e.reversedBy && (
           <PutBackRelation target={e.targetId} />
         )}
@@ -703,6 +713,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             question="Give these posts the text they had before? They are read again on it, and their pages are not fetched another time."
             taken="Taken back. The next syncs read these posts again."
             run={() => undoArchiveLook({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "pages_dated" && !e.reversedBy && (
+          <TakeBack
+            question="Take these dates off the pages and the figures read from them? The pages are not asked for a date again."
+            taken="Taken back. The figures show it within a minute."
+            run={() => undoDatedPages({ data: { target: e.targetId } })}
             onDone={onReleased}
           />
         )}

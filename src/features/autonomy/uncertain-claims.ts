@@ -4,6 +4,7 @@ import {
   claimGrade,
   fromImage,
   heldForItsFigure,
+  kindHolds,
   readerObjects,
   isSearchOnly,
   voteClosed,
@@ -100,6 +101,7 @@ export const WAIT: Record<Wait, { label: string; what: string; settled: boolean 
 export function waitOf(c: SpecClaim): Wait {
   if (c.review || c.autoCorrection?.applied) return "ruled";
   if (claimGrade(c) === "confirmed") return "confirmed";
+  if (kindHolds(c)) return "not_a_figure";
   // No reader's vote confirms a page only our own search knows.
   if (isSearchOnly(c)) return "another_source";
   if (readerObjects(c)) return "objected";
