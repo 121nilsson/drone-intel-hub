@@ -131,7 +131,10 @@ describe("before there are eight weeks of dated parts", () => {
       [on("was", "IR", part([old])), on("n1", "IR", part(posts)), on("n2", "IR", part(posts))],
       {
         now,
-        candidates: [term("flapping membranes", ["a", "b"], { firstSeen: when(5) })],
+        terms: {
+          taxonomies: [],
+          candidates: [term("flapping membranes", ["a", "b"], { firstSeen: when(5) })],
+        },
       },
     );
   };
@@ -161,15 +164,18 @@ describe("before there are eight weeks of dated parts", () => {
         ["e1", "net"],
         ["e2", "net"],
       ]),
-      candidates: [
-        term("flapping membranes", ["a", "b"], recent),
-        term("one outlet", ["a", "a"], recent),
-        term("an echo", ["e1", "e2"], recent),
-        term("old", ["a", "b"], { firstSeen: days(29) }),
-        term("electric", ["a", "b"], recent),
-        term("settled", ["a", "b"], { ...recent, status: "mapped" }),
-        term("aside", ["a", "b"], { ...recent, setAside: { at: days(1), reason: "generic" } }),
-      ],
+      terms: {
+        taxonomies: [],
+        candidates: [
+          term("flapping membranes", ["a", "b"], recent),
+          term("one outlet", ["a", "a"], recent),
+          term("an echo", ["e1", "e2"], recent),
+          term("old", ["a", "b"], { firstSeen: days(29) }),
+          term("electric", ["a", "b"], recent),
+          term("settled", ["a", "b"], { ...recent, status: "mapped" }),
+          term("aside", ["a", "b"], { ...recent, setAside: { at: days(1), reason: "generic" } }),
+        ],
+      },
     });
     expect(newTerms).toEqual({
       since: "2026-12-23",

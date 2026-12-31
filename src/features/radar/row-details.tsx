@@ -9,11 +9,13 @@ import { count } from "@/shared/ui/radar-words";
 import {
   CHECK_LABEL,
   EVENTS_TEXT,
+  asked,
   besideText,
   checkText,
   explanations,
   kindsText,
   levelText,
+  nothingText,
   sidesText,
 } from "./copy";
 
@@ -59,11 +61,7 @@ export function RowName({
 export function MayExplain({ checks }: { checks: readonly Check[] }) {
   const found = explanations(checks);
   if (!found.length)
-    return (
-      <span className="text-xs text-muted-foreground">
-        Nothing found in the checks that could be made
-      </span>
-    );
+    return <span className="text-xs text-muted-foreground">{nothingText(checks)}</span>;
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {found.map((e) =>
@@ -127,7 +125,7 @@ export function RowDetails({
         <div className="space-y-1.5">
           <p className="font-medium text-foreground">Other explanations, each check</p>
           <dl className="grid gap-x-4 gap-y-1 @3xl/table:grid-cols-[minmax(14rem,auto)_1fr]">
-            {checks.map((c) => (
+            {asked(checks).map((c) => (
               <div key={c.id} className="@3xl/table:contents">
                 <dt
                   className={c.value === "explains" ? "text-foreground" : "text-muted-foreground"}

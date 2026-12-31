@@ -121,6 +121,22 @@ function fullNight(weeks: "judged" | "waiting") {
         },
       ] as never,
     }),
+    entry("unsure", {
+      origin: "UA",
+      specs: [
+        {
+          key: "range",
+          label: "Range",
+          semantic: "range.max",
+          unit: "km",
+          discoveredBy: "ai",
+          claims: [said[0]!, spread[0]!].map((p, i) => ({
+            ...verified(p, 10 * 4 ** i),
+            verification: { state: "uncertain", checks: [] },
+          })),
+        },
+      ] as never,
+    }),
     ...["s1", "s2"].map((id) =>
       entry(id, {
         origin: "IR",
@@ -196,22 +212,24 @@ function fullNight(weeks: "judged" | "waiting") {
     } as never,
     operators: [],
     shown,
-    taxonomies: [],
-    candidates: [
-      {
-        id: "propulsion/flapping",
-        taxonomy: "propulsion",
-        rawTerm: "flapping membranes",
-        status: "candidate",
-        occurrences: 2,
-        firstSeen: at(0),
-        lastSeen: at(0),
-        sources: ["a", "b"].map((o) => ({
-          source: `${o} · https://${o}.example/1`,
-          seenAt: at(0),
-        })),
-      },
-    ],
+    terms: {
+      taxonomies: [],
+      candidates: [
+        {
+          id: "propulsion/flapping",
+          taxonomy: "propulsion",
+          rawTerm: "flapping membranes",
+          status: "candidate",
+          occurrences: 2,
+          firstSeen: at(0),
+          lastSeen: at(0),
+          sources: ["a", "b"].map((o) => ({
+            source: `${o} · https://${o}.example/1`,
+            seenAt: at(0),
+          })),
+        },
+      ],
+    },
     wikidata: [],
   });
 }
@@ -248,7 +266,7 @@ const SOMETIMES = ["moreThanUsual", "spreading", "newTerms"];
 const RAISE =
   "The shape of a stored night has changed. Raise RESULT_VERSION in src/entities/radar/result.ts " +
   "once a night of the version before may be stored, then set the fingerprint here to the value received.";
-const FINGERPRINT = "0bf0d21824f25ee9";
+const FINGERPRINT = "3b979fb484a985d1";
 
 describe("a stored night", () => {
   const stored = (weeks: "judged" | "waiting") =>
@@ -276,9 +294,10 @@ describe("a stored night", () => {
   it("has the keys its reader asks for, all of them and no other", () => {
     const shape = z.toJSONSchema(RESULT_SHAPE, { unrepresentable: "any" }) as JsonSchema;
     // A new entry is compared with no week, so none of its checks holds two shares.
-    // Nor does one of a first. Only the maker can be another than the entry's.
+    // Nor does one of a first. Only the maker can be another than the entry's, and the sides here
+    // are all confirmed.
     const never =
-      /^((newEntries\.entries|firsts\.rows)\[\]\.checks\[\]\.(now|before)\b|whoSays\.(sides|official)\.rows\[\]\.entryMaker)/;
+      /^((newEntries\.entries|firsts\.rows)\[\]\.checks\[\]\.(now|before)\b|whoSays\.(sides|official)\.rows\[\]\.(entryMaker|(one|other)\.why))/;
     const asked = keysOfShape(shape).filter((k) => !never.test(k));
     expect(keys, RAISE).toEqual(sorted(asked));
   });
@@ -320,7 +339,8 @@ describe("a stored night", () => {
       "whoSays.known",
       "whoSays.maker.rows.0.one",
       "spreading.rows.0.added",
-      "newEntries.wikidata",
+      "figures.rows.0.semantic",
+      "unread",
     ])
       expect(readRadarResult(without(path)), path).toBeNull();
     expect(readRadarResult({ ...night, version: RESULT_VERSION + 1 })).toBeNull();

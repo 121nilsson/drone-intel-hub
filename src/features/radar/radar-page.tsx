@@ -1,10 +1,15 @@
 import type { RadarResult } from "@/entities/radar/result";
-import { RADAR_SCAN_TIME, type RadarAnswer, type RadarSteers } from "@/shared/contracts/radar";
+import {
+  RADAR_SCAN_TIME,
+  isLate,
+  type RadarAnswer,
+  type RadarSteers,
+} from "@/shared/contracts/radar";
 import { useRadar } from "@/shared/infra/radar/use-radar";
 import { Btn, EmptyState, Loading, PageTitle } from "@/shared/ui/primitives";
 import { SectionNav } from "@/shared/ui/section-nav";
+import { dayText, noNightText, spanText } from "@/shared/ui/radar-words";
 import { TimeAgo } from "@/shared/ui/time-ago";
-import { dayText, daysText } from "./copy";
 import { FiguresPanel } from "./figures-panel";
 import { FirstsPanel } from "./firsts-panel";
 import { GapsPanel, MostReportedPanel, NewEntriesPanel } from "./lists";
@@ -18,14 +23,14 @@ import { WhoSaysPanel } from "./who-says-panel";
 const sectionsOf = (result: RadarResult) => [
   { id: "short", label: "In short" },
   { id: "read", label: "What was read" },
-  { id: "new", label: "New" },
   ...(result.moreThanUsual ? [{ id: "usual", label: "More than usual" }] : []),
   { id: "reported", label: "Most reported" },
   { id: "firsts", label: "Firsts" },
   { id: "figures", label: "Changed figures" },
-  { id: "maker", label: "Maker and others" },
-  { id: "technology", label: "Technology" },
-  { id: "missing", label: "No confirmed figure" },
+  { id: "maker", label: "Sources disagree" },
+  { id: "new", label: "New entries" },
+  { id: "technology", label: result.spreading ? "Technology" : "New terms" },
+  { id: "missing", label: "Information gaps" },
   ...(result.promises.length ? [{ id: "later", label: "Not yet" }] : []),
 ];
 
@@ -40,7 +45,7 @@ export function RadarPage() {
         subtitle={
           latest ? (
             <>
-              Posts collected {daysText(latest.result.week.from, latest.result.week.to)}, counted{" "}
+              Posts collected {spanText(latest.result.week.from, latest.result.week.to)}, counted{" "}
               <TimeAgo iso={latest.computedAt} />
             </>
           ) : (
@@ -70,30 +75,14 @@ export function RadarPage() {
   );
 }
 
-/** A night is a day old when the next one is due; past this, one was missed. */
-const LATE_MS = 30 * 3_600_000;
-
 function Answer({ answer }: { answer: RadarAnswer }) {
-  if (answer.status === "no_db")
-    return (
-      <EmptyState>
-        The radar compares weeks of recorded posts, and there is no database to record them in.
-      </EmptyState>
-    );
+  if (answer.status === "no_db" || !answer.latest)
+    return <EmptyState>{noNightText(answer)}</EmptyState>;
   const { latest, unreadable, scanning } = answer;
   const next = scanning
     ? `The next one is counted at ${RADAR_SCAN_TIME}.`
     : "The nightly count is switched off on the server (radar_scan), so no new night is counted.";
-  if (!latest)
-    return (
-      <EmptyState>
-        {unreadable
-          ? `The night of ${dayText(unreadable)} was stored by another version of the app and cannot be shown. `
-          : "No night has been counted yet. "}
-        {next}
-      </EmptyState>
-    );
-  const old = Date.now() - Date.parse(latest.computedAt) > LATE_MS || !!unreadable;
+  const old = isLate(latest.computedAt, Date.now()) || !!unreadable;
   return (
     <>
       {(old || !scanning) && (
@@ -125,14 +114,14 @@ function Night({ result, steers }: { result: RadarResult; steers: RadarSteers })
       <SectionNav sections={sectionsOf(result)} label="Sections of the Radar page" />
       <SummaryPanel result={result} />
       <StripPanel strip={result.strip} />
-      <NewEntriesPanel list={result.newEntries} result={result} />
       {result.moreThanUsual && <UsualPanel list={result.moreThanUsual} result={result} />}
       <MostReportedPanel list={result.mostReported} result={result} />
       <FirstsPanel list={result.firsts} result={result} />
       <FiguresPanel list={result.figures} result={result} steers={steers} />
       <WhoSaysPanel list={result.whoSays} />
+      <NewEntriesPanel list={result.newEntries} result={result} />
       <TechnologyPanel spreading={result.spreading} terms={result.newTerms} />
-      <GapsPanel gaps={result.gaps} steers={steers} />
+      <GapsPanel gaps={result.gaps} result={result} steers={steers} />
       <PromisesPanel promises={result.promises} />
     </>
   );

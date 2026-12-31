@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_SPLIT } from "@/entities/radar/maker";
+import { sinceText, splitText, whyText } from "@/features/radar/copy";
 import { radarResult, type RadarInput } from "@/entities/radar/result";
 import type { MonitoredSource } from "@/entities/source/types";
 import { at, entry, post, radarInput, range, says, type Post } from "./radar-input";
@@ -89,7 +90,13 @@ describe("the maker against the rest", () => {
 
   it("takes no maker's word on another's system for the maker's", () => {
     const foreign = { origin: "TR", manufacturer: "Somebody" };
-    expect(pair(100, 40, foreign).maker).toEqual({ rows: [], over: 0, figures: 0 });
+    expect(pair(100, 40, foreign).maker).toEqual({
+      rows: [],
+      over: 0,
+      confirmed: 0,
+      figures: 0,
+      uncompared: 0,
+    });
   });
 
   it("names the entry's maker when the source is only of its country", () => {
@@ -111,6 +118,89 @@ describe("the maker against the rest", () => {
       ["b", "confirmed"],
       ["a", "unconfirmed"],
     ]);
+  });
+
+  it("gives the reason of a side's own claim, and counts apart what has a side unconfirmed", () => {
+    const [m, o] = [post("Acme", 1), post("n1", 0)];
+    const namesake = {
+      verification: {
+        state: "uncertain",
+        checks: [
+          {
+            id: "i",
+            kind: "identity",
+            rule: "identity.namesake",
+            applicable: true,
+            verdict: "uncertain",
+            detail: "",
+          },
+        ],
+      },
+    } as never;
+    const specs = [range(says(m, 724), says(o, 9, namesake))];
+    const { maker } = run([m, o], [system("x", specs)], [MAKER, ...BARE]);
+    expect(maker).toMatchObject({ over: 1, confirmed: 0 });
+    expect(maker.rows[0]!.one.why).toBeUndefined();
+    expect(whyText(maker.rows[0]!.one)).toBeUndefined();
+    expect(whyText(maker.rows[0]!.other)).toBe(
+      "Not confirmed: the report is about another system with the same name.",
+    );
+    expect(whyText({ ...maker.rows[0]!.other, why: undefined } as never)).toMatch(
+      /may be about something else/,
+    );
+    expect(splitText(maker)).toBe(
+      "1 headline figure has a value from both sides. 1 differs by more than 5% and has a side that is not confirmed.",
+    );
+  });
+
+  it("counts apart the figures of which one side gives no number", () => {
+    const [m, o] = [post("Acme", 1), post("n1", 0)];
+    const vague = says(m, 0, {
+      value: "100 kilometres and more",
+      raw: "far",
+    });
+    const { maker } = run([m, o], [system("x", [range(vague, says(o, 40))])], [MAKER, ...BARE]);
+    expect(maker).toMatchObject({ rows: [], figures: 1, uncompared: 1 });
+    expect(splitText(maker)).toMatch(/None differs by more than 5%\. 1 could not be compared/);
+  });
+
+  it("tells two attributes with one stored key apart, each with its own maker", () => {
+    const posts = [post("Acme", 1), post("n1", 0), post("Far", 1), post("n2", 0)];
+    const [m, o, far, o2] = posts as [Post, Post, Post, Post];
+    const load = (semantic: string, ...claims: ReturnType<typeof says>[]) => ({
+      ...range(...claims),
+      key: "payload",
+      label: semantic,
+      semantic,
+      unit: "kg",
+      claims: claims.map((c) => ({ ...c, raw: `${String(c.value)} kg`, sourceUnit: "kg" })),
+    });
+    const specs = [
+      load("payload.capacity", says(m, 100), says(o, 40)),
+      load("payload.warhead", says(far, 90), says(o2, 30)),
+    ] as Drone["specs"];
+    const other = source("Far", { kind: "manufacturer", alignment: "US" });
+    const { maker } = run(posts, [system("x", specs)], [MAKER, other, ...BARE]);
+    const rows = new Map(maker.rows.map((r) => [r.key, r.entryMaker]));
+    expect(rows).toEqual(
+      new Map([
+        ["x|payload|payload.capacity", undefined],
+        ["x|payload|payload.warhead", "Acme"],
+      ]),
+    );
+  });
+
+  it("says which day the date is, and of the later side", () => {
+    const [m, o] = [post("Acme", 1), post("n1", 0)];
+    const since = (undated: Post) => {
+      const bare = { ...undated } as Partial<Post>;
+      delete bare.publishedAt;
+      const posts = [m, o].map((p) => (p === undated ? (bare as Post) : p));
+      const specs = [range(says(posts[0]!, 100), says(posts[1]!, 40))];
+      return run(posts, [system("x", specs)], [MAKER, ...BARE]).maker.rows[0]!;
+    };
+    expect(sinceText(since(m))).toBe("28 Mar 2027, published");
+    expect(sinceText(since(o))).toBe("28 Mar 2027, read by us; the report has no date");
   });
 
   it("has no word of a rejected claim, an encyclopedia or an entry outside the subject", () => {

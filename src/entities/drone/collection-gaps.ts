@@ -71,9 +71,11 @@ export interface GapTarget {
   /** The entry has its Wikipedia article already: another copy of it says nothing new. */
   skipWikipedia?: boolean;
   /**
-   * The separate outlets that named it in the radar's week, when that put it before targets it would
-   * otherwise have come after.
+   * Its place among the missing figures the search may take now, with the radar's week and without it.
+   * Absent for one that rests, and when no week was given.
    */
+  place?: { with: number; without: number };
+  /** The separate outlets that named it in the radar's week, when its place is earlier for them. */
   attention?: number;
   /** The maker's own site the search is kept to, and the Wikidata item it came from (maker-site.ts). */
   site?: string;
@@ -297,14 +299,16 @@ function figureToSeek(d: Drone, barren: (figure: KeyFigureId) => boolean) {
  *
  * `attention` is how many separate outlets named each entry in the radar's newest week. It orders
  * only targets that are alike in both: the same class, and never searched for or last searched for on
- * the same day. Without it the order is what it was.
+ * the same day. Without it the order is what it was. A target says its place both ways (`place`), and
+ * `attention` only where the first is earlier: one can pass another and still stand later than before,
+ * because more have passed it. The Radar page and the ledger row of a search both read this.
  */
 export function missingFigureTargets(
   view: readonly Drone[],
   reports: ReadonlyMap<string, EntryReports>,
   memory: ReadonlyMap<string, { lastAt: number; barren: number }>,
   now: number,
-  attention: ReadonlyMap<string, number> = new Map(),
+  attention?: ReadonlyMap<string, number>,
 ): GapTarget[] {
   const out: {
     t: GapTarget;
@@ -347,7 +351,7 @@ export function missingFigureTargets(
       scoped: d.scope === "unmanned" || d.scope === "counter_uas",
       seen,
       searchedAt: searchedAt.get(d.id) ?? 0,
-      named: attention.get(d.id) ?? 0,
+      named: attention?.get(d.id) ?? 0,
     });
   }
   type Row = (typeof out)[number];
@@ -359,17 +363,19 @@ export function missingFigureTargets(
     b.seen.posts - a.seen.posts ||
     a.t.key.localeCompare(b.t.key);
   out.sort((a, b) => classes(a, b) || usual(a, b));
-  const without = new Map(out.map((x, i) => [x, i]));
+  if (!attention) return out.map((x) => x.t);
+  const places = () => {
+    const open = out.filter((x) => !restingTarget(memory, x.t.key, now));
+    return new Map(open.map((x, i) => [x, i + 1]));
+  };
+  const before = places();
   out.sort((a, b) => classes(a, b) || b.named - a.named || usual(a, b));
-  // The earliest of the targets behind it, by the order without attention.
-  let behind = Infinity;
-  const targets = out.reduceRight<GapTarget[]>((later, x) => {
-    const place = without.get(x)!;
-    later.push(place > behind ? { ...x.t, attention: x.named } : x.t);
-    behind = Math.min(behind, place);
-    return later;
-  }, []);
-  return targets.reverse();
+  const after = places();
+  return out.map((x) => {
+    const place = { with: after.get(x) ?? 0, without: before.get(x) ?? 0 };
+    if (!place.with) return x.t;
+    return { ...x.t, place, ...(place.with < place.without ? { attention: x.named } : {}) };
+  });
 }
 
 /** How an entry says nobody has reported its propulsion: promotion writes "Unknown". */

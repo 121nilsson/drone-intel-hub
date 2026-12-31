@@ -529,6 +529,21 @@ function centralOf(m: Point | Bound): number | undefined {
   return m.min !== undefined && m.max !== undefined ? (m.min + m.max) / 2 : undefined;
 }
 
+/**
+ * The value a tolerance is measured from: the median of the points and of the ranges' midpoints, the
+ * higher of two. Without any it is the median of the figures the bounds name. It is the same whatever
+ * order the readings come in.
+ */
+export function centralOfAll(intervals: readonly Interval[]): number | undefined {
+  const mids = intervals.flatMap(({ lo, hi }) =>
+    Number.isFinite(lo) && Number.isFinite(hi) ? [lo === hi ? lo : (lo + hi) / 2] : [],
+  );
+  const of = mids.length
+    ? mids
+    : intervals.flatMap(({ lo, hi }) => [lo, hi]).filter(Number.isFinite);
+  return of.sort((a, b) => a - b)[Math.floor(of.length / 2)];
+}
+
 /** The gap between two readings: 0 when they overlap, otherwise the distance between them. */
 function gapBetween(a: Interval, b: Interval): number {
   // Never NaN: a lower end is never +Infinity and an upper end is never -Infinity.
@@ -1053,16 +1068,7 @@ function aggregate(
     const c = centralOf(r.m);
     return c === undefined ? [] : [c];
   });
-  mids.sort((a, b) => a - b);
-  // Without a point or a range there is no median; the central value of a bound-only group is the
-  // median of the figures its bounds name, which is what the tolerance is measured from.
-  const endpoints = intervals
-    .flatMap((iv) => [iv.lo, iv.hi])
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  const central = mids.length
-    ? mids[Math.floor(mids.length / 2)]!
-    : endpoints[Math.floor(endpoints.length / 2)]!;
+  const central = centralOfAll(intervals)!;
 
   // The envelope over every reading, kept for compatibility. It is never a source's range.
   const finiteLows = intervals.map((iv) => iv.lo).filter(Number.isFinite);

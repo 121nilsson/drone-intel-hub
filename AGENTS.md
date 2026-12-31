@@ -175,6 +175,28 @@ only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
    nothing about an event without a place: its prompt tells it not to list those.
 9. **Database writes without an integration test** (`startProbation`, `replayRule`,
    `runVerifierControls`).
+10. **Radar: what stood out in a week is shown, and how often a row matters is not measured.** The page
+    Radar and the Briefing's card draw the night that `radar:scan` stores (switch `radar_scan`,
+    `src/shared/infra/radar/night.server.ts`, rules in `src/entities/radar/`, no model), counted from rows
+    written once per judged post. The switch `radar_steering` lets the week order two queues and nothing
+    else: the gap search takes the more reported of like targets first, and the second reader takes the
+    confirmed values of a disputed or listed figure in turn with the newest
+    (`src/shared/infra/radar/steering.server.ts`). Built 2026-12-31; a restarted server counts a night by
+    itself when it can show none (`plugins/radar-night.ts`). Open:
+    - The only proof counted is how many listed figures the second reader holds within 14 days, and it
+      says "not measured" until 20 are decided. Nothing says how often a row was worth reading.
+    - "Reported more than usual" and silence turn on by themselves with eight recorded weeks under one
+      filter version (7 March 2027 at the earliest), "Technology spreading" with 56 days of parts kept with
+      their post (19 February 2027). Count their rows per week then: a list over 15 rows a week, or
+      habitually empty, is reworked. Only constructed tests have seen them on.
+    - The bar for a changed figure (a third of the higher value) was chosen on the eleven weeks it was
+      measured on.
+    - Side against side (RU against UA sources, official against independent) waits for 60 % of the claims
+      to have a source of known kind and side; it is 25 % (2,180 of 8,556) and only a person classifying
+      sources moves it. A loop that classifies them would open it.
+    - The lead over Wikidata needs `evaluation:external` to keep the day of an item's first revision.
+    - Not measured on the N150 (the scan takes 6 to 8 s here and blocks the server for at most 0.45 s);
+      light theme, keyboard and screen reader are unchecked.
 
 ## Rules that fail the build or corrupt data
 
@@ -198,6 +220,9 @@ Reasons and history for each are in [docs/architecture.md](docs/architecture.md)
   stored; only the reader's answers are. So are the nightly counts of drones against Ukraine
   (`src/entities/incident/raid-report.ts`, rules, no model). A coordinate comes from the place register
   (`scripts/build-gazetteer.mjs`) or `src/entities/incident/known-places.ts`, never from a model.
+- **Radar**: a row in `radar_posts` or `radar_mentions` is written once and never changed, so a past week
+  stays what it was when it was read. A change to what a stored night holds raises `RESULT_VERSION`
+  (`src/entities/radar/result.ts`) with the fingerprint in `src/test/radar-result-shape.test.ts`.
 - **Proposals**: a kind needs a registered applier; risk is set by code, never by the proposer;
   `AUTO_APPLY_TIERS` is opened only by the owner.
 - **Pages hydrate from the server**: a page that renders from the store uses `useAttached` and the

@@ -25,6 +25,10 @@ const BEFORE_USE: ReadonlySet<ReportedEventKind> = new Set(["unveiling", "test"]
 /** Separate outlets that must state a first. */
 export const MIN_OUTLETS_FIRST = 2;
 export const MAX_FIRSTS = 15;
+
+/** A system has a new status (used, delivered, made), or only a user nobody had named before. */
+export const isStatusFirst = ({ firsts }: Pick<FirstRow, "firsts">): boolean =>
+  firsts.some((f) => f.kind !== "user_abroad");
 /** Events have been read since this day. */
 export const EVENTS_SINCE = "2026-12-11";
 
@@ -170,12 +174,18 @@ function firstAbroad(
 /** Systems read in one step. */
 const STEP_SYSTEMS = 200;
 
+/** Systems with a first in one week, each in one of the two: they say different things. */
+export interface FirstsOfWeek {
+  events: number;
+  users: number;
+}
+
 export function* firsts(
   ctx: ListContext,
   recorded: readonly RadarPost[],
   stored: readonly Drone[],
   readings: readonly OperatorReading[],
-): Generator<void, { list: Firsts; perWeek: (week: number) => number }> {
+): Generator<void, { list: Firsts; perWeek: (week: number) => FirstsOfWeek }> {
   const end = weeksEnd(ctx.now);
   const byId = new Map(recorded.map((p) => [p.postId, p]));
   const at: CollectedAt = (id) => byId.get(id)?.collectedAt ?? "";
@@ -224,6 +234,7 @@ export function* firsts(
   const rows = found.filter((f) => f.week === 0).map(({ d, told }) => rowOf(d, told, ctx, end));
   rows.sort(
     (a, b) =>
+      Number(isStatusFirst(b)) - Number(isStatusFirst(a)) ||
       b.level.sources - a.level.sources ||
       b.level.posts - a.level.posts ||
       a.name.localeCompare(b.name),
@@ -236,7 +247,11 @@ export function* firsts(
       waiting,
       since: EVENTS_SINCE,
     },
-    perWeek: (week) => found.filter((f) => f.week === week).length,
+    perWeek: (week) => {
+      const of = found.filter((f) => f.week === week);
+      const events = of.filter((f) => isStatusFirst({ firsts: f.told.map((t) => t.first) })).length;
+      return { events, users: of.length - events };
+    },
   };
 }
 

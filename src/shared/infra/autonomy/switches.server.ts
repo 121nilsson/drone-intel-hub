@@ -26,7 +26,7 @@ export const AUTONOMY_SWITCHES = {
     env: "RADAR_STEERING",
     default: true,
     description:
-      "Lets the week's reporting order two queues. The gap search takes, among systems never searched for or last searched for on the same day and of the same class, the one that most separate outlets named in the radar's week first. The second reader takes, among the confirmed values it reads last, those whose sources disagree and those the radar lists as changed first. What the radar says is taken from its newest night, while that is at most two days old. It changes no limit, no gate and no verdict, and nothing moves ahead of a higher class. Off gives both queues the order they had without it.",
+      "Lets the week's reporting order two queues. The gap search takes, among systems never searched for or last searched for on the same day and of the same class, the one that most separate outlets named in the radar's week first. The second reader takes the confirmed values it reads last in turn: one of the newest, then the newest of those whose sources disagree or that the radar lists as changed. What the radar says is taken from its newest night, while that is at most two days old. It changes no limit, no gate and no verdict, and nothing moves ahead of a higher class. Off gives both queues the order they had without it.",
   },
   rules_autopromote: {
     env: "RULES_AUTOPROMOTE",

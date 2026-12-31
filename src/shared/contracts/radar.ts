@@ -38,6 +38,18 @@ export type RadarAnswer =
       steers: RadarSteers;
     };
 
+/**
+ * Whether the server should count a night now and not wait for the job's hour: there is none, or the
+ * newest was stored by another version of the app, as after an update that changed its shape.
+ */
+export const needsNight = (answer: RadarAnswer): boolean =>
+  answer.status === "server" && answer.scanning && (!answer.latest || !!answer.unreadable);
+
+/** A night is a day old when the next one is due; past this, one was missed. */
+const LATE_MS = 30 * 3_600_000;
+export const isLate = (computedAt: string, now: number): boolean =>
+  now - Date.parse(computedAt) > LATE_MS;
+
 export interface RadarSteers {
   /** The switch `radar_steering`. */
   on: boolean;

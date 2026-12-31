@@ -1,7 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { CircleHelp, ListOrdered, Sparkles } from "lucide-react";
-import { MAX_GAPS, type GapRow, type Gaps } from "@/entities/radar/gaps";
+import { useState } from "react";
+import type { GapRow, Gaps } from "@/entities/radar/gaps";
 import {
+  MAX_ABOVE,
+  MAX_REPORTED,
   MIN_SOURCES,
   standingOf,
   type MostReported,
@@ -19,21 +22,23 @@ import { COMPARED_WEEKS } from "@/entities/radar/strip";
 import type { RadarSteers } from "@/shared/contracts/radar";
 import { DataTable, type Column } from "@/shared/ui/data-table";
 import { SystemChip } from "@/shared/ui/links";
-import { Num, Panel, Sparkline } from "@/shared/ui/primitives";
+import { Btn, Num, Panel, Sparkline } from "@/shared/ui/primitives";
 import { count, num } from "@/shared/ui/radar-words";
 import {
   GAP_LABEL,
   NOT_COUNTED,
   STANDING_LABEL,
+  USUAL_FIGURE,
   beforeText,
   gapText,
+  readDaysText,
   searchSteerText,
-  spanText,
   weeklyText,
-  wikidataText,
+  earlierText,
+  isUnread,
 } from "./copy";
-import { Note, Workload } from "./list-parts";
-import { grouped, number, useOpenRow } from "./list-rows";
+import { HowMade, NotAsked, Note, Unread } from "./list-parts";
+import { grouped, number, outlets, useOpenRow } from "./list-rows";
 import { MayExplain, RowDetails, RowName, type OpenRow } from "./row-details";
 
 // ---------------------------------------------------------------------------------------------
@@ -47,17 +52,9 @@ const newColumns = <T extends NewRow>(open: OpenRow, linked: boolean): Column<T>
     header: linked ? "System" : "Name",
     cell: (r) => <RowName row={r} open={open} linked={linked} />,
   },
-  number("sources", "Separate outlets", (r) => r.level.sources),
-  number("posts", "Posts", (r) => r.level.posts),
-  {
-    id: "days",
-    header: "Days",
-    cell: (r) => (
-      <Num>
-        {r.level.days}, {spanText(r.firstDay, r.lastDay)}
-      </Num>
-    ),
-  },
+  outlets("Separate outlets", (r) => r.level.sources),
+  { ...number<T>("posts", "Posts", (r) => r.level.posts), inCard: "none" },
+  { id: "days", header: "Read", cell: (r) => <Num>{readDaysText(r)}</Num> },
   {
     id: "near",
     header: "Close to",
@@ -85,14 +82,8 @@ export function NewEntriesPanel({ list, result }: { list: NewEntries; result: Ra
     <Panel id="new" title="New in the catalogue" icon={Sparkles}>
       <div className="space-y-4">
         <Note>
-          Systems whose entry was made this week and that at least {MIN_OUTLETS_ENTRY} outlets
-          named. New to this catalogue is not new to the world, so no usual level is given. Close to
-          is another entry with a name like it, which may be the same system.{" "}
-          <Workload rows={result.rows.map((r) => r.entries)} one="system" many="systems" />
-          {list.over > list.entries.length &&
-            ` Shown are the ${list.entries.length} most reported.`}
-          {list.outside > 0 &&
-            ` ${count(list.outside, "more entry", "more entries")} of the week, such as a fighter or a tank, are not what the catalogue is about.`}
+          New to this catalogue, not to the world. {count(list.over, "system")} named by at least{" "}
+          {MIN_OUTLETS_ENTRY} outlets{earlierText(result.rows.map((r) => r.entries))}
         </Note>
         {list.entries.length ? (
           <DataTable
@@ -122,18 +113,28 @@ export function NewEntriesPanel({ list, result }: { list: NewEntries; result: Ra
         ) : (
           <Note>No new entry was named by that many outlets this week.</Note>
         )}
-        <Note>{wikidataText(list.wikidata)}</Note>
+        {list.entries.length > 0 && <NotAsked />}
+        <HowMade>
+          <p>
+            Systems whose entry was made this week and that at least {MIN_OUTLETS_ENTRY} outlets
+            named. A new name has no usual level, so none is given. Close to is another entry with a
+            name like it, which may be the same system.
+            {list.over > list.entries.length &&
+              ` Shown are the ${list.entries.length} most reported.`}
+            {list.outside > 0 &&
+              ` ${count(list.outside, "more entry", "more entries")} of the week, such as a fighter or a tank, ${list.outside === 1 ? "is" : "are"} not what the catalogue is about.`}
+          </p>
+        </HowMade>
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-semibold text-foreground">Names without an entry</h3>
           <Note>
-            Names that at least two outlets gave and no entry has, in all the weeks read and not
-            only this one: a name mostly gets an entry as soon as a second outlet has it. They wait
-            in the{" "}
+            Names that at least two outlets gave in any of the weeks read. They wait in the{" "}
             <Link to="/intake" className="text-primary hover:underline">
               Queue
             </Link>
             , or were set aside there because no second outlet had them in time.
           </Note>
+          {isUnread(result, "names") && <Unread what="The names in the Queue" />}
           {list.names.length ? (
             <DataTable
               label="Names without an entry"
@@ -152,7 +153,7 @@ export function NewEntriesPanel({ list, result }: { list: NewEntries; result: Ra
               }
             />
           ) : (
-            <Note>No such name has two outlets behind it.</Note>
+            !isUnread(result, "names") && <Note>No such name has two outlets behind it.</Note>
           )}
         </div>
       </div>
@@ -165,15 +166,15 @@ export function NewEntriesPanel({ list, result }: { list: NewEntries; result: Ra
 
 const reportedColumns = (open: OpenRow, weeks: number): Column<ReportedRow>[] => [
   { id: "name", header: "System", cell: (r) => <RowName row={r} open={open} /> },
-  number("week", "This week", (r) => r.level.sources),
+  outlets("This week", (r) => r.level.sources),
   {
     id: "before",
     header: `${count(COMPARED_WEEKS, "week")} before`,
     align: "right",
     cell: (r) => <Num className="whitespace-nowrap">{beforeText(r, weeks)}</Num>,
   },
-  number("steady", "From outlets counted before", (r) => r.steady),
-  number("posts", "Posts", (r) => r.level.posts),
+  number("steady", "Without new outlets", (r) => r.steady),
+  { ...number<ReportedRow>("posts", "Posts", (r) => r.level.posts), inCard: "none" },
   { ...number<ReportedRow>("days", "Days", (r) => r.level.days), inCard: "none" },
   {
     id: "weekly",
@@ -203,22 +204,11 @@ export function MostReportedPanel({ list, result }: { list: MostReported; result
   return (
     <Panel id="reported" title="Most reported" icon={ListOrdered}>
       <div className="space-y-4">
-        <div className="space-y-2">
-          <Note>
-            How many separate outlets named each system this week and in the weeks before. Outlets
-            that carry the same text or picture, name each other as source, or habitually repeat
-            each other count as one. An outlet is new to the counts when, in the four weeks before,{" "}
-            {NOT_COUNTED}.
-          </Note>
-          <Note>
-            At least {MIN_SOURCES} separate outlets named{" "}
-            <Workload rows={result.rows.map((r) => r.reported)} one="system" many="systems" />
-            {list.over > list.rows.length &&
-              ` Shown are the ${list.rows.length} with the most outlets.`}{" "}
-            Two explanations cannot be checked yet for any row: a merge or split of the entry, and a
-            picture handed out by a maker or an official.
-          </Note>
-        </div>
+        <Note>
+          Separate outlets that named each system, against the {count(COMPARED_WEEKS, "week")}{" "}
+          before. {count(list.over, "system")} had at least {MIN_SOURCES} this week
+          {earlierText(result.rows.map((r) => r.reported))}
+        </Note>
         {list.rows.length ? (
           <DataTable
             label="Most reported systems"
@@ -240,6 +230,20 @@ export function MostReportedPanel({ list, result }: { list: MostReported; result
         ) : (
           <Note>No system was named by that many outlets this week.</Note>
         )}
+        {list.rows.length > 0 && <NotAsked />}
+        <HowMade>
+          <p>
+            Outlets that carry the same text or picture, name each other as source, or habitually
+            repeat each other count as one. An outlet is new to the counts when, in the four weeks
+            before, {NOT_COUNTED}.
+          </p>
+          <p>
+            Systems the catalogue is not about, such as fighters and ballistic missiles, are left
+            out.
+            {list.over > list.rows.length &&
+              ` Shown are the ${MAX_REPORTED} with the most outlets, and those of the ${MAX_ABOVE} furthest above their four weeks that are not among them.`}
+          </p>
+        </HowMade>
       </div>
     </Panel>
   );
@@ -248,52 +252,91 @@ export function MostReportedPanel({ list, result }: { list: MostReported; result
 // ---------------------------------------------------------------------------------------------
 // No confirmed figure
 
-const gapColumns = (steered: boolean): Column<GapRow>[] => [
+const gapColumns = (steers: RadarSteers): Column<GapRow>[] => [
   { id: "name", header: "System", cell: (g) => <SystemChip id={g.id} name={g.name} /> },
-  number("sources", "Separate outlets", (g) => g.level.sources),
-  number("days", "Days", (g) => g.level.days),
+  outlets("Separate outlets", (g) => g.level.sources),
+  { ...number<GapRow>("days", "Days", (g) => g.level.days), inCard: "none" },
   {
     id: "state",
     header: "What our search has given",
     inCard: "line",
-    cell: (g) => gapText(g, steered),
+    cell: (g) => gapText(g, steers),
   },
 ];
 
 const GAP_STATES = ["one_short", "searched", "not_searched"] as const;
+/** Rows shown before the button. */
+const FEW = 8;
 
-export function GapsPanel({ gaps, steers }: { gaps: Gaps; steers: RadarSteers }) {
-  const steered = steers.on && steers.search;
+export function GapsPanel({
+  gaps,
+  result,
+  steers,
+}: {
+  gaps: Gaps;
+  result: RadarResult;
+  steers: RadarSteers;
+}) {
+  const [all, setAll] = useState(false);
+  const rows = all ? gaps.rows : gaps.rows.slice(0, FEW);
   return (
-    <Panel id="missing" title="Reported, but no confirmed figure" icon={CircleHelp}>
+    <Panel
+      id="missing"
+      title="Information gaps: reported, but no confirmed figure"
+      icon={CircleHelp}
+    >
       <div className="space-y-4">
         <Note>
-          Systems named by at least {MIN_SOURCES} separate outlets this week that have no confirmed
-          figure, and what our search for one has given. One report short means that it has a figure
-          that only another report can confirm. Families are left out, and so are systems with a
-          figure that the second reader may still confirm.
-          {gaps.over > MAX_GAPS &&
-            ` Shown are the ${gaps.rows.length} most reported of ${gaps.over}.`}
+          Named by at least {MIN_SOURCES} separate outlets this week, with no confirmed figure.
         </Note>
-        <Note>{searchSteerText(gaps, steers)}</Note>
-        {gaps.rows.length ? (
+        {rows.length > 0 && (
           <DataTable
             label="Systems without a confirmed figure"
-            columns={gapColumns(steered)}
-            rows={gaps.rows}
+            columns={gapColumns(steers)}
+            rows={rows}
             sections={grouped(
-              gaps.rows,
+              rows,
               GAP_STATES,
               (g) => g.state,
-              (id, rows) => `${GAP_LABEL[id]} (${rows.length})`,
+              (id) => GAP_LABEL[id],
             )}
             rowKey={(g) => g.id}
             cardLayout="grid"
             bare
           />
-        ) : (
-          <Note>No system of the week is left to search for.</Note>
         )}
+        {isUnread(result, "searches") ? (
+          <Unread what="What the gap search has done, and with it this list," />
+        ) : (
+          !rows.length && <Note>No system of the week is left to search for.</Note>
+        )}
+        {gaps.rows.length > FEW && (
+          <Btn size="sm" variant="ghost" onClick={() => setAll((v) => !v)}>
+            {all ? "Show fewer" : `Show all ${gaps.rows.length}`}
+          </Btn>
+        )}
+        {rows.length > 0 && (
+          <Note>
+            The search looks for {USUAL_FIGURE} unless a row says otherwise.{" "}
+            {searchSteerText(gaps, steers)}
+          </Note>
+        )}
+        <HowMade>
+          <p>
+            One report short means that a system has a figure that only another report can confirm.
+            Families are left out, and so are systems with a figure that the second reader may still
+            confirm.
+            {gaps.over > gaps.rows.length &&
+              ` Shown are the ${gaps.rows.length} most reported of ${gaps.over}.`}
+          </p>
+          <p>
+            The gap search goes by class first, unmanned and counter-drone systems before others,
+            and then by those never searched for or searched for longest ago. Only among systems
+            alike in both does it take the one that most separate outlets named this week first. A
+            place in the queue is as it stood when this was counted; a system without one rests
+            after a search.
+          </p>
+        </HowMade>
       </div>
     </Panel>
   );

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
-import { count, rangeText } from "@/shared/ui/radar-words";
+import { Explain } from "@/shared/ui/explain";
+import { figureLabel } from "@/shared/ui/radar-words";
+import { NOT_ASKED } from "./copy";
 
 /** What the panels of the Radar page's lists are made of. */
 
@@ -7,23 +9,32 @@ export const Note = ({ children }: { children: ReactNode }) => (
   <p className="text-sm text-muted-foreground">{children}</p>
 );
 
-/** How many rows the rule gave in the weeks before: a workload, not how often it was right. */
-export function Workload({
-  rows,
-  one,
-  many,
+/** What a reader of a list may want to know once: closed under it. */
+export const HowMade = ({ children }: { children: ReactNode }) => (
+  <Explain summary="How this list is made">{children}</Explain>
+);
+
+/** Under a list whose rows have checks. */
+export const NotAsked = () => <p className="text-xs text-muted-foreground">{NOT_ASKED}</p>;
+
+/** Stands in for a list whose read failed that night: an empty one would say there was nothing. */
+export const Unread = ({ what }: { what: string }) => (
+  <p className="text-sm text-warning">{what} could not be read that night.</p>
+);
+/** A figure's name, with the label it is stored under where that is not in English. */
+export function FigureName({
+  row,
+  children,
 }: {
-  rows: readonly number[];
-  one: string;
-  many: string;
+  row: { label: string; semantic: string };
+  children?: ReactNode;
 }) {
-  const [now = 0, ...before] = rows;
+  const { name, stored } = figureLabel(row);
   return (
-    <>
-      {count(now, one, many)} this week
-      {before.length > 0 &&
-        `; ${rangeText(before)} a week in the ${count(before.length, "week")} before`}
-      .
-    </>
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span>{name}</span>
+      {stored && <span className="text-xs text-muted-foreground">{stored}</span>}
+      {children}
+    </span>
   );
 }

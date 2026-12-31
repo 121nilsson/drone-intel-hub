@@ -13,7 +13,7 @@ import { WEEK_MS, weeksEnd } from "./weeks";
 
 /** Separate outlets a system needs to be in the table. */
 export const MIN_SOURCES = 3;
-/** Rows shown: a week has had up to a hundred systems over the bar. */
+/** Rows shown for their outlets: a week has had up to a hundred systems over the bar. */
 export const MAX_REPORTED = 15;
 /** Earlier weeks a week must be above before "highest in n weeks" is said. */
 const MIN_HIGHEST = 4;
@@ -50,12 +50,13 @@ export function standingOf(
 }
 
 /** One system of the summary: a count beside its range, never a verdict. */
-export interface AboveRow extends Pick<ReportedRow, "id" | "name" | "steady" | "before"> {
-  /** More reading explains the rise as well as anything does (`more_volume`). */
-  moreRead: boolean;
-}
+export type AboveRow = Pick<ReportedRow, "id" | "name" | "steady" | "before">;
 
 export interface MostReported {
+  /**
+   * The `MAX_REPORTED` with the most outlets and those of `above.rows` that are not among them. The
+   * ones that stand "above" come first, in the order of the summary.
+   */
   rows: ReportedRow[];
   /** Systems over the bar in the week, shown or not. */
   over: number;
@@ -94,25 +95,22 @@ export function mostReported(ctx: ListContext): MostReported {
         b.level.posts - a.level.posts ||
         a.name.localeCompare(b.name),
     );
-  return { rows: rows.slice(0, MAX_REPORTED), over: systems.length, above: aboveBefore(rows) };
-}
-
-function aboveBefore(rows: readonly ReportedRow[]): MostReported["above"] {
-  const above = rows.filter((r) => standingOf(r) === "above");
   const by = (r: ReportedRow) => r.steady - r.before.max;
+  // Those as far above keep the table's order, which puts the most outlets first.
+  const above = rows.filter((r) => standingOf(r) === "above").sort((a, b) => by(b) - by(a));
+  const top = new Set(rows.slice(0, MAX_REPORTED));
   return {
-    // Those as far above keep the table's order, which puts the most outlets first.
-    rows: [...above]
-      .sort((a, b) => by(b) - by(a))
-      .slice(0, MAX_ABOVE)
-      .map(({ id, name, steady, before, checks }) => ({
-        id,
-        name,
-        steady,
-        before,
-        moreRead: checks.some((c) => c.id === "more_volume" && c.value === "explains"),
-      })),
-    over: above.length,
+    rows: [
+      ...above.filter((r, i) => i < MAX_ABOVE || top.has(r)),
+      ...rows.filter((r) => top.has(r) && !above.includes(r)),
+    ],
+    over: systems.length,
+    above: {
+      rows: above
+        .slice(0, MAX_ABOVE)
+        .map(({ id, name, steady, before }) => ({ id, name, steady, before })),
+      over: above.length,
+    },
   };
 }
 

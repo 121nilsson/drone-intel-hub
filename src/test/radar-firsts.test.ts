@@ -26,8 +26,14 @@ describe("the first strike, delivery or production", () => {
       level: { sources: 2, posts: 2 },
       firsts: [{ kind: "strike", date: "2027-03", before: ["unveiling"] }],
     });
-    expect(firstText(r.firsts.rows[0]!)).toBe("Strike, dated Mar 2027. Only unveiled before.");
-    expect(r.rows.map((w) => w.firsts)).toEqual([1, 0, 0]);
+    expect(firstText(r.firsts.rows[0]!)).toBe(
+      "First strike, dated Mar 2027; only unveiled before.",
+    );
+    expect(r.rows.map((w) => [w.firsts, w.users])).toEqual([
+      [1, 0],
+      [0, 0],
+      [0, 0],
+    ]);
 
     // The first outlet had it two weeks ago: it still stands where the second one's post does.
     const early = post("a", 2, ["x"]);
@@ -97,7 +103,13 @@ describe("the first user outside a system's own country", () => {
     expect(r.firsts.rows).toMatchObject([
       { id: "x", firsts: [{ kind: "user_abroad", countries: ["PL"] }] },
     ]);
-    expect(firstText(r.firsts.rows[0]!)).toBe("User: Poland.");
+    expect(firstText(r.firsts.rows[0]!)).toBe("Poland named as a user.");
+    // Another thing than a change of status, and never added to it.
+    expect(r.rows.map((w) => [w.firsts, w.users])).toEqual([
+      [0, 1],
+      [0, 0],
+      [0, 0],
+    ]);
   });
 
   it("is not one when another user abroad was known, or the entry no longer has it", () => {

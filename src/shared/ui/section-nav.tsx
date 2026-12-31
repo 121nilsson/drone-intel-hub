@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -13,6 +13,15 @@ export function SectionNav({
   label: string;
 }) {
   const [current, setCurrent] = useState<string | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  // Only the bar is moved: `scrollIntoView` may move the page as well.
+  useEffect(() => {
+    const link = bar.current?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!bar.current || !link) return;
+    const [frame, own] = [bar.current.getBoundingClientRect(), link.getBoundingClientRect()];
+    if (own.left < frame.left || own.right > frame.right)
+      bar.current.scrollLeft += own.left - frame.left - (frame.width - own.width) / 2;
+  }, [current]);
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
     const visible = new Map<string, number>();
@@ -52,7 +61,7 @@ export function SectionNav({
       aria-label={label}
       className="sticky top-(--app-header-height) z-20 border-b border-border bg-background/95 backdrop-blur"
     >
-      <div className="flex gap-4 overflow-x-auto [scrollbar-width:none]">
+      <div ref={bar} className="flex gap-4 overflow-x-auto [scrollbar-width:none]">
         {sections.map((s) => (
           <a
             key={s.id}

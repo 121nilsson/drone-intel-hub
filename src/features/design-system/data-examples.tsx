@@ -115,9 +115,9 @@ export const data: Example[] = [
           name: "Example system",
           steady: 8,
           before: { weeks: 4, min: 2, max: 4 },
-          moreRead: true,
         },
       ]}
+      note={() => "round-ups 2 of 3"}
     />,
   ],
   [

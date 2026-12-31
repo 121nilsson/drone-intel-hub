@@ -13,13 +13,13 @@ import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel } from "@/shared/ui/primitives";
 import { count, num, rangeText } from "@/shared/ui/radar-words";
 import { silentText, usualText } from "./copy";
-import { Note } from "./list-parts";
-import { number, useOpenRow } from "./list-rows";
+import { HowMade, NotAsked, Note } from "./list-parts";
+import { number, outlets, useOpenRow } from "./list-rows";
 import { MayExplain, RowDetails, RowName, type OpenRow } from "./row-details";
 
 const moreColumns = (open: OpenRow): Column<UsualRow>[] => [
   { id: "name", header: "System", cell: (r) => <RowName row={r} open={open} /> },
-  number("steady", "From outlets counted before", (r) => r.steady),
+  outlets("Without new outlets", (r) => r.steady),
   number("week", "All outlets", (r) => r.level.sources),
   {
     id: "usual",
@@ -58,16 +58,9 @@ export function UsualPanel({ list, result }: { list: MoreThanUsual; result: Rada
     <Panel id="usual" title="Reported more than usual" icon={TrendingUp}>
       <div className="space-y-4">
         <Note>
-          Systems named by at least {MIN_SOURCES} separate outlets this week, by more than in any of
-          the weeks compared and by at least {TIMES_USUAL} times their median, with the outlets new
-          to the counts left out. Compared are the {num(list.weeks)} earlier weeks that were
-          recorded as they were read under today&apos;s filter. {count(list.over, "system")} this
-          week
+          Named by more separate outlets than in any of the {num(list.weeks)} weeks compared, and by
+          at least {TIMES_USUAL} times their median. {count(list.over, "system")} this week
           {before(list, (w) => w.more)}.
-          {list.over > list.rows.length &&
-            ` Shown are the ${list.rows.length} furthest above their highest week.`}
-          {list.tooNew > 0 &&
-            ` ${count(list.tooNew, "more system")} had that many outlets and an entry too young for ${VERDICT_WEEKS} weeks to compare with.`}
         </Note>
         {list.rows.length ? (
           <DataTable
@@ -87,6 +80,18 @@ export function UsualPanel({ list, result }: { list: MoreThanUsual; result: Rada
         ) : (
           <Note>No system was reported more than usual this week.</Note>
         )}
+        {list.rows.length > 0 && <NotAsked />}
+        <HowMade>
+          <p>
+            At least {MIN_SOURCES} separate outlets named each this week, and the outlets new to the
+            counts are left out. Compared are the earlier weeks that were recorded as they were read
+            under today&apos;s filter.
+            {list.over > list.rows.length &&
+              ` Shown are the ${list.rows.length} furthest above their highest week.`}
+            {list.tooNew > 0 &&
+              ` ${count(list.tooNew, "more system")} had that many outlets and an entry too young for ${VERDICT_WEEKS} weeks to compare with.`}
+          </p>
+        </HowMade>
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-semibold text-foreground">Fell silent</h3>
           <Note>

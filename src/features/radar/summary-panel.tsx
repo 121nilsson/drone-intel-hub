@@ -1,46 +1,82 @@
 import { ScanLine } from "lucide-react";
 import type { ReactNode } from "react";
+import { FIGURE_WEEKS } from "@/entities/radar/figures";
+import { isStatusFirst } from "@/entities/radar/firsts";
 import { MIN_SOURCES } from "@/entities/radar/most-reported";
 import { MIN_OUTLETS_ENTRY } from "@/entities/radar/new-entries";
 import type { RadarResult } from "@/entities/radar/result";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel } from "@/shared/ui/primitives";
 import { AboveChips } from "@/shared/ui/radar-chips";
-import { count, num, rangeOf, readText } from "@/shared/ui/radar-words";
-import { NOT_COUNTED } from "./copy";
+import {
+  changeText,
+  count,
+  figureInText,
+  noFigureText,
+  notListedText,
+  num,
+  rangeOf,
+  readText,
+} from "@/shared/ui/radar-words";
+import { FIGURE_STATE, isUnread, mainExplanation, statusText } from "./copy";
 
-/** New entries named here; the rest are a link away. */
+/** Systems named in a line; the rest are a link away. */
 const NAMED = 5;
+/** Rows told in a sentence each. */
+const TOLD = 3;
 
-const linkClass =
-  "font-medium text-primary underline-offset-[3px] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
+const linkClass = "font-medium text-primary underline-offset-[3px] hover:underline";
 
-function Line({ title, children }: { title: string; children: ReactNode }) {
+/** The heading leads to the panel the line is taken from. */
+function Line({ title, to, children }: { title: string; to: string; children: ReactNode }) {
   return (
-    <div className="space-y-1.5 border-t border-border py-3 first:border-t-0 first:pt-0">
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+    <div className="space-y-1.5 border-t border-border py-3 first:border-t-0 first:pt-0 pointer-coarse:space-y-0">
+      <h3 className="text-sm font-semibold text-foreground">
+        <a
+          href={`#${to}`}
+          className="underline-offset-[3px] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
+          {title}
+        </a>
+      </h3>
       {children}
     </div>
   );
 }
 
+const Text = ({ children }: { children: ReactNode }) => (
+  <p className="text-sm text-foreground">{children}</p>
+);
+const Muted = ({ children }: { children: ReactNode }) => (
+  <p className="text-xs text-muted-foreground">{children}</p>
+);
+const None = ({ children }: { children: ReactNode }) => (
+  <p className="text-sm text-muted-foreground">{children}</p>
+);
+const To = ({ id, children }: { id: string; children: ReactNode }) => (
+  <a href={`#${id}`} className={linkClass}>
+    {children}
+  </a>
+);
 const Chips = ({ children }: { children: ReactNode }) => (
   <ul className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">{children}</ul>
 );
+/** A row told in a sentence: the chip breaks with the words around it. */
+const Told = ({ id, name, children }: { id: string; name: string; children: ReactNode }) => (
+  <li className="text-sm text-foreground">
+    <SystemChip id={id} name={name} className="align-middle" /> {children}
+  </li>
+);
 
 /**
- * The night in a few lines, for a reader with a minute. Every one is a count but "more than usual",
- * which is there once enough weeks are recorded to say it.
+ * The night in a few lines, for a reader with a minute. Every one is a count or a row of the lists
+ * under it but "more than usual", which is there once enough weeks are recorded to say it.
  */
 export function SummaryPanel({ result }: { result: RadarResult }) {
-  const { strip, mostReported, moreThanUsual: usual, newEntries, gaps } = result;
-  const { above } = mostReported;
-  const week = result.rows[0];
-  const more = newEntries.over - Math.min(NAMED, newEntries.entries.length);
   return (
     <Panel id="short" title="The week in short" icon={ScanLine}>
-      <Line title="What was read">
-        <p className="text-sm text-foreground">{readText(strip)}</p>
+      <Line title="What was read" to="read">
+        <Text>{readText(result.strip)}</Text>
         {result.networks === "unread" && (
           <p className="text-sm text-warning">
             Which outlets habitually repeat each other could not be read that night, so the numbers
@@ -48,112 +84,195 @@ export function SummaryPanel({ result }: { result: RadarResult }) {
           </p>
         )}
       </Line>
-      {usual && (
-        <Line title="Reported more than usual">
-          {usual.rows.length ? (
-            <>
-              <Chips>
-                {usual.rows.slice(0, NAMED).map((r) => (
-                  <li key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <SystemChip id={r.id} name={r.name} />
-                    <span>
-                      <Num>{r.steady}</Num>, was <Num>{rangeOf(r.usual.min, r.usual.max)}</Num> in{" "}
-                      {count(r.usual.weeks, "week")}
-                    </span>
-                  </li>
-                ))}
-              </Chips>
-              <p className="text-xs text-muted-foreground">
-                Separate outlets, without those new to the counts: more than in any week compared
-                and at least twice their median. {Math.min(NAMED, usual.rows.length)} of{" "}
-                {usual.over} shown.{" "}
-                <a href="#usual" className={linkClass}>
-                  The list
-                </a>
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No system was reported more than usual this week.
-            </p>
-          )}
-        </Line>
-      )}
-      <Line title="Above all four weeks before, also without outlets new to the counts">
-        {above.rows.length ? (
-          <>
-            <AboveChips rows={above.rows} />
-            <p className="text-xs text-muted-foreground">
-              Separate outlets. One is new to the counts when, in the four weeks before,{" "}
-              {NOT_COUNTED}. {above.rows.length} of {above.over} shown, the furthest above first.
-              With four weeks to compare, a system can pass this by chance; it is a count, not a
-              verdict.
-              {usual && " It is a weaker fact than more than usual, which compares more weeks."}
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No system was above all four weeks before once the outlets new to the counts are left
-            out.
-          </p>
-        )}
-      </Line>
-      <Line title="New in the catalogue">
-        {newEntries.entries.length ? (
-          <>
-            <p className="text-sm text-foreground">
-              {count(newEntries.over, "system")} named by at least {MIN_OUTLETS_ENTRY} outlets:
-            </p>
-            <Chips>
-              {newEntries.entries.slice(0, NAMED).map((e) => (
-                <li key={e.id} className="min-w-0">
-                  <SystemChip id={e.id} name={e.name} />
-                </li>
-              ))}
-              {more > 0 && (
-                <li>
-                  <a href="#new" className={linkClass}>
-                    {num(more)} more
-                  </a>
-                </li>
-              )}
-            </Chips>
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No new entry was named by at least {MIN_OUTLETS_ENTRY} outlets.
-          </p>
-        )}
-      </Line>
-      <Line title="Firsts and changed figures">
-        <p className="text-sm text-foreground">
-          <a href="#firsts" className={linkClass}>
-            {count(week?.firsts ?? 0, "system")}
-          </a>{" "}
-          with a first we have read of this week, and{" "}
-          <a href="#figures" className={linkClass}>
-            {count(week?.figures ?? 0, "case")}
-          </a>{" "}
-          where a report of the week changed or contradicts a confirmed figure.
-        </p>
-      </Line>
-      <Line title="Without a confirmed figure">
-        <p className="text-sm text-foreground">
-          {gaps.over ? (
-            <>
-              <a href="#missing" className={linkClass}>
-                {count(gaps.over, "system")}
-              </a>{" "}
-              named by at least {MIN_SOURCES} separate outlets
-            </>
-          ) : (
-            `No system named by at least ${MIN_SOURCES} separate outlets is left to search for.`
-          )}
-        </p>
-      </Line>
+      <UsualLine result={result} />
+      <AboveLine result={result} />
+      <FirstsLine result={result} />
+      <FiguresLine result={result} />
+      <NewLine result={result} />
+      <GapsLine result={result} />
       <p className="border-t border-border pt-3 text-xs text-muted-foreground">
         Not measured yet: how often a row here turns out to matter.
       </p>
     </Panel>
+  );
+}
+
+function UsualLine({ result: { moreThanUsual: usual } }: { result: RadarResult }) {
+  if (!usual) return null;
+  const rows = usual.rows.slice(0, NAMED);
+  return (
+    <Line title="Reported more than usual" to="usual">
+      {rows.length ? (
+        <>
+          <Chips>
+            {rows.map((r) => (
+              <li key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <SystemChip id={r.id} name={r.name} />
+                <span>
+                  <Num>{r.steady}</Num>, was <Num>{rangeOf(r.usual.min, r.usual.max)}</Num> in{" "}
+                  {count(r.usual.weeks, "week")}
+                </span>
+              </li>
+            ))}
+          </Chips>
+          <Muted>
+            Separate outlets, without those new to the counts: more than in any week compared and at
+            least twice their median. {num(rows.length)} of {num(usual.over)} shown.{" "}
+            <To id="usual">Reported more than usual</To>
+          </Muted>
+        </>
+      ) : (
+        <None>No system was reported more than usual this week.</None>
+      )}
+    </Line>
+  );
+}
+
+function AboveLine({ result: { mostReported, moreThanUsual } }: { result: RadarResult }) {
+  const { above, rows } = mostReported;
+  const checks = new Map(rows.map((r) => [r.id, r.checks]));
+  return (
+    <Line title="Named by more outlets than in any of the four weeks before" to="reported">
+      {above.rows.length ? (
+        <>
+          <AboveChips rows={above.rows} note={(r) => mainExplanation(checks.get(r.id) ?? [])} />
+          <Muted>
+            Outlets new to the counts are left out. {num(above.rows.length)} of {num(above.over)}{" "}
+            shown, the furthest above first; with only four weeks to compare, some pass by chance.
+            {moreThanUsual &&
+              " It is a weaker fact than more than usual, which compares more weeks."}{" "}
+            <To id="reported">Most reported</To>
+          </Muted>
+        </>
+      ) : (
+        <None>No system, once the outlets new to the counts are left out.</None>
+      )}
+    </Line>
+  );
+}
+
+function FirstsLine({ result }: { result: RadarResult }) {
+  const { firsts, rows } = result;
+  const week = rows[0];
+  const told = firsts.rows.filter(isStatusFirst).slice(0, TOLD);
+  const more = (week?.firsts ?? 0) - told.length;
+  const users = week?.users ?? 0;
+  return (
+    <Line title="Firsts we have read of" to="firsts">
+      {told.length ? (
+        <ul className="space-y-1.5">
+          {told.map((r) => (
+            <Told key={r.id} id={r.id} name={r.name}>
+              {statusText(r)} {count(r.level.sources, "outlet")}.
+            </Told>
+          ))}
+        </ul>
+      ) : (
+        <None>No first strike, delivery or production this week.</None>
+      )}
+      <Muted>
+        {more > 0 && `${num(more)} more of these. `}
+        {isUnread(result, "users")
+          ? "The first foreign users could not be read in full that night. "
+          : users > 0 &&
+            `${count(users, `${told.length ? "more " : ""}system`)} had a first foreign user named, often long known elsewhere. `}
+        <To id="firsts">Firsts</To>
+      </Muted>
+    </Line>
+  );
+}
+
+function FiguresLine({ result: { figures, rows } }: { result: RadarResult }) {
+  const [week = 0, ...before] = rows.map((r) => r.figures);
+  const told = figures.rows.filter((f) => f.week === 0).slice(0, TOLD);
+  const more = week - told.length;
+  const earlier = before.slice(0, FIGURE_WEEKS - 1).reduce((n, w) => n + w, 0);
+  return (
+    <Line title="Confirmed figures in dispute or changed" to="figures">
+      {told.length ? (
+        <ul className="space-y-1.5">
+          {told.map((f) => (
+            <Told key={f.key} id={f.id} name={f.name}>
+              {figureInText(f)}, {changeText(f)}. {FIGURE_STATE[f.state]}
+              {f.dated ? "." : "; the report has no date and may be the older one."}
+            </Told>
+          ))}
+        </ul>
+      ) : (
+        <None>
+          {noFigureText("this week")} {notListedText(figures.leftOut)}
+        </None>
+      )}
+      <Muted>
+        {more > 0 && `${num(more)} more this week. `}
+        {earlier > 0 &&
+          `${num(earlier)}${told.length ? " more" : ""} in the ${count(FIGURE_WEEKS - 1, "week")} before. `}
+        <To id="figures">Changed figures</To>
+      </Muted>
+    </Line>
+  );
+}
+
+function NewLine({ result: { newEntries } }: { result: RadarResult }) {
+  const named = newEntries.entries.slice(0, NAMED);
+  const more = newEntries.over - named.length;
+  return (
+    <Line title="New in the catalogue" to="new">
+      {named.length ? (
+        <>
+          <Text>
+            {count(newEntries.over, "system")} named by at least {MIN_OUTLETS_ENTRY} outlets, new to
+            us and not necessarily to the world:
+          </Text>
+          <Chips>
+            {named.map((e) => (
+              <li key={e.id} className="min-w-0">
+                <SystemChip id={e.id} name={e.name} />
+              </li>
+            ))}
+            {more > 0 && (
+              <li>
+                <a
+                  href="#new"
+                  className={`${linkClass} pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center`}
+                >
+                  {num(more)} more
+                </a>
+              </li>
+            )}
+          </Chips>
+        </>
+      ) : (
+        <None>No new entry was named by at least {MIN_OUTLETS_ENTRY} outlets.</None>
+      )}
+    </Line>
+  );
+}
+
+function GapsLine({ result }: { result: RadarResult }) {
+  const { gaps } = result;
+  const led = gaps.rows.slice(0, 2);
+  return (
+    <Line title="Information gaps" to="missing">
+      {isUnread(result, "searches") ? (
+        <None>What the gap search has done could not be read that night.</None>
+      ) : led.length ? (
+        <Text>
+          {count(gaps.over, "system")} named by at least {MIN_SOURCES} separate outlets{" "}
+          {gaps.over === 1 ? "has" : "have"} no confirmed figure, led by{" "}
+          {led.map((g, i) => (
+            <span key={g.id}>
+              {i > 0 && " and "}
+              <SystemChip id={g.id} name={g.name} className="align-middle" />
+            </span>
+          ))}
+          . <To id="missing">Information gaps</To>
+        </Text>
+      ) : (
+        <None>
+          No system named by at least {MIN_SOURCES} separate outlets is left to search for.
+        </None>
+      )}
+    </Line>
   );
 }

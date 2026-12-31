@@ -397,7 +397,7 @@ export function DataTable<T>({
                 <tr>
                   <th
                     colSpan={columns.length}
-                    scope="colgroup"
+                    scope="rowgroup"
                     className="px-3 pb-1 pt-4 text-left font-normal first:pl-(--panel-pad)"
                   >
                     <SectionLabel>{g.label}</SectionLabel>

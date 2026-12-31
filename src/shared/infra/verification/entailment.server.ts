@@ -8,17 +8,19 @@ import {
   entailmentPrompt,
   entailmentQuestion,
   independentReader,
+  isAiExtracted,
+  isMachineClaim,
   lostQuote,
   needsEntailment,
   questionsOf,
   readEntailmentReply,
   readingOrder,
+  readsVerified,
   textHash,
   toEntailment,
   type EntailmentQuestion,
   type ReaderOption,
 } from "@/entities/drone/entailment";
-import { ANALYST_SOURCE } from "@/entities/drone/claim-review";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import type { ClaimEntailment, Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { cleanReading } from "@/entities/drone/claim-reading";
@@ -143,13 +145,6 @@ export function readerOptions(): ReaderOption[] {
   });
 }
 
-/**
- * Whether a model may have extracted the claim. A heuristic or reference claim names no model and
- * needs none: no model read it, so any reader is a second one.
- */
-const isAiExtracted = (c: SpecClaim) =>
-  c.extractionEngine !== "heuristic" && c.extractionEngine !== "reference";
-
 export async function recordUsage(purpose: string, used: { input: number; output: number }) {
   await serverServices().verification.recordUsage(purpose, used);
 }
@@ -160,9 +155,6 @@ interface Target {
   spec: SpecAttribute;
   attribute: string;
 }
-
-const isMachineClaim = (c: SpecClaim) =>
-  c.source !== ANALYST_SOURCE && c.extractionEngine !== "analyst";
 
 /** One question of a run: some of the claims one post is due for. */
 interface Question {
@@ -315,14 +307,7 @@ async function readDueClaims(): Promise<SecondReaderRun> {
       for (const claim of spec.claims) {
         if (!claim.id || !claim.sourceId || !isMachineClaim(claim)) continue;
         const wanted = audited.has(claim.id) || claim.verification?.state === "uncertain";
-        const verified =
-          mayHold &&
-          claim.verification?.state === "verified" &&
-          claim.extractionEngine !== "reference" &&
-          !claim.review &&
-          !claim.autoCorrection?.applied &&
-          (!!claim.model || !isAiExtracted(claim)) &&
-          !suspectVoice(claim);
+        const verified = mayHold && readsVerified(claim);
         if (!wanted && !verified) continue;
         const group = wanted ? byPost : verifiedByPost;
         const list = group.get(claim.sourceId) ?? [];

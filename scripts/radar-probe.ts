@@ -1,6 +1,6 @@
 /**
- * Step 0 of the Radar plan (docs/plans/radar.md): what the archive can carry before any page is
- * built. Read-only; it writes nothing to the database and nothing to disk.
+ * Step 0 of the Radar plan (a file in the plans folder, removed when the radar was built): what the
+ * archive can carry before any page is built. Read-only; it writes nothing to the database and nothing to disk.
  *
  *   npx tsx --env-file=.env.local scripts/radar-probe.ts
  *

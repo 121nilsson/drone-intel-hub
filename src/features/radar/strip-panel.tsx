@@ -15,8 +15,8 @@ import { Explain } from "@/shared/ui/explain";
 import { pct } from "@/shared/ui/format";
 import { Num, Panel, Tag } from "@/shared/ui/primitives";
 import { Figures, Stat } from "@/shared/ui/stat";
-import { count, num, rangeText } from "@/shared/ui/radar-words";
-import { CHANGE_LABEL, dayText, daysText, filterText, joined, sourceText } from "./copy";
+import { count, dayText, daysText, joined, num, rangeText } from "@/shared/ui/radar-words";
+import { CHANGE_LABEL, filterText, sourceText } from "./copy";
 
 /** "24%", or a dash for a day nothing was judged on. */
 const setAside = (c: Parameters<typeof droppedShare>[0]) => {
@@ -143,7 +143,7 @@ export function StripPanel({ strip }: { strip: Strip }) {
             <p key={line}>{line}</p>
           ))}
         </div>
-        <Details strip={strip} />
+        <Behind strip={strip} />
       </div>
     </Panel>
   );
@@ -172,7 +172,8 @@ const CHANGES: readonly {
   {
     change: "paused",
     text: "some in the weeks before, none this week, posts since",
-    said: (n, first) => `${first ? count(n, "source") : num(n)} gave none this week and some since`,
+    said: (n, first) =>
+      `${first ? count(n, "source") : num(n)} gave nothing this week but ${n === 1 ? "has" : "have"} since`,
   },
   {
     change: "silent",
@@ -351,6 +352,21 @@ function HowCounted({ strip }: { strip: Strip }) {
         here, so its numbers are often higher.
       </p>
     </Explain>
+  );
+}
+
+/** Everything behind the four numbers, one step down: it is asked for less often than read past. */
+function Behind({ strip }: { strip: Strip }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <DisclosureRow
+      as="div"
+      title="Sources, weeks, days and how they are counted"
+      open={open}
+      onToggle={() => setOpen((v) => !v)}
+    >
+      <Details strip={strip} />
+    </DisclosureRow>
   );
 }
 

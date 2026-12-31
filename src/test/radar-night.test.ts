@@ -4,16 +4,16 @@ import { SEED_DRONES } from "@/entities/drone/seed";
 import type { Drone } from "@/entities/drone/types";
 import type { Check, CheckId } from "@/entities/radar/checks";
 import { standingOf } from "@/entities/radar/most-reported";
-import type { RadarResult } from "@/entities/radar/result";
+import type { OptionalRead, RadarResult } from "@/entities/radar/result";
 import { readRadarResult } from "@/entities/radar/stored-result";
 import type { MonitoredSource } from "@/entities/source/types";
-import { RADAR_SCAN_TIME } from "@/shared/contracts/radar";
+import { RADAR_SCAN_TIME, needsNight } from "@/shared/contracts/radar";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
 import { nullRadarRepo } from "@/shared/infra/null-repos/radar";
 import { radarAnswer } from "@/shared/infra/radar/page.server";
 import { runRadarScan } from "@/shared/infra/radar/scan.server";
-import { setServerServices } from "@/shared/infra/server-services.server";
+import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 import { radarOutcome } from "@/shared/infra/task-runs.server";
 import { memoryRadar, type Archive } from "./radar-helpers";
 
@@ -88,6 +88,7 @@ function start(posts: RawDispatch[], catalogue: Drone[], more: Partial<Archive> 
   setServerServices({
     radar: radar.repo,
     evaluation: { externalAnswers: async () => [] },
+    ledger: { byActions: async () => [] },
     backend: { capabilities: { sql: true }, documents: async () => documents },
   } as never);
 }
@@ -215,7 +216,12 @@ describe("the systems above the four weeks before", () => {
       ],
     );
     const { mostReported } = await scan();
-    expect(mostReported.rows.map((r) => r.id)).not.toContain("risen");
+    // It has fewer outlets than fifteen others and has a row all the same, so that the summary names
+    // nothing the list lacks. It stands first there too.
+    const shown = mostReported.rows.map((r) => r.id);
+    expect(shown[0]).toBe("risen");
+    expect(shown).toHaveLength(16);
+    expect(new Set(shown).size).toBe(16);
     expect(mostReported.above).toEqual({
       over: 1,
       rows: [
@@ -224,7 +230,6 @@ describe("the systems above the four weeks before", () => {
           name: "risen",
           steady: 4,
           before: { weeks: 4, min: 0, max: 1 },
-          moreRead: false,
         },
       ],
     });
@@ -699,6 +704,50 @@ describe("a connection that drops", () => {
   });
 });
 
+describe("a read that one list alone needs", () => {
+  const gone = async () => Promise.reject(new Error("connection lost"));
+  const lost: [OptionalRead, () => void][] = [
+    ["names", () => (radar.repo.queuedNames = gone)],
+    ["users", () => (radar.repo.operatorReadings = gone)],
+    ["proof", () => (radar.repo.shownFigures = gone)],
+    [
+      "terms",
+      () => {
+        const real = load;
+        load = (c) => (c === "taxonomies" ? gone() : real(c));
+      },
+    ],
+    ["wikidata", () => (serverServices().evaluation.externalAnswers = gone)],
+    ["searches", () => (serverServices().ledger.byActions = gone)],
+  ];
+  for (const [what, lose] of lost)
+    it(`costs its list and not the night: ${what}`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      start(three(0), [entry("x")]);
+      lose();
+      const r = await runRadarScan({ now: NOW, waits });
+      expect(r.alert).toMatch(new RegExp(`could not be read \\(${what}\\)`));
+      const stored = (await radar.repo.nights(1))[0]!;
+      const result = readRadarResult(JSON.parse(JSON.stringify(stored.result)))!;
+      expect(result.unread).toEqual([what]);
+      expect(reported(result)!.level.sources).toBe(3);
+      if (what === "searches") expect(result.gaps.rows).toEqual([]);
+      if (what === "terms") expect(result.newTerms).toBeUndefined();
+      if (what === "wikidata")
+        expect(result.promises.find((p) => p.id === "wikidata")).not.toHaveProperty("matched");
+    });
+});
+
+it("says in the job's line that the server's start asked for the run", async () => {
+  start(three(0), [entry("x")]);
+  const atStart = radarOutcome(await runRadarScan({ now: NOW, waits, atStart: true }));
+  expect(atStart).toMatchObject({ status: "ok" });
+  expect(atStart.summary).toMatch(
+    /^At the server's start, as no stored night could be shown: 3 post/,
+  );
+  expect(radarOutcome(await runRadarScan({ now: NOW, waits })).summary).toMatch(/^0 post/);
+});
+
 describe("a night that cannot be counted", () => {
   it("keeps the recording and is an alert that says why", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -731,6 +780,22 @@ describe("what the page is given", () => {
     await radar.repo.saveNight(unknown);
     const answer = await radarAnswer();
     expect(answer).toMatchObject({ latest: { night: "2027-03-31" }, unreadable: "2027-04-01" });
+  });
+
+  it("asks for a night at the server's start only when none or only an unreadable one is newest", async () => {
+    setServerServices({ radar: nullRadarRepo });
+    expect(needsNight(await radarAnswer())).toBe(false);
+    start(three(0), [entry("x")]);
+    expect(needsNight(await radarAnswer())).toBe(true);
+    await scan();
+    expect(needsNight(await radarAnswer())).toBe(false);
+    // What an update leaves: nights stored by the version before.
+    const { result } = (await radar.repo.nights(1))[0]!;
+    const before = { ...(result as RadarResult), version: 1 };
+    await radar.repo.saveNight({ night: "2027-04-01", computedAt: at(0), result: before });
+    expect(needsNight(await radarAnswer())).toBe(true);
+    vi.stubEnv(AUTONOMY_SWITCHES.radar_scan.env, "off");
+    expect(needsNight(await radarAnswer())).toBe(false);
   });
 
   it("names the time the job runs at", () => {

@@ -1,5 +1,6 @@
 import { Scale } from "lucide-react";
 import {
+  bothConfirmed,
   isKnown,
   type Party,
   type Split,
@@ -10,34 +11,51 @@ import { DataTable, type Column } from "@/shared/ui/data-table";
 import { grouped as withSeparators } from "@/shared/ui/format";
 import { SystemChip } from "@/shared/ui/links";
 import { Num, Panel, Tag } from "@/shared/ui/primitives";
-import { count } from "@/shared/ui/radar-words";
-import { knownText, partyText, shownText, sinceText, standingTag, type PartyNames } from "./copy";
-import { Note } from "./list-parts";
+import {
+  knownText,
+  partyText,
+  shownText,
+  sinceText,
+  splitText,
+  standingTag,
+  whyText,
+  type PartyNames,
+} from "./copy";
+import { FigureName, HowMade, Note } from "./list-parts";
 import { grouped } from "./list-rows";
 
-function Value({ party, note }: { party: Party; note?: string | undefined }) {
+function Value({ party, entryMaker }: { party: Party; entryMaker?: string | undefined }) {
   const tag = standingTag(party.standing);
+  const why = whyText(party);
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Num>{withSeparators(party.value)}</Num>
+        <Num className={tag ? "text-muted-foreground" : ""}>{withSeparators(party.value)}</Num>
         {tag && <Tag tone="warning">{tag}</Tag>}
       </span>
-      <span className="text-xs text-muted-foreground">{partyText(party)}</span>
-      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+      <span className="text-xs text-muted-foreground">{partyText(party, entryMaker)}</span>
+      {why && <span className="text-xs text-muted-foreground">{why}</span>}
     </span>
   );
 }
 
 const columns = (heads: PartyNames, names: PartyNames): Column<SplitRow>[] => [
   { id: "name", header: "System", cell: (r) => <SystemChip id={r.id} name={r.name} /> },
-  { id: "label", header: "Figure", cell: (r) => r.label },
+  {
+    id: "label",
+    header: "Figure",
+    cell: (r) => (
+      <FigureName row={r}>
+        <span className="text-xs text-muted-foreground">
+          {r.far ? "further apart than sources may differ" : "within what sources may differ"}
+        </span>
+      </FigureName>
+    ),
+  },
   {
     id: "one",
     header: heads.one,
-    cell: (r) => (
-      <Value party={r.one} note={r.entryMaker && `The entry names ${r.entryMaker} as its maker.`} />
-    ),
+    cell: (r) => <Value party={r.one} entryMaker={r.entryMaker} />,
   },
   { id: "other", header: heads.other, cell: (r) => <Value party={r.other} /> },
   {
@@ -50,13 +68,13 @@ const columns = (heads: PartyNames, names: PartyNames): Column<SplitRow>[] => [
       </span>
     ),
   },
-  { id: "since", header: "Both read since", cell: sinceText },
+  { id: "since", header: "Both stated since", cell: sinceText },
 ];
 
-const HOW_FAR = ["far", "near"] as const;
-const HOW_FAR_LABEL = {
-  far: "Further apart than two sources may be without disagreeing",
-  near: "Closer than that, but more than 5 % apart",
+const CONFIRMED = ["both", "one"] as const;
+const CONFIRMED_LABEL = {
+  both: "Both sides confirmed",
+  one: "One side not confirmed: more likely our misreading than a disagreement",
 };
 
 function SplitTable({
@@ -73,8 +91,7 @@ function SplitTable({
   return (
     <>
       <Note>
-        {count(list.figures, "headline figure has a value", "headline figures have a value")} from
-        both, and {count(list.over, "is", "are")} more than 5 % apart.
+        {splitText(list)}
         {list.over > list.rows.length && ` Shown are ${list.rows.length}.`}
       </Note>
       {list.rows.length > 0 && (
@@ -84,9 +101,9 @@ function SplitTable({
           rows={list.rows}
           sections={grouped(
             list.rows,
-            HOW_FAR,
-            (r) => (r.far ? "far" : "near"),
-            (id) => HOW_FAR_LABEL[id],
+            CONFIRMED,
+            (r) => (bothConfirmed(r) ? "both" : "one"),
+            (id) => CONFIRMED_LABEL[id],
           )}
           rowKey={(r) => r.key}
           cardLayout="grid"
@@ -104,22 +121,27 @@ const Heading = ({ children }: { children: string }) => (
 
 export function WhoSaysPanel({ list }: { list: WhoSays }) {
   return (
-    <Panel id="maker" title="Maker against the rest" icon={Scale}>
+    <Panel id="maker" title="Sources that disagree: the maker against the rest" icon={Scale}>
       <div className="space-y-4">
         <Note>
-          Headline figures, such as range or payload, where the maker&apos;s own site or channel
-          gives one value and other sources another, whenever they were reported: this is no list of
-          the week. A maker&apos;s figure may be a brochure value or one for another variant. The
-          others may all repeat one press release: outlets with the same text or picture count as
-          one, but the same news in other words does not. Either value may be our misreading.
+          A standing list, not of the week. Either value may be a brochure figure, another
+          variant&apos;s or our misreading.
         </Note>
         <SplitTable
           list={list.maker}
           label="Figures where the maker and others differ"
-          heads={{ one: "The maker", other: "Others" }}
+          heads={{ one: "Maker's side", other: "Others" }}
           names={{ one: "the maker", other: "the others" }}
         />
-        {!isKnown(list.known) && <Note>{knownText(list.known)}</Note>}
+        <HowMade>
+          <p>
+            Headline figures, such as range or payload, where the maker&apos;s own site or channel
+            gives one value and other sources another, whenever they were reported. Two values up to
+            5% apart count as the same. The others may all repeat one press release: outlets with
+            the same text or picture count as one, but the same news in other words does not.
+          </p>
+          {!isKnown(list.known) && <p>{knownText(list.known)}</p>}
+        </HowMade>
         {list.sides && (
           <>
             <Heading>Russian against Ukrainian sources</Heading>

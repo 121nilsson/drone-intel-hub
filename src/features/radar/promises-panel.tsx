@@ -15,8 +15,8 @@ export function PromisesPanel({ promises }: { promises: readonly Promised[] }) {
   return (
     <Panel id="later" title="Not possible yet" icon={Hourglass}>
       <p className="text-sm text-muted-foreground">
-        What the radar cannot say yet, and what each waits for. Each turns on by itself when its
-        data is there; a date holds if no day is lost.
+        What the radar cannot say yet, and what each waits for. Each with a list of its own turns on
+        by itself when its data is there; a date holds if no day is lost.
       </p>
       <ul className="mt-4 border-t border-border">
         {shown.map((t) => (

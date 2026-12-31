@@ -214,7 +214,7 @@ describe("the claims the checks verified", () => {
     expect(entailmentOutcome(result).status).toBe("ok");
   });
 
-  it("are read in doubt first among themselves, and never before what waits for a reader", async () => {
+  it("are read newest and in doubt in turn, and never before what waits for a reader", async () => {
     const read = async () => {
       store([
         { id: "v", ...VERIFIED },
@@ -253,7 +253,7 @@ describe("the claims the checks verified", () => {
     vi.stubEnv("RADAR_STEERING", "off");
     expect(await read()).toEqual(["a:1", "b:1", "v:1", "w:1", "x:1"]);
     vi.stubEnv("RADAR_STEERING", "on");
-    expect(await read()).toEqual(["a:1", "b:1", "x:1", "v:1", "w:1"]);
+    expect(await read()).toEqual(["a:1", "b:1", "v:1", "x:1", "w:1"]);
   });
 
   it("are not read where they could not be held, or with the switch off", async () => {

@@ -15,7 +15,13 @@ import {
   type ListContext,
   type MostReported,
 } from "./most-reported";
-import { newEntries, newSystems, type NewEntries, type QueuedName } from "./new-entries";
+import {
+  knownToWikidata,
+  newEntries,
+  newSystems,
+  type NewEntries,
+  type QueuedName,
+} from "./new-entries";
 import { newTerms, type NewTerms } from "./new-terms";
 import { promises, type Promised } from "./promises";
 import type { RadarMention, RadarPost } from "./record";
@@ -37,6 +43,14 @@ import { WEEK_MS, weekDays, weeksEnd } from "./weeks";
  */
 export const RESULT_VERSION = 3;
 
+/**
+ * What a night can lack because its read failed, each costing its own list and nothing else: the names
+ * that wait in the Queue, the users that readings name, what became of the figures shown before, the
+ * technical terms, the entries Wikidata knows, and what the gap search has done.
+ */
+export const OPTIONAL_READS = ["names", "users", "proof", "terms", "wikidata", "searches"] as const;
+export type OptionalRead = (typeof OPTIONAL_READS)[number];
+
 export interface RadarResult {
   version: typeof RESULT_VERSION;
   /** The newest week, both days in it. */
@@ -56,9 +70,19 @@ export interface RadarResult {
   promises: Promised[];
   /**
    * How many rows each rule gives in each week, the newest first: a workload, not an error rate.
-   * `reported` counts every system over the bar, not the ones shown.
+   * `reported` counts every system over the bar, not the ones shown. `firsts` are strikes, deliveries
+   * and productions, `users` the systems with a first foreign user and none of those.
    */
-  rows: { from: string; entries: number; reported: number; firsts: number; figures: number }[];
+  rows: {
+    from: string;
+    entries: number;
+    reported: number;
+    firsts: number;
+    users: number;
+    figures: number;
+  }[];
+  /** Whose lists are empty because they could not be read, and not because there was nothing. */
+  unread: OptionalRead[];
   /** Whether outlets known to carry each other's text could be told apart when sources were counted. */
   networks: "read" | "unread";
 }
@@ -69,7 +93,8 @@ export interface RadarInput {
   facts: ReadonlyMap<string, PostFacts>;
   /** The stored catalogue, merged-away entries included. */
   stored: readonly Drone[];
-  queued: readonly QueuedName[];
+  /** Here and below, undefined is a read that failed (`OPTIONAL_READS`). */
+  queued: readonly QueuedName[] | undefined;
   sources: readonly MonitoredSource[];
   waiting: Strip["waiting"];
   /** The gate version in force. */
@@ -77,16 +102,26 @@ export interface RadarInput {
   /** When the first row of all was recorded. */
   began: string;
   networks?: ReadonlyMap<string, string> | undefined;
-  searches: FigureSearches;
+  searches: FigureSearches | undefined;
   /** What each reading filed on an entry says of its users. */
-  operators: readonly OperatorReading[];
+  operators: readonly OperatorReading[] | undefined;
   /** The figures earlier nights listed. */
-  shown: readonly ShownFigure[];
-  taxonomies: readonly StoredTaxonomyTerm[];
-  candidates: readonly TaxonomyCandidate[];
+  shown: readonly ShownFigure[] | undefined;
+  terms:
+    | { taxonomies: readonly StoredTaxonomyTerm[]; candidates: readonly TaxonomyCandidate[] }
+    | undefined;
   /** Entries that a stored answer from Wikidata is about. */
-  wikidata: readonly string[];
+  wikidata: readonly string[] | undefined;
 }
+
+const INPUT_OF = {
+  names: "queued",
+  users: "operators",
+  proof: "shown",
+  terms: "terms",
+  wikidata: "wikidata",
+  searches: "searches",
+} as const satisfies Record<OptionalRead, keyof RadarInput>;
 
 /** Posts collected before this are in no number of a result computed at `now`. */
 export const recordedSince = (now: number): string =>
@@ -122,37 +157,40 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
     earlierWeeks: strip.weeks.length - 1,
   };
   yield;
-  const entries = yield* newEntries(
-    ctx,
-    recorded.posts,
-    input.queued,
-    new Set(input.wikidata.map((id) => canonicalId(id, byId))),
-  );
+  const entries = yield* newEntries(ctx, recorded.posts, input.queued ?? []);
   yield;
   const most = mostReported(ctx);
   yield;
   const usual = yield* moreThanUsual(ctx, strip.weeks);
   yield;
-  const first = yield* firsts(ctx, recorded.posts, stored, input.operators);
+  const first = yield* firsts(ctx, recorded.posts, stored, input.operators ?? []);
   yield;
   const publishedAt = new Map(
     recorded.posts.flatMap((p) => (p.publishedAt ? [[p.postId, p.publishedAt] as const] : [])),
   );
-  const figure = yield* figures({ now, view, publishedAt, shown: input.shown });
+  const figure = yield* figures({ now, view, publishedAt, shown: input.shown ?? [] });
   yield;
   const said = yield* whoSays({ view, sources: input.sources, publishedAt, networks });
   yield;
   const spreads = yield* spreading(ctx, recorded.posts);
   yield;
-  const gaps = gapsOfTheWeek(ctx, input.searches);
+  const gaps: Gaps = input.searches
+    ? gapsOfTheWeek(ctx, input.searches)
+    : { rows: [], over: 0, attention: [] };
   yield;
+  const wikidata = knownToWikidata(
+    ctx,
+    input.wikidata && new Set(input.wikidata.map((id) => canonicalId(id, byId))),
+  );
   const rows: RadarResult["rows"] = [];
   for (const [week, { from }] of strip.weeks.entries()) {
+    const { events, users } = first.perWeek(week);
     rows.push({
       from,
       entries: newSystems(ctx, week).filter(inCatalogueScope).length,
       reported: reportedSystems(ctx, week).length,
-      firsts: first.perWeek(week),
+      firsts: events,
+      users,
       figures: figure.perWeek(week),
     });
     yield;
@@ -169,18 +207,13 @@ export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
     whoSays: said,
     ...(spreads
       ? { spreading: spreads }
-      : {
-          newTerms: newTerms({
-            now,
-            view,
-            candidates: input.candidates,
-            taxonomies: input.taxonomies,
-            networks,
-          }),
-        }),
+      : input.terms
+        ? { newTerms: newTerms({ now, view, ...input.terms, networks }) }
+        : {}),
     gaps,
-    promises: promises({ now, strip, known: said.known, judged: !!usual }),
+    promises: promises({ now, strip, known: said.known, wikidata, judged: !!usual }),
     rows,
+    unread: OPTIONAL_READS.filter((r) => input[INPUT_OF[r]] === undefined),
     networks: networks ? "read" : "unread",
   };
 }

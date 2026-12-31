@@ -124,8 +124,11 @@ async function addLate(
 }
 
 export async function runRadarScan(
-  /** `waits`: how long to wait before each new try of a read that failed. */
-  opts: { now?: number; batch?: number; waits?: readonly number[] } = {},
+  /**
+   * `waits`: how long to wait before each new try of a read that failed. `atStart`: the server's start
+   * asked for the run (plugins/radar-night.ts), which its line in the job history then says.
+   */
+  opts: { now?: number; batch?: number; waits?: readonly number[]; atStart?: boolean } = {},
 ): Promise<RadarScanReport> {
   // "off" ends the sentence: the job history reads a switched-off run from it (task-run-repo).
   if (!autonomySwitchEnabled("radar_scan")) return skipped("the radar's recording is off");
@@ -177,6 +180,7 @@ export async function runRadarScan(
 
   const { pending, failed } = await read(() => radar.waiting());
   const recorded =
+    (opts.atStart ? "At the server's start, as no stored night could be shown: " : "") +
     `${posts} post(s) recorded with ${mentions} mention(s)` +
     (backfilled
       ? `, ${backfilled} of them from the archive as it stood when the recording began`
@@ -195,8 +199,21 @@ export async function runRadarScan(
   };
   const alert = () => (alerts.length ? { alert: alerts.join(". ") } : {});
   try {
-    const { newEntries, mostReported, firsts, figures, whoSays, spreading, newTerms, gaps } =
-      await computeNight(now, began, { pending, failed }, opts.waits);
+    const {
+      newEntries,
+      mostReported,
+      firsts,
+      figures,
+      whoSays,
+      spreading,
+      newTerms,
+      gaps,
+      unread,
+    } = await computeNight(now, began, { pending, failed }, opts.waits);
+    if (unread.length)
+      alerts.push(
+        `The night was counted without what could not be read (${unread.join(", ")}); the lists it belongs to say so`,
+      );
     const technology = spreading
       ? `${spreading.rows.length} spreading part(s)`
       : `${newTerms?.rows.length ?? 0} new terms`;

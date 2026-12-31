@@ -97,6 +97,8 @@ function Briefing() {
 
       <SummaryPanel executive={executive} dispatches={dispatches} now={now} />
 
+      <RadarPanel />
+
       <FiguresPanel figures={figures} />
 
       <div className={columns}>
@@ -118,8 +120,6 @@ function Briefing() {
         />
         <NewSystemsPanel systems={brief.newSystems} />
       </div>
-
-      <RadarPanel />
 
       <DomainCoverage reported={brief.reported} />
       <EngineLine since={now - WEEK_MS} />

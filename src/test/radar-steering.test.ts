@@ -105,7 +105,46 @@ describe("the order of the gap search", () => {
     expect(ids(order())).toEqual(["known", "a", "b", "c", "word"]);
     const steered = order({ c: 5, a: 2 });
     expect(ids(steered)).toEqual(["c", "a", "known", "b", "word"]);
-    expect(steered.map((t) => t.attention)).toEqual([5, 2, undefined, undefined, undefined]);
+    // `a` passed "known" and was passed by `c`: it is where it was, and nothing put it earlier.
+    expect(steered.map((t) => t.attention)).toEqual([
+      5,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(order({ b: 2 }).map((t) => t.attention)[0]).toBe(2);
+  });
+
+  it("does not call one earlier that passed another and still stands later than before", () => {
+    // Merops on 31 December 2026: place 2, then 5, with one outlet that week.
+    const steered = order({ a: 1, b: 5, c: 4 });
+    expect(ids(steered)).toEqual(["b", "c", "a", "known", "word"]);
+    expect(steered.map((t) => [t.place, t.attention])).toEqual([
+      [{ with: 1, without: 3 }, 5],
+      [{ with: 2, without: 4 }, 4],
+      [{ with: 3, without: 2 }, undefined],
+      [{ with: 4, without: 1 }, undefined],
+      [{ with: 5, without: 5 }, undefined],
+    ]);
+  });
+
+  it("counts a place among those the search may take, and gives a resting one none", () => {
+    const memory = {
+      "figure:a:range": searched(5),
+      "figure:known:range": searched(20),
+      "figure:b:range": searched(20),
+      "figure:c:range": searched(20),
+    };
+    const steered = order({ c: 3 }, memory);
+    expect(ids(steered)).toEqual(["c", "known", "b", "a", "word"]);
+    expect(steered.map((t) => t.place)).toEqual([
+      { with: 1, without: 3 },
+      { with: 2, without: 1 },
+      { with: 3, without: 2 },
+      undefined,
+      { with: 4, without: 4 },
+    ]);
   });
 
   it("never lifts one over a higher class", () => {
@@ -189,11 +228,14 @@ describe("the order of the gap search", () => {
     expect(r.gaps.attention).toEqual([{ id: "c", sources: 3 }]);
     const row = r.gaps.rows[0]!;
     expect(row).toMatchObject({ id: "c", place: { with: 1, without: 4 } });
-    const moved = "Moved from place 4 to 1 in the search's queue by the week's attention.";
-    expect(gapText(row, true)).toContain(moved);
-    expect(gapText(row, false)).not.toContain(moved);
     const steers = { on: true, search: true, reader: true };
-    expect(searchSteerText(r.gaps, steers)).toMatch(/1 row shown comes earlier for it/);
+    expect(gapText(row, steers)).toBe(
+      "Not searched yet. Place 1 in the queue (4 without this week's reports).",
+    );
+    // Switched off the queue has its usual order, and without the search there is none.
+    expect(gapText(row, { ...steers, on: false })).toBe("Not searched yet. Place 4 in the queue.");
+    expect(gapText(row, { ...steers, search: false })).toBe("Not searched yet.");
+    expect(searchSteerText(r.gaps, steers)).toMatch(/1 of the 1 row moved up for it/);
     expect(searchSteerText(r.gaps, { ...steers, on: false })).toMatch(/steers nothing now/);
   });
 });
@@ -201,10 +243,24 @@ describe("the order of the gap search", () => {
 describe("the order of the confirmed values the second reader reads", () => {
   const unread = (id: string, at: number) => ({ id, at, due: [{ claim: { id: `c-${id}` } }] });
 
-  it("puts those in doubt first and keeps the newest first within each", () => {
+  it("takes one of the newest and one in doubt in turn, each the newest first", () => {
     const posts = [unread("old", 1), unread("new", 4), unread("mid", 3), unread("older", 0)];
     const ids = (contested: string[]) => confirmedOrder(posts, new Set(contested)).map((p) => p.id);
     expect(ids([])).toEqual(["new", "mid", "old", "older"]);
-    expect(ids(["c-older", "c-old"])).toEqual(["old", "older", "new", "mid"]);
+    expect(ids(["c-older", "c-old"])).toEqual(["new", "old", "mid", "older"]);
+    expect(ids(["c-older"])).toEqual(["new", "older", "mid", "old"]);
+    expect(ids(["c-new", "c-mid", "c-old", "c-older"])).toEqual(["new", "mid", "old", "older"]);
+  });
+
+  it("gives the newest half of whatever a run reads, however many are in doubt", () => {
+    const posts = Array.from({ length: 200 }, (_, i) => unread(`p${i}`, i));
+    // The 150 newest are not in doubt, or the 150 oldest are: the queue of doubt is the longer one.
+    const contested = new Set(posts.slice(0, 150).map((p) => `c-${p.id}`));
+    for (const reads of [1, 2, 7, 33]) {
+      const run = confirmedOrder(posts, contested).slice(0, reads);
+      const newest = run.filter((p) => !contested.has(`c-${p.id}`)).map((p) => p.at);
+      const half = Math.ceil(reads / 2);
+      expect(newest).toEqual(Array.from({ length: half }, (_, i) => 199 - i));
+    }
   });
 });

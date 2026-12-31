@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { EVENT_KINDS } from "@/entities/drone/types";
 import { PLATFORMS, SOURCE_KINDS } from "@/entities/source/types";
-import { RESULT_VERSION, type RadarResult } from "./result";
+import { OPTIONAL_READS, RESULT_VERSION, type RadarResult } from "./result";
 
 /**
  * Reads a stored night back. The version alone is a promise that somebody raised it; the page
@@ -45,6 +45,7 @@ const party = z.object({
   by: z.array(string),
   sources: number,
   of: number,
+  why: maybe(string),
 });
 const split = z.object({
   rows: z.array(
@@ -53,6 +54,7 @@ const split = z.object({
       id: string,
       name: string,
       label: string,
+      semantic: string,
       one: party,
       other: party,
       far: boolean,
@@ -64,7 +66,9 @@ const split = z.object({
     }),
   ),
   over: number,
+  confirmed: number,
   figures: number,
+  uncompared: number,
 });
 const known = { claims: number, known: number, need: number };
 const partDays = { since: string, days: number, needDays: number, ready: string };
@@ -188,7 +192,6 @@ export const RESULT_SHAPE = z.object({
     over: number,
     outside: number,
     names: z.array(z.object({ ...reported, near: maybe(near) })),
-    wikidata: z.object({ weeks: number, entries: number, matched: number }),
   }),
   moreThanUsual: maybe(
     z.object({
@@ -238,10 +241,12 @@ export const RESULT_SHAPE = z.object({
         id: string,
         name: string,
         label: string,
+        semantic: string,
         before: string,
         after: string,
         day: string,
         dated: boolean,
+        ordered: boolean,
         week: number,
         state: z.enum(["step", "one_later", "disputed", "replaced"]),
         by: z.array(string),
@@ -251,7 +256,13 @@ export const RESULT_SHAPE = z.object({
       }),
     ),
     over: number,
-    leftOut: z.object({ small: number, unconfirmed: number, outside: number }),
+    leftOut: z.object({
+      small: number,
+      uncompared: number,
+      past: number,
+      unconfirmed: number,
+      outside: number,
+    }),
     proof: z.object({
       nights: number,
       shown: number,
@@ -317,9 +328,7 @@ export const RESULT_SHAPE = z.object({
     ),
     over: number,
     above: z.object({
-      rows: z.array(
-        z.object({ id: string, name: string, steady: number, before, moreRead: boolean }),
-      ),
+      rows: z.array(z.object({ id: string, name: string, steady: number, before })),
       over: number,
     }),
   }),
@@ -350,11 +359,25 @@ export const RESULT_SHAPE = z.object({
       z.object({ id: z.literal("more_than_usual"), ...verdict, gate: string, began: string }),
       z.object({ id: z.literal("sides"), ...known }),
       z.object({ id: z.literal("spreading"), ...partDays }),
+      z.object({
+        id: z.literal("wikidata"),
+        weeks: number,
+        entries: number,
+        matched: maybe(number),
+      }),
     ]),
   ),
   rows: z.array(
-    z.object({ from: string, entries: number, reported: number, firsts: number, figures: number }),
+    z.object({
+      from: string,
+      entries: number,
+      reported: number,
+      firsts: number,
+      users: number,
+      figures: number,
+    }),
   ),
+  unread: z.array(z.enum(OPTIONAL_READS)),
   networks: z.enum(["read", "unread"]),
 });
 

@@ -1,7 +1,8 @@
-import { INVISIBLE } from "@/entities/dispatch/injection-scan";
+import { INVISIBLE, suspectVoice } from "@/entities/dispatch/injection-scan";
 import { UNTRUSTED_RULE, untrusted } from "@/entities/dispatch/untrusted-text";
 import { catalogNames } from "./catalog-names";
 import { cleanReading } from "./claim-reading";
+import { ANALYST_SOURCE } from "./claim-review";
 import { ENTAILMENT_INSTRUCTION } from "./entailment-instruction";
 import { readerStance } from "./entailment-verdict";
 import type {
@@ -96,17 +97,48 @@ export function readingOrder<T extends { again: boolean }>(
   ];
 }
 
+/** Whether a model may have extracted the claim. A heuristic or reference claim names no model. */
+export const isAiExtracted = (c: Pick<SpecClaim, "extractionEngine">): boolean =>
+  c.extractionEngine !== "heuristic" && c.extractionEngine !== "reference";
+
+/** Neither an analyst's claim nor one without a post to read it against. */
+export const isMachineClaim = (c: Pick<SpecClaim, "source" | "extractionEngine">): boolean =>
+  c.source !== ANALYST_SOURCE && c.extractionEngine !== "analyst";
+
+/**
+ * A claim the checks verified that the second reader reads. All a reading can give one is a hold, so
+ * one that could never be held is not read.
+ */
+export const readsVerified = (c: SpecClaim): boolean =>
+  !!c.id &&
+  !!c.sourceId &&
+  isMachineClaim(c) &&
+  c.verification?.state === "verified" &&
+  c.extractionEngine !== "reference" &&
+  !c.review &&
+  !c.autoCorrection?.applied &&
+  (!!c.model || !isAiExtracted(c)) &&
+  !suspectVoice(c);
+
 /**
  * The posts of confirmed claims in the order they are read, which is after everything that waits for
- * a reader. The newest first, and before them those with a claim in `contested`: a figure in doubt is
- * where a hold tells a reader most. Nothing else moves, and an empty set leaves the newest first.
+ * a reader. Two rows taken in turn, each with its newest first: the posts with no claim in
+ * `contested`, and those with one, since a figure in doubt is where a hold tells a reader most. Taken
+ * all before the others they held every new value back for two days or more (77 of 521 due posts on
+ * 2026-12-31, about 33 read in 20 hours). An empty set leaves the newest first.
  */
 export const confirmedOrder = <T extends { at: number; due: readonly { claim: { id: string } }[] }>(
   posts: readonly T[],
   contested: ReadonlySet<string>,
 ): T[] => {
-  const first = (p: T) => Number(p.due.some((t) => contested.has(t.claim.id)));
-  return [...posts].sort((a, b) => first(b) - first(a) || b.at - a.at);
+  const newest = [...posts].sort((a, b) => b.at - a.at);
+  const inDoubt = (p: T) => p.due.some((t) => contested.has(t.claim.id));
+  const doubted = newest.filter(inDoubt);
+  const others = newest.filter((p) => !inDoubt(p));
+  return Array.from({ length: Math.max(doubted.length, others.length) }, (_, i) => [
+    ...others.slice(i, i + 1),
+    ...doubted.slice(i, i + 1),
+  ]).flat();
 };
 
 /**

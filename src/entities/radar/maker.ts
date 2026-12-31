@@ -1,10 +1,12 @@
 import { isReferenceClaim } from "@/entities/briefing/reference";
 import { figureStanding, type FigureStanding } from "@/entities/drone/capabilities";
-import { SAME_FIGURE, readFigure, type Consensus } from "@/entities/drone/consensus";
+import { outletName } from "@/entities/briefing/outlets";
+import { readFigure, type Consensus } from "@/entities/drone/consensus";
 import { HEADLINE_MEASURES, inCatalogueScope } from "@/entities/drone/headline-count";
 import { isoDay, publishedDay } from "@/entities/drone/picture-changes";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Drone, SpecAttribute, SpecClaim } from "@/entities/drone/types";
+import { unconfirmedReason } from "@/entities/drone/unconfirmed-reason";
 import { clusterObservations } from "@/entities/drone/verification-sources";
 import {
   claimInterest,
@@ -14,22 +16,19 @@ import {
   type SourceProfile,
 } from "@/entities/source/source-interest";
 import type { MonitoredSource } from "@/entities/source/types";
-import { apart, outletName } from "./figures";
+import { ROUNDING, apart, comparable, figureKey } from "./figures";
 
 /**
  * Headline figures where two parties each state a value and the two are not the same: further apart than
- * two sources may be without disagreeing (`far`), or only more than two may round apart. With the first
- * alone the list had one row on 31 December 2026, and that one was a misreading. The parties are the maker and everybody else, and, once the source behind
- * enough claims has a known kind and side, Russian against Ukrainian sources and official against
+ * two sources may round. Those with both sides confirmed come first: where one is not, the difference is
+ * more likely a misreading of ours. The parties are the maker and everybody else, and, once the source
+ * behind enough claims has a known kind and side, Russian against Ukrainian sources and official against
  * independent ones. It stands for as long as they differ, so it is no list of the week. Pure.
  */
 
 /** The share of claims whose source has a known kind and side that the other groupings wait for. */
 export const KNOWN_SHARE = 0.6;
 export const MAX_SPLIT = 15;
-
-/** Two values of one figure, as the consensus takes them: within what two sources may round apart. */
-const ROUNDING = { rel: SAME_FIGURE, abs: 0 };
 
 /** What one party states, read as the catalogue reads a figure, from that party's claims alone. */
 export interface Party {
@@ -40,14 +39,18 @@ export interface Party {
   /** Separate outlets that give it, and those of the party that give any value. */
   sources: number;
   of: number;
+  /** Why an unconfirmed value is: part of a sentence, in the words of the claim's own record. */
+  why?: string;
 }
 
 export interface SplitRow {
-  /** The entry and the attribute. */
+  /** `figureKey`. */
   key: string;
   id: string;
   name: string;
+  /** As the attribute is stored, in the language of its report. */
   label: string;
+  semantic: string;
   one: Party;
   other: Party;
   /** Further apart than two sources may be without disagreeing. */
@@ -65,8 +68,12 @@ export interface SplitRow {
 export interface Split {
   rows: SplitRow[];
   over: number;
+  /** Of `over`, those with both sides confirmed. */
+  confirmed: number;
   /** Headline figures on which both parties state a value. */
   figures: number;
+  /** Of those, the ones that could not be compared: a side without a number, or in another unit. */
+  uncompared: number;
 }
 
 export interface Known {
@@ -126,9 +133,14 @@ export function* whoSays(input: WhoSaysInput): Generator<void, WhoSays> {
   const named = (c: SpecClaim, d: Drone) =>
     sourceInterest(profileOfClaim(c, profiles), { ...d, origin: "??" }) === "own_side";
 
-  function* split(of: (c: SpecClaim, d: Drone) => Side): Generator<void, Split> {
+  function* split(
+    of: (c: SpecClaim, d: Drone) => Side,
+    /** The entry's maker, when the first party goes by another name. */
+    makerBeside?: (own: readonly SpecClaim[], d: Drone) => string | undefined,
+  ): Generator<void, Split> {
     const rows: SplitRow[] = [];
     let figures = 0;
+    let uncompared = 0;
     for (const [i, d] of view.entries()) {
       if (i % STEP_SYSTEMS === STEP_SYSTEMS - 1) yield;
       if (!inCatalogueScope(d)) continue;
@@ -143,27 +155,35 @@ export function* whoSays(input: WhoSaysInput): Generator<void, WhoSays> {
         const [one, other] = [said.one, said.other].map((c) => partyOf(spec, c, networks));
         if (!one || !other) continue;
         figures++;
+        if (!comparable(one.figure, other.figure)) uncompared++;
         if (!apart(spec, one.figure, other.figure, ROUNDING)) continue;
-        rows.push(rowOf(d, spec, one, other, input.publishedAt));
+        const entryMaker = makerBeside?.(said.one, d);
+        rows.push({
+          ...rowOf(d, spec, one, other, input.publishedAt),
+          ...(entryMaker ? { entryMaker } : {}),
+        });
       }
     }
     rows.sort(
       (a, b) =>
-        Number(b.far) - Number(a.far) ||
         Number(bothConfirmed(b)) - Number(bothConfirmed(a)) ||
+        Number(b.far) - Number(a.far) ||
         b.since.localeCompare(a.since) ||
         a.key.localeCompare(b.key),
     );
-    return { rows: rows.slice(0, MAX_SPLIT), over: rows.length, figures };
+    return {
+      rows: rows.slice(0, MAX_SPLIT),
+      over: rows.length,
+      confirmed: rows.filter(bothConfirmed).length,
+      figures,
+      uncompared,
+    };
   }
 
-  const maker = yield* split((c, d) => (isMaker(c, d) ? "one" : "other"));
-  for (const r of maker.rows) {
-    const d = view.find((x) => x.id === r.id)!;
-    const spec = d.specs.find((s) => `${d.id}|${s.key}` === r.key)!;
-    const own = reported(spec.claims).filter((c) => isMaker(c, d));
-    if (d.manufacturer && !own.some((c) => named(c, d))) r.entryMaker = d.manufacturer;
-  }
+  const maker = yield* split(
+    (c, d) => (isMaker(c, d) ? "one" : "other"),
+    (own, d) => (own.some((c) => named(c, d)) ? undefined : d.manufacturer),
+  );
   yield;
   const list: WhoSays = { maker, known: { claims, known, need: KNOWN_SHARE } };
   if (!isKnown(list.known)) return list;
@@ -200,15 +220,18 @@ function partyOf(
   const same = sources.filter((s) => s.gives === "figure");
   const giving = (same.length ? same : sources).flatMap((s) => s.speaking);
   const separate = (of: readonly SpecClaim[]) => clusterObservations(of, { networks }).length;
+  const standing = figureStanding(mine, figure);
+  const why = standing === "unconfirmed" && unconfirmedReason({ claims: giving })?.why;
   return {
     figure,
     giving,
     party: {
       value: figure.display,
-      standing: figureStanding(mine, figure),
-      by: [...new Set(giving.map(outletName))].slice(0, 3),
+      standing,
+      by: [...new Set(giving.map((c) => outletName(c.source)))].slice(0, 3),
       sources: separate(giving),
       of: separate(sources.flatMap((s) => s.claims)),
+      ...(why ? { why } : {}),
     },
   };
 }
@@ -235,11 +258,13 @@ function rowOf(
         undefined,
       ),
   );
+  const since = firsts.reduce((a, b) => (a && b && b.day > a.day ? b : (a ?? b)));
   return {
-    key: `${d.id}|${spec.key}`,
+    key: figureKey(d, spec),
     id: d.id,
     name: d.name,
     label: spec.label,
+    semantic: attributeSemantic(spec),
     one: one.party,
     other: other.party,
     far: apart(spec, one.figure, other.figure),
@@ -249,11 +274,7 @@ function rowOf(
       disputed: figure.disputed,
     },
     shows: isOne && isOther ? "both" : isOne ? "one" : isOther ? "other" : "neither",
-    since:
-      firsts
-        .map((f) => f?.day ?? "")
-        .sort()
-        .at(-1) ?? "",
-    dated: firsts.every((f) => f?.dated),
+    since: since?.day ?? "",
+    dated: !!since?.dated,
   };
 }

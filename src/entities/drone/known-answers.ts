@@ -28,7 +28,7 @@ export const KNOWN_ANSWER_KIND = "known_answer";
 export const KNOWN_ANSWERS_ENOUGH = 150;
 
 /** What the reader is asked an answer's figure as. A measure without a plain name is left out. */
-const LABEL: Readonly<Record<string, string>> = {
+export const MEASURE_NAME: Readonly<Record<string, string>> = {
   "range.max": "Range",
   "range.link": "Control link range",
   "range.detection": "Detection range",
@@ -79,7 +79,7 @@ export function knownAnswers(posts: readonly KnownPost[]): KnownAnswer[] {
   for (const post of posts)
     for (const e of post.expect) {
       const system = e.system ?? (post.expectNames?.length === 1 ? post.expectNames[0] : undefined);
-      const attribute = LABEL[e.semantic];
+      const attribute = MEASURE_NAME[e.semantic];
       if (!system || !attribute) continue;
       const value = `${e.value}${e.unit ? ` ${e.unit}` : ""}`;
       const id = `known:${textHash(post.text)}:${textHash(`${system}|${e.semantic}|${value}`)}`;
