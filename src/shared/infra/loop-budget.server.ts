@@ -26,7 +26,7 @@ interface RawCeiling {
 const READERS: RawCeiling = {
   env: "VERIFIER_DAILY_OUTPUT_TOKENS",
   fallback: 800_000,
-  counted: ["verifier", "challenger", "controls", "identity", "jury", "relevance"],
+  counted: ["verifier", "challenger", "controls", "identity", "jury", "relevance", "figure_kind"],
 };
 
 const RAW = {

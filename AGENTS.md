@@ -134,6 +134,11 @@ only ever saw the newest 3,000 posts, so 11,681 older ones never got their turn.
    83.0 to 86.1 % right (127 and 125 read, weighted by rule; the gain is 0.6 to 6.3 points). That sample
    leans on the rare rules and a stricter reading, so do not compare its level with the 8.5 % above; it was
    also measured before that vote was closed, which holds 12 more values.
+   The wording rules still miss most figures of one occasion or a plan: 33 of 523 confirmed headline figures read
+   blind on 2026-12-31. Since then a reader is asked that by itself (`verification:kind`, switch `figure_kind`,
+   `src/entities/drone/figure-kind.ts`) and what it finds is held as unconfirmed, on a record earned on 142 known
+   properties. Tried on that day's figures, each read by a family that did not extract it, it holds 97 to 104 of
+   2,013, about 6 % of them wrongly.
 2. **External answers**: Wikidata is built: the loop `evaluation:external` (switch
    `external_answers`, `src/shared/infra/evaluation/external-answers.ts`) turns a catalogue figure
    that a matching Wikidata item also states into a known answer (`eval_corpus` with origin

@@ -70,7 +70,9 @@ for (`ABOUT_THE_FIGURE` and `VOTE_CLOSED` in `entities/drone/claim-review.ts`); 
 where its true controls give it an objection vote, and "not found" never does. A verified claim it
 contradicts, quoting the post, is held as unconfirmed and stays counted, where its model family has
 earned that on known answers (`entities/drone/reader-hold.ts`, `entities/drone/known-answers.ts`,
-switch `reader_hold`). A new reader of consensus
+switch `reader_hold`). A confirmed headline figure that a reader finds to be one occasion's or a plan's is
+held the same way, on a record earned on figures whose kind is known (`entities/drone/figure-kind.ts`, switch
+`figure_kind`). A new reader of consensus
 earns its say from machine evidence - controls, survival in the ledger, invariants - never from a
 person's sample, and the UI says what it acts on.
 

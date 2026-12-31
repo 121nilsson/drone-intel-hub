@@ -22,6 +22,7 @@ import { forgetIncidents } from "@/shared/infra/incidents/use-incidents";
 import { undoArchiveLook } from "@/shared/infra/ingest/archive-look.functions";
 import { undoDatedPages } from "@/shared/infra/ingest/page-dates.functions";
 import { undoMakerQuote } from "@/shared/infra/identity/maker-quotes.functions";
+import { releaseFigureKind } from "@/shared/infra/verification/figure-kind.functions";
 import { releaseReaderHold } from "@/shared/infra/verification/reader-hold.functions";
 import { fetchAutonomy } from "@/shared/infra/evaluation/evaluation.functions";
 import { useDrones, useSources, useSystemNames } from "@/shared/infra/use-services";
@@ -685,6 +686,14 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             question="Take the hold off this value? It is confirmed again, and is not held again unless the value or its report is read anew."
             taken="Taken back. The value is confirmed when a page is next opened."
             run={() => releaseReaderHold({ data: { target: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "figure_kind_held" && !e.reversedBy && (
+          <TakeBack
+            question="Take the hold off this value? It is confirmed again, and is not held again unless the value or its report is read anew."
+            taken="Taken back. The value is confirmed when a page is next opened."
+            run={() => releaseFigureKind({ data: { target: e.targetId } })}
             onDone={onReleased}
           />
         )}

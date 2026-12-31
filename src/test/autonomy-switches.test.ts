@@ -81,6 +81,7 @@ describe("autonomy switch definitions", () => {
       "degraded_reread",
       "external_answers",
       "extraction_hints",
+      "figure_kind",
       "gap_collection",
       "identity_autoapply",
       "identity_duplicate_jury",
@@ -178,6 +179,7 @@ describe("scheduled jobs and their switches", () => {
       "verification:ai",
       "verification:challenge",
       "verification:controls",
+      "verification:kind",
       "verification:paths",
       "verification:rejudge",
     ]);

@@ -177,7 +177,7 @@ const decoded = (s: string) =>
  *
  * For the second reader's quote only. The extractor's quote is checked by `fold` as before.
  */
-const foldQuote = (s: string) =>
+export const foldQuote = (s: string) =>
   fold(
     // Before fold: NFKC takes ´ and ″ apart into other characters.
     decoded(s)

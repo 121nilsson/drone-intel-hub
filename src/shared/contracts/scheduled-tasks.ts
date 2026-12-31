@@ -282,6 +282,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "ai_verifier",
   },
   {
+    name: "verification:kind",
+    cron: "5 * * * *",
+    label: "What a figure is said of",
+    every: "hourly at :05",
+    does: "Asks a model of another family than every one that extracted a confirmed headline figure (range, speed, endurance, load, weight, size, altitude) what the report says it of: what the system can do, one occasion (\"hit a target more than 80 km away\"), or a plan or requirement. Reads the start of the report and the part around the figure, newest reports first, up to 100 figures a run, each once per version of the question or change of the figure or its report. An occasion or a plan, with a passage found in the report, is held as unconfirmed: shown, and counted while nothing else in the attribute is confirmed. At most 20 new holds a run, each with an undo on the Ledger page. It confirms nothing. Before that it puts up to 60 figures whose kind is known to the readers, until each model family has answered them all: a family holds only once nearly all known properties are asked and it takes at most 5 % of them for something else, with 95 % confidence, and its holds are released when it does not. A hold also ends when the figure is read again and is a property. The figures take at most half of the readers' share of the day's output.",
+    switch: "figure_kind",
+  },
+  {
     name: "verification:challenge",
     cron: "40 * * * *",
     label: "Challenger",

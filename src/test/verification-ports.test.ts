@@ -272,6 +272,7 @@ describe("verifier controls over the VerificationRepo port", () => {
       "identity",
       "jury",
       "relevance",
+      "figure_kind",
     ]);
   });
 

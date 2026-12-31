@@ -5,13 +5,14 @@ import {
   fromImage,
   heldForItsFigure,
   isSearchOnly,
+  kindHolds,
   readerHolds,
   voteClosed,
   waitsForKnownOutlet,
 } from "./claim-review";
 import { readerStance } from "./entailment-verdict";
 import { withoutReport } from "./starting-data";
-import type { SpecAttribute, SpecClaim, VerificationCheck } from "./types";
+import type { FigureKind, SpecAttribute, SpecClaim, VerificationCheck } from "./types";
 import { effectiveVerdict } from "./verification-check";
 
 /**
@@ -125,6 +126,12 @@ const READER_SAID: Partial<Record<NonNullable<ReturnType<typeof readerStance>>, 
   uncertain: "the second reader could not tell",
 };
 
+/** What a reader found a held figure to be said of (figure-kind.ts). */
+export const KIND_SAID: Partial<Record<FigureKind, string>> = {
+  event: "the report tells of one occasion, not what the system can do",
+  plan: "the report states a plan or a requirement, not what the system can do today",
+};
+
 function waitOf(claim: SpecClaim, undecided: readonly VerificationCheck[]) {
   // No reader is shown a claim without a post, and starting data has none.
   if (withoutReport(claim) || !claim.sourceId) return { waitsFor: "new_report" as const };
@@ -170,6 +177,7 @@ export function claimReason(claim: SpecClaim): UnconfirmedReason | undefined {
       why: "found by our own search, on a site the system does not follow",
       waitsFor: "known_outlet",
     };
+  if (kindHolds(claim)) return { why: KIND_SAID[claim.figureKind!.kind]!, waitsFor: "new_report" };
   if (readerHolds(claim))
     return {
       why: "the second reader says the report gives something else",

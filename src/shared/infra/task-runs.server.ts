@@ -56,5 +56,6 @@ export {
   shadowOutcome,
   entailmentOutcome,
   controlsOutcome,
+  figureKindOutcome,
   rulesOutcome,
 } from "./task-outcomes-checks.server";

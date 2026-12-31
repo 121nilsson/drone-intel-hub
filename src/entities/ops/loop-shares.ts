@@ -48,7 +48,15 @@ export const LOOP_SHARES = [
   {
     id: "readers",
     name: "Second reader and its checks",
-    purposes: ["entailment", "controls", "challenge", "jury", "relevance", "spec_key"],
+    purposes: [
+      "entailment",
+      "controls",
+      "challenge",
+      "jury",
+      "relevance",
+      "spec_key",
+      "figure_kind",
+    ],
     percent: 16,
     stops: `${NEXT_PROVIDER}; the jury, whose models are fixed, waits.`,
   },

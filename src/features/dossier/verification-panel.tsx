@@ -1,4 +1,10 @@
-import { readerHolds, readerObjects, readerVouches } from "@/entities/drone/claim-review";
+import {
+  kindHolds,
+  readerHolds,
+  readerObjects,
+  readerVouches,
+} from "@/entities/drone/claim-review";
+import { KIND_SAID } from "@/entities/drone/unconfirmed-reason";
 import type { ClaimVerification, SpecClaim } from "@/entities/drone/types";
 import { heldPathOf, isPassPathRule, PASS_PATH_INFO } from "@/entities/drone/verifier-paths";
 import { Tag, Eyebrow } from "@/shared/ui/primitives";
@@ -24,6 +30,20 @@ function ReaderLine({ claim }: { claim: SpecClaim }) {
           ? "Contradicted by the second reader, so the value is unconfirmed although the checks passed it"
           : `Second reader: ${e.verdict.replace("_", " ")}${readerVouches(claim) ? " (confirms the claim)" : ""}`}
       {e.span && <span className="text-muted-foreground"> — &ldquo;{e.span}&rdquo;</span>}
+    </p>
+  );
+}
+
+/** What a reader found the figure to be said of, when that is no property of the system. */
+function KindLine({ claim }: { claim: SpecClaim }) {
+  const k = claim.figureKind;
+  const said = k && KIND_SAID[k.kind];
+  if (!said) return null;
+  const held = kindHolds(claim);
+  return (
+    <p className={`mt-2 text-xs ${held ? "text-destructive" : "text-muted-foreground"}`}>
+      {`A reader found that ${said}${held ? ", so the value is unconfirmed" : k.releasedAt ? "; the hold was taken back" : ""}`}
+      {k.span && <span className="text-muted-foreground"> — &ldquo;{k.span}&rdquo;</span>}
     </p>
   );
 }
@@ -101,6 +121,7 @@ export function VerificationPanel({
         ))}
       </ul>
       {claim && <ReaderLine claim={claim} />}
+      {claim && <KindLine claim={claim} />}
       <p className="mt-1 font-mono text-[10px] text-muted-foreground">
         {verification.verifierVersion} · {verification.at.slice(0, 10)}
       </p>

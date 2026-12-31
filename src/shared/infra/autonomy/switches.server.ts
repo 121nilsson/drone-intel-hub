@@ -178,6 +178,12 @@ export const AUTONOMY_SWITCHES = {
     description:
       'Lets the second reader hold a value the deterministic checks verified. When a reader independent of the extractor says "contradicted" and quotes the post, the value is shown as unconfirmed; it is never taken out, and it still counts while nothing else in the attribute is confirmed. Only a model family whose false objections on known answers (the git corpus and Wikidata\'s) are at most 5 % with 95 % confidence may hold. At most 10 new holds a run, fewer until earlier ones have stood. A hold is released when its reading or the verdict changes, when the family proves over budget, or by the owner on the Ledger page. Off releases every hold on the next run, and the reader no longer reads verified values. Those releases count as holds taken back, so after more than a few the loop holds nothing for a week once it is on again.',
   },
+  figure_kind: {
+    env: "FIGURE_KIND",
+    default: true,
+    description:
+      'Lets a reader say what a confirmed headline figure is said of. The other checks ask whether the report states the figure; it does for "hit a target more than 80 km away", and that is not the system\'s range. A model of another family than every one that extracted the figure reads the part of the report around it and answers: what the system can do, one occasion, or a plan or requirement. The last two, with a passage from the report, are held as unconfirmed: shown, and counted while nothing else in the attribute is confirmed. It confirms nothing. A model family may hold only while it takes at most 5 % of known properties for something else, with 95 % confidence, on figures read apart from the catalogue. At most 20 new holds a run, fewer until earlier ones have stood. A hold is released when the figure is read again and is a property, when the record of its family does not keep to the budget, or by the owner on the Ledger page. Off reads nothing and releases every hold on the next run, which counts as holds taken back: after more than a few, the loop holds nothing for a week once it is on again.',
+  },
   ai_challenger: {
     env: "AI_CHALLENGER",
     default: true,

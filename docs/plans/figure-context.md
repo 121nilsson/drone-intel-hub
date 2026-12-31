@@ -1,6 +1,6 @@
 # What a figure is true of
 
-Written 2026-12-29. Steps 1, 2, 3a and 5 are built, and most of 4a. The owner decides when each of the others starts. It joins three drafts, this one and two
+Written 2026-12-29. Steps 1, 2, 3a, 4a and 5 are built. The owner decides when each of the others starts. It joins three drafts, this one and two
 by other agents, after their claims were checked against the code and the live database. The steps were
 revised after three reviews; what they changed is listed further down.
 
@@ -281,7 +281,29 @@ leave the figure unconfirmed and the page says "the report describes one flight"
 
 **Built 2026-12-30 with `deterministic-38`, by other work:** no vote lifts `one_flight`, which now reads speed and altitude
 too, and a new rule, `attribute_words.planned_figure`, holds a figure the words beside it call planned. The wide `plan` can still
-be voted past. Its own measure is in AGENTS.md, item 1. Left of this step: what the rules miss, counted as below.
+be voted past. Its own measure is in AGENTS.md, item 1.
+
+**The rest, built 2026-12-31: a reader is asked what the figure is said of** (`src/entities/drone/figure-kind.ts`, hourly
+job `verification:kind`, switch `figure_kind`). The rules miss most of them. 523 of the 2,062 confirmed headline
+figures, in 242 posts that no earlier sample or rule had used, were read by readers who did not see the output:
+33 are one occasion or a plan (6.3 %), and the rules had held 8 others in the same posts. They are worded in too many ways for a word
+list ("hit a target at a range of more than 80 kilometres", "is planned to carry", "the 1,000-nautical-mile target").
+
+- _The question_ was written once and not tuned on what scores it. DeepSeek found 15 of 19 on the earlier test
+  sample and 15 of the 19 that the blind readers had found here; it took 2 of 112 and 1 of 142 properties for something else, GLM 3 and 1.
+- _The gate_ is 174 figures with their text (`src/shared/infra/verification/figure-kind-cases.json`): 142 properties, 17 of
+  them picked for being hard, and 32 occasions and plans. Only the properties decide. 13 of the 32 are there because a
+  reader flagged them first, so how many it "saw" flatters it and gates nothing.
+- _What it holds._ Both readers were tried on the confirmed headline figures. DeepSeek alone holds 100 of 2,062, and
+  95 of them are one occasion or a plan when read with their passages (the author, not blind); the others are Molniya's "up to 30 km", the
+  Kh-101's 200 kg of explosive, the FP-5's warhead, a design figure of Nocturn's and one that can be read either way. On the 1,539
+  outside the 242 posts GLM holds 88 where DeepSeek holds 66, 62 the same. The 26 more are nearly all plans; 5 are not
+  (three on Sapsan's 280 km, one on FP-2's 700 km, one on Molniya's altitude).
+- _As the loop reads them_, never by a family that extracted the figure: 97 to 104 of the 2,013 it may ask about, by
+  which reader has the better record. 36 to 44 of 1,005 headline figures lose their only confirmed value, and 21 to 25 of
+  503 systems their only confirmed headline figure (UX2's record speed, ERAM's required range).
+- _What it does not see:_ about one plan in three, mostly those the text calls planned far from the figure, and the 55
+  confirmed figures with no extracting model on record, which it is not asked about.
 
 The plan was: `one_flight` goes among the rules no vote lifts, and is widened to speed, distance flown and engagement range.
 `plan` follows when it reads the words beside the figure and not anywhere in the sentence. Its hits are
@@ -300,8 +322,8 @@ Under 10 of a kind is written as "not known".
 
 **If the rules miss most events:** the second reader is asked the kind as a question of its own, only for
 confirmed headline figures. Not in the reading it does now: a new instruction is a new `ENTAILMENT_VERSION`, which
-asks the whole archive again and drops every control its votes rest on. The gate is real events read by hand,
-since it passes all 100 constructed ones and none of the real.
+asks the whole archive again and drops every control its votes rest on. The gate is real figures read by hand,
+since it passes all 100 constructed events and none of the real. This is what was built.
 
 **Expected move:** up to 6 of the 17 wrong in the sample of 200, so from 8.5 % towards 5.5 %. Up to 88 claims lose a
 confirmation that the vote gave, and some systems a headline figure that was never one. Both are counted
@@ -383,7 +405,7 @@ and a reason of their own for 3a, two readers, a record that closes the vote aga
 without `earlier`, and how step 5 reads a date. Not taken:
 
 - A subject test for the other name. It places 31 of 349, and 2 of the 4 it fails among the 50 are right.
-- Gating the kind of event on the `one_off` controls, or asking it in the present reading. See 4a.
+- Gating the kind of event on the `one_off` controls, or asking it in the present reading. See 4a, which gates it on real figures.
 - "7 of 17" for 4a: it is 6. Sea Dart's other size is a `fit`, and the attribute's own label names the size.
 
 ## Taken from the other drafts, and not
