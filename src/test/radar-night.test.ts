@@ -3,6 +3,7 @@ import type { RawDispatch } from "@/entities/dispatch/types";
 import { SEED_DRONES } from "@/entities/drone/seed";
 import type { Drone } from "@/entities/drone/types";
 import type { Check, CheckId } from "@/entities/radar/checks";
+import { standingOf } from "@/entities/radar/most-reported";
 import { readRadarResult, type RadarResult } from "@/entities/radar/result";
 import type { MonitoredSource } from "@/entities/source/types";
 import { RADAR_SCAN_TIME } from "@/shared/contracts/radar";
@@ -180,6 +181,79 @@ describe("Most reported", () => {
   });
 });
 
+describe("the systems above the four weeks before", () => {
+  const known = ["a", "b", "c", "d", "e", "f"];
+  /** Every known outlet gives a post in each week before, on something else. */
+  const background = [1, 2, 3, 4, 5].flatMap((week) =>
+    known.map((o) => post(o, week, { droneIds: ["y"] })),
+  );
+  const on = (id: string, outlets: string[], week = 0) =>
+    outlets.map((o) => post(o, week, { droneIds: [id] }));
+
+  it("are found without the outlets new to us, over every system and not only those shown", async () => {
+    const many = Array.from({ length: 16 }, (_, i) => `s${i}`);
+    start(
+      [
+        ...background,
+        ...on("risen", ["a", "b", "c", "d"]),
+        ...on("risen", ["a"], 2),
+        // Six outlets, of which four are new: two is not above the three of a week before.
+        ...on("read", ["a", "b", "n1", "n2", "n3", "n4"]),
+        ...on("read", ["a", "b", "c"], 1),
+        ...on("same", ["a", "b", "c"]),
+        ...on("same", ["a", "b", "c"], 4),
+        ...on("young", ["a", "b", "c"]),
+        ...many.flatMap((id) => [...on(id, known), ...on(id, known, 3)]),
+      ],
+      [
+        ...["risen", "read", "same", "y", ...many].map((id) => entry(id)),
+        entry("young", { createdAt: at(1) }),
+      ],
+    );
+    const { mostReported } = await scan();
+    expect(mostReported.rows.map((r) => r.id)).not.toContain("risen");
+    expect(mostReported.above).toEqual({
+      over: 1,
+      rows: [
+        {
+          id: "risen",
+          name: "risen",
+          steady: 4,
+          before: { weeks: 4, min: 0, max: 1 },
+          moreRead: false,
+        },
+      ],
+    });
+  });
+
+  it("keep the outlets that remain grouped as the level groups them", async () => {
+    const contentHash = "ffffffffffffffff";
+    start(
+      [
+        ...background,
+        post("a", 0, { contentHash }),
+        post("b", 0, { contentHash }),
+        post("c", 0),
+        post("n1", 0),
+      ],
+      [entry("x"), entry("y")],
+    );
+    const row = reported(await scan())!;
+    // Not three less one: a and b carry one text.
+    expect([row.level.sources, row.steady]).toEqual([3, 2]);
+    expect(row.weekly).toEqual([0, 0, 0, 0]);
+  });
+
+  it("stand in one of four groups", () => {
+    const standing = (sources: number, steady: number, max: number, weeks = 4) =>
+      standingOf({ level: { sources }, steady, before: { weeks, min: 0, max } });
+    expect(standing(6, 4, 3)).toBe("above");
+    expect(standing(6, 3, 3)).toBe("above_with_new");
+    expect(standing(3, 3, 3)).toBe("not_above");
+    expect(standing(9, 9, 0, 3)).toBe("too_new");
+  });
+});
+
 describe("what happens to a post", () => {
   it("leaves one collected late, undated, or found by our own search beside the level", async () => {
     start(
@@ -251,6 +325,20 @@ describe("what happens to a post", () => {
     expect(reported(await scan())!.before.max).toBe(3);
   });
 
+  it("gives a late filing on a backfilled post the same time as on one recorded live", async () => {
+    // Recorded in the first run, so it does not say when it was read; its filing does.
+    const queued = post("d", 1, { outcome: "queued" });
+    start([...three(0), ...three(1), queued, post("a", 5)], [entry("x")]);
+    await scan(NOW - DAY);
+    archive.candidates.push({
+      id: "c",
+      dispatchId: queued.id,
+      status: "merged",
+      resolvedInto: "x",
+    });
+    expect(reported(await scan())!.before.max).toBe(3);
+  });
+
   it("counts a post once that names two entries merged since", async () => {
     start(three(0, { droneIds: ["x", "y"] }), [entry("x"), entry("y")]);
     expect((await scan()).mostReported.rows).toHaveLength(2);
@@ -283,8 +371,53 @@ describe("other explanations", () => {
       );
       return check(reported(await scan())!.checks, "more_volume");
     };
-    expect(await volume(17)).toMatchObject({ value: "explains", n: 20, m: 4 });
+    // One post in four over the weeks before: three in twenty is less, three in six is more.
+    expect(await volume(17)).toEqual({
+      id: "more_volume",
+      value: "explains",
+      now: { posts: 3, of: 20 },
+      before: { posts: 1, of: 4, weeks: 4 },
+    });
     expect(await volume(3)).toMatchObject({ value: "not_seen" });
+  });
+
+  it("do not find it when one high week hides that the share rose, or when nothing rose", async () => {
+    /** Posts on x and on y, a week each, the newest first. */
+    const volume = async (x: number[], y: number[]) => {
+      const on = (id: string, counts: number[]) =>
+        counts.flatMap((count, week) =>
+          Array.from({ length: count }, (_, i) => post("abc"[i % 3]!, week, { droneIds: [id] })),
+        );
+      start([...on("x", x), ...on("y", y), post("a", 5)], [entry("x"), entry("y")]);
+      return check(reported(await scan())!.checks, "more_volume");
+    };
+    // FP-5 in the week of 22 December 2026: under its share of one week, over that of the others.
+    expect(await volume([19, 15, 0, 2, 7], [400, 100, 300, 300, 300])).toMatchObject({
+      value: "not_seen",
+      now: { posts: 19, of: 419 },
+      before: { posts: 24, of: 1024, weeks: 4 },
+    });
+    // Patriot: fewer posts than before though more was read.
+    expect(await volume([21, 29, 41, 25, 21], [600, 300, 300, 300, 300])).toMatchObject({
+      value: "not_seen",
+      now: { posts: 21 },
+      before: { posts: 116 },
+    });
+  });
+
+  it("call the events past when every post that dates one looks back", async () => {
+    const posts = three(0);
+    const old = (id: string, date: string, i: number) => ({
+      id,
+      kind: "strike" as const,
+      date,
+      sources: [{ source: "s", sourceId: posts[i]!.id, evidence: "e", date }],
+    });
+    const reportedEvents = [old("1", "2026-05-01", 0), old("2", "2026-08-01", 0)];
+    start(posts, [entry("x", { reportedEvents })]);
+    expect(reported(await scan())!.events).toBe("past");
+    drones = [entry("x", { reportedEvents: [...reportedEvents, old("3", "2027-03-27", 1)] })];
+    expect(reported(await scan())!.events).toBe("several");
   });
 
   it("cannot tell a one-sided row from a mixed one while sides are unknown", async () => {
@@ -405,33 +538,60 @@ describe("New entries and new names", () => {
   });
 });
 
-describe("Missing and looked for", () => {
-  it("lists the week's systems without a confirmed figure, with what searching gave", async () => {
-    start(three(0, { droneIds: ["x", "y"] }), [entry("x"), entry("y")]);
-    const searched = {
-      id: "e1",
-      at: at(0),
+describe("Reported, but no confirmed figure", () => {
+  it("lists the week's systems with what each search gave, one taken back apart", async () => {
+    const ids = ["x", "y", "z"];
+    const page = post("e", 0, { droneIds: [] });
+    start(
+      [...three(0, { droneIds: ids }), page],
+      ids.map((id) => entry(id)),
+    );
+    const searched = (droneId: string, day: number, stored: string[], undone = false) => ({
+      id: `${droneId}${day}`,
+      at: at(0, day),
       action: "gap_searched",
+      ...(undone ? { reversedBy: "undo" } : {}),
       after: {
-        key: "figure:y:range",
+        key: `figure:${droneId}:range`,
         kind: "missing_figure",
-        droneId: "y",
-        name: "y",
-        query: "y range km",
+        droneId,
+        name: droneId,
+        query: `${droneId} range km`,
         figure: "range",
-        stored: [],
+        stored,
       },
-    };
+    });
+    const made = [
+      searched("y", 0, []),
+      searched("y", 1, [page.id]),
+      searched("z", 0, [page.id], true),
+    ];
     setServerServices({
       radar: radar.repo,
       backend: { capabilities: { sql: true }, documents: async () => ({ load }) },
-      ledger: { byActions: async () => [searched] },
+      ledger: { byActions: async () => made },
+      // What the search for y kept: read, linked to y, and without a figure.
+      echo: {
+        collectedPosts: async () => [
+          {
+            id: page.id,
+            status: "processed",
+            droneIds: ["y"],
+            sourceName: "e",
+            createdAt: at(0, 1),
+            url: "https://example.org/y",
+          },
+        ],
+      },
     } as never);
     const { gaps } = await scan();
-    expect(gaps.over).toBe(2);
-    expect(gaps.rows.map((g) => [g.id, g.state, g.barren, g.searchedOn])).toEqual([
-      ["x", "not_searched", 0, undefined],
-      ["y", "nothing_found", 1, at(0).slice(0, 10)],
+    expect(gaps.over).toBe(3);
+    const none = { noPage: 0, noFigure: 0, unread: 0, gave: 0, takenBack: 0 };
+    const day = at(0).slice(0, 10);
+    expect(gaps.rows.map((g) => [g.id, g.state, g.searches, g.searchedOn])).toEqual([
+      ["x", "not_searched", none, undefined],
+      ["y", "searched", { ...none, noPage: 1, noFigure: 1 }, day],
+      ["z", "searched", { ...none, takenBack: 1 }, day],
     ]);
   });
 });

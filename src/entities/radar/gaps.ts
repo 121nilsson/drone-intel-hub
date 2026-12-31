@@ -1,4 +1,8 @@
-import { KEY_FIGURES, missingFigureTargets } from "@/entities/drone/collection-gaps";
+import {
+  KEY_FIGURES,
+  missingFigureTargets,
+  type GapYieldRow,
+} from "@/entities/drone/collection-gaps";
 import { HEADLINE_MEASURES } from "@/entities/drone/headline-count";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import type { Drone } from "@/entities/drone/types";
@@ -14,23 +18,40 @@ import { levelOf, type Level } from "./reports";
 
 export const MAX_GAPS = 15;
 
-/** The gap search's memory (`gapMemory`), per target key. */
-export type GapMemory = ReadonlyMap<string, { lastAt: number; barren: number }>;
+/** What the gap search has done for missing figures. */
+export interface FigureSearches {
+  /** Its own memory (`gapMemory`), per target key: what it leaves alone for now. */
+  memory: ReadonlyMap<string, { lastAt: number; barren: number }>;
+  /** Each search, and what came of it. */
+  made: readonly Pick<GapYieldRow, "droneId" | "at" | "kept" | "outcome">[];
+}
+
+/** What the searches for one system gave, each counted once. */
+export interface SearchTally {
+  /** No page it could use. */
+  noPage: number;
+  /** A page that gave no figure. */
+  noFigure: number;
+  /** A page that is not read or judged yet. */
+  unread: number;
+  /** A figure, which is not confirmed or the system would not be here. */
+  gave: number;
+  /** Taken back, whatever they gave. */
+  takenBack: number;
+}
 
 export interface GapRow {
   id: string;
   name: string;
   level: Level;
   /**
-   * one_short: it has a figure that only another report can confirm. nothing_found: none, and the
-   * searches gave nothing. searched: a search gave a post that is not read or judged yet.
-   * not_searched: the search has not come to it.
+   * one_short: it has a figure that only another report can confirm, searched for or not. searched and
+   * not_searched: it has none, and the search has come to it or not.
    */
-  state: "one_short" | "nothing_found" | "searched" | "not_searched";
+  state: "one_short" | "searched" | "not_searched";
   /** The figure looked for next, as `KEY_FIGURES` names it. */
   figure: string;
-  /** Searches in a row that gave nothing, over every figure looked for. */
-  barren: number;
+  searches: SearchTally;
   /** The day of the last search. */
   searchedOn?: string;
 }
@@ -51,7 +72,18 @@ const oneShort = (d: Pick<Drone, "specs">): boolean =>
       s.claims.some((c) => NEEDS_A_REPORT.has(claimReason(c)?.waitsFor ?? "")),
   );
 
-export function gapsOfTheWeek(ctx: ListContext, memory: GapMemory): Gaps {
+function tally(made: FigureSearches["made"]): SearchTally {
+  const t: SearchTally = { noPage: 0, noFigure: 0, unread: 0, gave: 0, takenBack: 0 };
+  for (const s of made)
+    if (s.outcome === "taken_back") t.takenBack++;
+    else if (!s.kept) t.noPage++;
+    else if (s.outcome === "not_filled") t.noFigure++;
+    else if (s.outcome === "filled") t.gave++;
+    else t.unread++;
+  return t;
+}
+
+export function gapsOfTheWeek(ctx: ListContext, { memory, made }: FigureSearches): Gaps {
   const levels = new Map(
     ctx.reports
       .systems(0)
@@ -69,25 +101,21 @@ export function gapsOfTheWeek(ctx: ListContext, memory: GapMemory): Gaps {
     const d = target.droneId ? byId.get(target.droneId) : undefined;
     const level = d && levels.get(d.id);
     if (!d || !level) return [];
-    const searches = KEY_FIGURES.flatMap((f) => memory.get(`figure:${d.id}:${f.id}`) ?? []);
-    const barren = searches.reduce((n, s) => n + s.barren, 0);
-    const lastAt = Math.max(0, ...searches.map((s) => s.lastAt));
+    const searches = made.filter((s) => s.droneId === d.id);
+    const last = searches
+      .map((s) => s.at)
+      .sort()
+      .at(-1);
     const figure = (next.get(d.id) ?? target).figure;
     return [
       {
         id: d.id,
         name: d.name,
         level,
-        state: oneShort(d)
-          ? "one_short"
-          : barren
-            ? "nothing_found"
-            : searches.length
-              ? "searched"
-              : "not_searched",
+        state: oneShort(d) ? "one_short" : searches.length ? "searched" : "not_searched",
         figure: KEY_FIGURES.find((f) => f.id === figure)?.label ?? "key figure",
-        barren,
-        ...(lastAt ? { searchedOn: new Date(lastAt).toISOString().slice(0, 10) } : {}),
+        searches: tally(searches),
+        ...(last ? { searchedOn: last.slice(0, 10) } : {}),
       },
     ];
   });

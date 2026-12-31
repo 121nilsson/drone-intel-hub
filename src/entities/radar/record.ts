@@ -25,15 +25,24 @@ const isRecorded = (s: DispatchStatus): s is RecordedStatus =>
 /**
  * What a post's date rests on. "unstamped": it has one, but its source did not say what kind, which
  * is so for every post before 2026-11-29. "collection": the adapter wrote its own clock.
- * "none": no readable date, as for every Web page.
+ * "none": no date that can be one, as for every Web page.
  */
 export type DateBasis = "published" | "declared" | "unstamped" | "collection" | "none";
+
+/** No post is dated before the Web or after this century; a feed's typo ("20226") is. */
+const [OLDEST, NEWEST] = [Date.UTC(1990, 0), Date.UTC(2100, 0)];
+
+/** When a post says it was published; undefined for a date that cannot be one. */
+function publicationTime(publishedAt: string | undefined): number | undefined {
+  const t = readTime(publishedAt);
+  return t !== undefined && t >= OLDEST && t < NEWEST ? t : undefined;
+}
 
 export function dateBasis(
   publishedAt: string | undefined,
   semantics: TimestampSemantics | undefined,
 ): DateBasis {
-  if (readTime(publishedAt) === undefined) return "none";
+  if (publicationTime(publishedAt) === undefined) return "none";
   switch (semantics) {
     case "source_published":
       return "published";
@@ -151,7 +160,7 @@ export function recordOf(
 ): RadarRecord | undefined {
   if (!isRecorded(post.status)) return undefined;
   const basis = dateBasis(post.publishedAt, post.semantics);
-  const published = basis === "collection" ? undefined : readTime(post.publishedAt);
+  const published = basis === "collection" ? undefined : publicationTime(post.publishedAt);
   const collected = Date.parse(post.collectedAt);
   // A page our own search found on a host we do not follow has no source to take it from.
   const platform = post.platform ?? (post.ownSearch ? "Web" : undefined);

@@ -3,7 +3,7 @@ import { catalogNames } from "@/entities/drone/catalog-names";
 import { inCatalogueScope } from "@/entities/drone/headline-count";
 import { phoneticKey } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
-import { checksOfNew, type Check } from "./checks";
+import { checksOfNew, withChecks, type Check } from "./checks";
 import type { ListContext } from "./most-reported";
 import { nearestName, type NearName } from "./nearest-name";
 import { splitByLevel } from "./read";
@@ -73,18 +73,21 @@ const byLevel = (a: Reported, b: Reported) =>
   b.level.posts - a.level.posts ||
   a.name.localeCompare(b.name);
 
-export function newEntries(
+/** In steps: a name is held against every name of the catalogue. */
+export function* newEntries(
   ctx: ListContext,
   posts: readonly RadarPost[],
   queued: readonly QueuedName[],
-): NewEntries {
+): Generator<void, NewEntries> {
   const over = newSystems(ctx, 0);
   const shown = over.filter(inCatalogueScope);
+  const entries: NewEntryRow[] = [];
+  for (const d of shown) {
+    entries.push(entryRow(d, ctx));
+    yield;
+  }
   return {
-    entries: shown
-      .map((d) => entryRow(d, ctx))
-      .sort(byLevel)
-      .slice(0, MAX_NEW),
+    entries: entries.sort(byLevel).slice(0, MAX_NEW),
     over: shown.length,
     outside: over.length - shown.length,
     names: namesWithoutEntry(ctx, posts, queued),
@@ -98,18 +101,16 @@ function entryRow(d: Drone, ctx: ListContext): NewEntryRow {
     catalogNames(d),
     ctx.view.filter((o) => o.id !== d.id),
   );
-  return {
-    ...row,
-    createdAt: d.createdAt,
-    ...(near ? { near } : {}),
-    checks: checksOfNew({
+  return withChecks(
+    { ...row, createdAt: d.createdAt, ...(near ? { near } : {}) },
+    checksOfNew({
       reports,
       level: row.level,
       system: d,
       named: ctx.reports.named,
       newSources: ctx.newSources(0),
     }),
-  };
+  );
 }
 
 function namesWithoutEntry(
@@ -131,11 +132,15 @@ function namesWithoutEntry(
   return [...names]
     .map(([key, n]) => {
       const { counted, beside } = splitByLevel([...n.posts.values()]);
-      const near = nearestName([n.name], ctx.view);
-      const row = reportedIn({ id: key, name: n.name }, { counted, matched: [], beside }, ctx);
-      return { ...row, ...(near ? { near } : {}) };
+      return reportedIn({ id: key, name: n.name }, { counted, matched: [], beside }, ctx);
     })
     .filter((r) => r.level.outlets >= MIN_OUTLETS_NAME)
     .sort(byLevel)
-    .slice(0, MAX_NEW);
+    .slice(0, MAX_NEW)
+    .map((row) => {
+      // Held against every name of the catalogue, so only for the few that are shown: over the
+      // thousand that wait it held the server for half a minute.
+      const near = nearestName([row.name], ctx.view);
+      return { ...row, ...(near ? { near } : {}) };
+    });
 }

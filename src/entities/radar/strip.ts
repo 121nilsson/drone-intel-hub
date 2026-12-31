@@ -23,8 +23,10 @@ const DAYS_SHOWN = 14;
 const STAMPED_SHARE = 0.9;
 
 export interface GateChange {
-  /** The UTC day it was committed. A post judged that day may have met either gate. */
+  /** The UTC day it was committed, or that a post first carried it. That day may have met either gate. */
   day: string;
+  /** What happened, for a sentence that begins "On 30 Dec the relevance filter ...". */
+  did: string;
   what: string;
 }
 
@@ -35,11 +37,13 @@ export interface GateChange {
 export const GATE_CHANGES_BEFORE_STAMP: readonly GateChange[] = [
   {
     day: "2026-12-11",
-    what: "The gate began to learn terms from posts it had wrongly dropped, and keeps posts that carry one.",
+    did: "began to learn terms",
+    what: "The filter began to learn terms from posts it had wrongly set aside, and keeps posts that carry one.",
   },
   {
     day: "2026-12-30",
-    what: "The gate was rewritten to read whole words. On the 30 days before, 28% of the posts it had kept would have been dropped.",
+    did: "was rewritten",
+    what: "The filter was rewritten to read whole words. On the 30 days before, 28% of the posts it had kept would have been set aside.",
   },
 ];
 
@@ -110,7 +114,9 @@ export interface RecordedWeeks {
   have: number;
   need: number;
   gate: string;
-  /** The first day recorded under that gate; the day of the scan while there is none. */
+  /** The day the first row of all was recorded; posts judged before it were recorded that day. */
+  began: string;
+  /** The first day of the weeks read that counts under that gate; the scan's while there is none. */
   since: string;
   /** The day of the scan that first has them all, if no day is lost. */
   ready: string;
@@ -174,6 +180,8 @@ export interface StripInput {
   waiting: Strip["waiting"];
   /** The gate version in force now. */
   gate: string;
+  /** When the first row of all was recorded. */
+  began: string;
 }
 
 export function collectionStrip(input: StripInput): Strip {
@@ -239,6 +247,7 @@ export function collectionStrip(input: StripInput): Strip {
     have: weeks.filter((w) => w.recorded).length,
     need: VERDICT_WEEKS,
     gate,
+    began: input.began.slice(0, 10),
     since: good.sort()[0] ?? utcDay(today),
     ready: utcDay(ready),
   };
@@ -248,10 +257,28 @@ export function collectionStrip(input: StripInput): Strip {
     days,
     sources: sourceWeeks(input, byWeek, today),
     waiting: input.waiting,
-    gateChanges: [...GATE_CHANGES_BEFORE_STAMP],
+    gateChanges: [...GATE_CHANGES_BEFORE_STAMP, ...versionChanges(posts)],
     recordedWeeks,
   };
 }
+
+/** Each gate version the posts carry, but the oldest, with the day the first post with it came. */
+function versionChanges(posts: readonly RadarPost[]): GateChange[] {
+  const first = new Map<string, string>();
+  for (const { gateVersion: v, collectedAt } of posts)
+    if (v && !(first.get(v)! <= collectedAt)) first.set(v, collectedAt);
+  return [...first]
+    .sort(([, a], [, b]) => a.localeCompare(b))
+    .slice(1)
+    .map(([version, at]) => ({
+      day: at.slice(0, 10),
+      did: `changed to version ${gateNumber(version)}`,
+      what: `Version ${gateNumber(version)} of the filter took over.`,
+    }));
+}
+
+/** "1" of "gate/1". */
+export const gateNumber = (version: string): string => version.replace(/^gate\//, "");
 
 /** The first moment of each day of a week, oldest first. */
 const daysOf = (week: number, end: number) =>

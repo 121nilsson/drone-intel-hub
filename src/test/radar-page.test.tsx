@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ReportedRow } from "@/entities/radar/most-reported";
 import { radarResult, type RadarResult } from "@/entities/radar/result";
+import type { GapRow } from "@/entities/radar/gaps";
+import { checkText, gapText } from "@/features/radar/copy";
 import { RadarPage } from "@/features/radar/radar-page";
 import type { RadarAnswer } from "@/shared/contracts/radar";
 
@@ -17,7 +20,13 @@ vi.mock("@/shared/infra/use-services", () => ({
   }),
 }));
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children }: { children: React.ReactNode }) => <a href="#x">{children}</a>,
+  Link: ({ children, to, search }: { children: React.ReactNode; to: string; search?: object }) => (
+    <a
+      href={`${to}?${new URLSearchParams(Object.entries(search ?? {}).map(([k, v]) => [k, String(v)]))}`}
+    >
+      {children}
+    </a>
+  ),
 }));
 
 const NOW = Date.parse("2026-12-31T03:21:00Z");
@@ -32,7 +41,8 @@ const empty = (): RadarResult =>
     waiting: { pending: 2, failed: 1 },
     gate: "gate/1",
     networks: new Map(),
-    gapMemory: new Map(),
+    began: "2026-12-30T03:21:00.000Z",
+    searches: { memory: new Map(), made: [] },
   });
 const night = (result: RadarResult, hoursAgo = 1) => ({
   night: "2026-12-31",
@@ -90,12 +100,30 @@ it("says how old an old night is, and nothing of the kind of last night's", asyn
   expect(screen.queryByText(/not last night's/)).toBeNull();
 });
 
+it("names the switch when it is off, and calls a night old only when it is", async () => {
+  fetchRadar.mockResolvedValue(answer({ latest: night(empty()), scanning: false }));
+  render(<RadarPage />);
+  expect(
+    await screen.findByText(
+      "The nightly count is switched off on the server (radar_scan). This is the last one, from 31 Dec.",
+    ),
+  ).toBeInTheDocument();
+  cleanup();
+  fetchRadar.mockResolvedValue(answer({ latest: night(empty()), unreadable: "2027-01-01" }));
+  render(<RadarPage />);
+  expect(await screen.findByText(/not last night's/)).toHaveTextContent(
+    /not last night's.*A newer one, of 1 Jan, was stored by another version/,
+  );
+});
+
 it("gives each promise what it needs, how far it is and its date", async () => {
   fetchRadar.mockResolvedValue(answer({ latest: night(empty()) }));
   render(<RadarPage />);
-  expect(await screen.findByText(/^0 of 8 recorded weeks under gate\/1/)).toHaveTextContent(
-    /at the earliest.*turns on by itself.*Until then/,
-  );
+  // The day the recording began, not the day the first week that counts did.
+  const waits = await screen.findByText(/^0 of 8 recorded weeks under filter version 1/);
+  expect(waits).toHaveTextContent(/The recording began on 30 Dec 2026\..*Until then/);
+  expect(waits.closest("li")).toHaveTextContent(/Earliest \d+ \w+ 2027/);
+  expect(screen.getByText(/turns on by itself/)).toBeInTheDocument();
   for (const title of [
     "Firsts",
     "Figures that changed or disagree",
@@ -106,50 +134,168 @@ it("gives each promise what it needs, how far it is and its date", async () => {
     expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
 });
 
-it("shows a row as counts, with what explains it on the row and the rest behind All checks", async () => {
+const row = (over: Partial<ReportedRow> = {}): ReportedRow => ({
+  id: "x",
+  name: "Lancet",
+  level: { sources: 6, outlets: 7, days: 4, posts: 9 },
+  firstDay: "2026-12-22",
+  lastDay: "2026-12-28",
+  carriedBy: 2,
+  matched: 1,
+  beside: { own_search: 3, no_date: 0, not_live: 0 },
+  sides: [
+    { kind: "media", alignment: "UA", outlets: 5 },
+    { platform: "Telegram", outlets: 2 },
+  ],
+  events: "maybe_one",
+  before: { weeks: 4, min: 1, max: 3 },
+  weekly: [3, 1, 2, 3, 0],
+  steady: 5,
+  highestIn: 10,
+  checks: [
+    { id: "roundup", value: "explains", n: 1, m: 9, unit: "posts" },
+    { id: "more_sources", value: "explains", n: 4, m: 7, unit: "outlets" },
+    { id: "own_search", value: "not_seen", m: 9, unit: "posts" },
+    { id: "one_side", value: "cannot_tell", why: "sides_unknown", n: 1, m: 7 },
+  ],
+  ...over,
+});
+
+it("shows a row as counts, with what explains it on the row and every check in the opened one", async () => {
   const result = empty();
   result.mostReported = {
-    over: 1,
+    ...result.mostReported,
+    over: 2,
+    rows: [row(), row({ id: "y", name: "Orlan", steady: 3, checks: [] })],
+  };
+  fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
+  render(<RadarPage />);
+  const table = within(await screen.findByRole("table", { name: "Most reported systems" }));
+  const line = within(table.getByText("Lancet").closest("tr")!);
+  for (const text of ["6", "1 to 3", "5", "9", "4"])
+    expect(line.getByText(text)).toBeInTheDocument();
+  // The largest part first.
+  expect(
+    line
+      .getByText("New outlets 4 of 7")
+      .compareDocumentPosition(line.getByText("Round-ups 1 of 9")),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(
+    table.getByText("Above all four weeks before, also without outlets new to us"),
+  ).toBeInTheDocument();
+  expect(table.getByText("Above only with the outlets new to us")).toBeInTheDocument();
+  expect(table.getByText("Nothing found in the checks that could be made")).toBeInTheDocument();
+
+  expect(screen.queryByText("Not seen in 9 posts.")).toBeNull();
+  fireEvent.click(line.getByRole("button", { name: "Details for Lancet" }));
+  for (const text of [
+    "6 separate outlets (7 in all) in 9 posts on 4 days, 22 Dec to 28 Dec.",
+    "Separate outlets by week, this one first: 6, 3, 1, 2, 3, 0. The highest in 11 weeks.",
+    "By outlet: 5 speak for UA, 2 with no known side.",
+    "5 news outlets, 2 of unknown kind (2 on Telegram).",
+    "2 more outlets copied the text.",
+    "Not counted: 3 from our own search and 1 that may be about it and was not linked to it.",
+    "Not seen in 9 posts.",
+    "Cannot tell: the side is known for 1 of 7 outlets.",
+  ])
+    expect(screen.getByText(text)).toBeInTheDocument();
+  expect(screen.getByText("May be one story")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Its events of the week" })).toHaveAttribute(
+    "href",
+    "/events?system=x&days=30&from=2026-12-22&to=2026-12-28",
+  );
+  expect(screen.getByRole("link", { name: "Search the Feed for this name" })).toHaveAttribute(
+    "href",
+    "/dispatches?q=Lancet",
+  );
+  // One row is open at a time, and closes again.
+  fireEvent.click(table.getByRole("button", { name: "Details for Orlan" }));
+  expect(screen.queryByText("Not seen in 9 posts.")).toBeNull();
+  fireEvent.click(table.getByRole("button", { name: "Details for Orlan" }));
+  expect(screen.queryByText("May be one story")).toBeNull();
+  expect(document.body.textContent).not.toMatch(/ruled out|more than usual this/i);
+});
+
+it("says what more reading does to a system by the two shares it compared", () => {
+  const now = { posts: 21, of: 1622 };
+  const before = { posts: 116, of: 4931, weeks: 4 };
+  expect(checkText({ id: "more_volume", value: "not_seen", now, before })).toBe(
+    "Not seen: its posts did not rise. 21 posts this week, against 116 in the 4 weeks before, 29 a week",
+  );
+  expect(
+    checkText({
+      id: "more_volume",
+      value: "not_seen",
+      now: { posts: 19, of: 1622 },
+      before: { posts: 24, of: 4931, weeks: 4 },
+    }),
+  ).toMatch(
+    /its share of what we read grew too.* 19 of the 1,622 .*\(1\.2%\), against 24 of 4,931 .*\(0\.5%\)$/,
+  );
+  expect(
+    checkText({ id: "more_volume", value: "explains", now: { posts: 30, of: 3000 }, before }),
+  ).toMatch(/^Explains the rise: its share .* did not grow\. .*\(1\.0%\), against .*\(2\.4%\)$/);
+});
+
+it("sums the week up in four lines: a count each, and no verdict", async () => {
+  const result = empty();
+  const [week] = result.strip.weeks;
+  const read = (collected: number, sources: number) => ({ ...week!, collected, sources });
+  result.strip = {
+    ...result.strip,
+    weeks: [read(2995, 66), read(2052, 42), read(1714, 35), read(1900, 40), read(1800, 41)],
+  };
+  result.mostReported.above = {
+    over: 17,
     rows: [
       {
-        id: "x",
-        name: "Lancet",
-        level: { sources: 6, outlets: 7, days: 4, posts: 9 },
-        firstDay: "2026-12-22",
-        lastDay: "2026-12-28",
-        carriedBy: 2,
-        matched: 1,
-        beside: { own_search: 3, no_date: 0, not_live: 0 },
-        sides: [{ kind: "media", alignment: "UA", outlets: 7 }],
-        events: "maybe_one",
+        id: "h",
+        name: "Hornet",
+        steady: 6,
         before: { weeks: 4, min: 1, max: 3 },
-        highestIn: 10,
-        checks: [
-          { id: "more_sources", value: "explains", n: 2, m: 7, unit: "outlets" },
-          { id: "roundup", value: "not_seen", m: 9, unit: "posts" },
-          { id: "one_side", value: "cannot_tell", why: "sides_unknown", n: 1, m: 7 },
-        ],
+        moreRead: true,
       },
     ],
   };
   fetchRadar.mockResolvedValue(answer({ latest: night(result) }));
   render(<RadarPage />);
-  const row = within((await screen.findByText("Lancet")).closest("li")!);
+  const short = within((await screen.findByText("Hornet")).closest("section")!);
   expect(
-    row.getByText(
-      "6 sources (7 outlets) on 4 days this week; in the 4 weeks before 1 to 3 a week. The highest in 11 weeks.",
+    short.getByText(
+      "2,995 posts from 66 sources; 1,714 to 2,052 posts from 35 to 42 sources in the 4 weeks before. Expect higher counts below.",
     ),
   ).toBeInTheDocument();
-  expect(row.getByText("May be one story")).toBeInTheDocument();
-  expect(
-    row.getByText(/Carried word for word by 2 more outlets\. Not counted: 3 from our/),
-  ).toBeInTheDocument();
-  expect(row.getByText(/^Explains 2 of 7 outlets/)).toBeInTheDocument();
-  expect(
-    row.getByText(/^Cannot tell: one side only \(known for 1 of 7 outlets\)/),
-  ).toBeInTheDocument();
-  expect(row.queryByText("Round-ups")).toBeNull();
-  fireEvent.click(row.getByRole("button", { name: /All checks/ }));
-  expect(row.getByText("Not seen in 9 posts")).toBeInTheDocument();
-  expect(document.body.textContent).not.toMatch(/ruled out|more than usual this/i);
+  expect(short.getByText("Hornet").closest("li")).toHaveTextContent(
+    "Hornet6, was 1 to 3 (more posts read may explain it)",
+  );
+  expect(short.getByText(/1 of 17 shown.*pass this by chance every week/)).toBeInTheDocument();
+  expect(short.getByText(/^Not measured yet/)).toBeInTheDocument();
+  expect(screen.getAllByText(/^Not measured yet/)).toHaveLength(1);
+});
+
+it("says what each search for a figure gave, and one that was taken back apart", () => {
+  const none = { noPage: 0, noFigure: 0, unread: 0, gave: 0, takenBack: 0 };
+  const text = (searches: Partial<typeof none>, state: GapRow["state"] = "searched") =>
+    gapText({
+      id: "y",
+      name: "y",
+      level: { sources: 3, outlets: 3, days: 2, posts: 3 },
+      state,
+      figure: "range",
+      searches: { ...none, ...searches },
+      ...(state === "searched" ? { searchedOn: "2026-12-29" } : {}),
+    });
+  expect(text({}, "not_searched")).toBe("Looks for its range first.");
+  expect(text({ noPage: 2 })).toBe(
+    "Searched twice, last on 29 Dec: each found no page it could use. Looks for its range next.",
+  );
+  expect(text({ noPage: 1, noFigure: 1 })).toBe(
+    "Searched twice, last on 29 Dec: 1 found no page it could use, 1 found a page, which gave no figure. Looks for its range next.",
+  );
+  expect(text({ noFigure: 1, takenBack: 1 })).toBe(
+    "Searched once, last on 29 Dec: found a page, which gave no figure. 1 search taken back besides. Looks for its range next.",
+  );
+  expect(text({ takenBack: 1 })).toBe(
+    "1 search taken back, last on 29 Dec. Looks for its range next.",
+  );
 });

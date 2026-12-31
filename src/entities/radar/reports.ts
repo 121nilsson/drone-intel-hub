@@ -60,13 +60,15 @@ export function weekReports(
   /**
    * An older week is read as it was known when it was as old as the newest one is now. Some posts
    * wait to be read, and the Queue files some days later: without this every earlier week would have
-   * had longer for both. A backfilled row does not say when, so all of it counts.
+   * had longer for both.
    */
   const inTime = (post: RadarPost, known: string): boolean => {
     const week = Math.max(0, weekOf(Date.parse(post.collectedAt), end));
-    return post.backfilled || Date.parse(known) <= now - week * WEEK_MS + SCAN_DRIFT_MS;
+    return Date.parse(known) <= now - week * WEEK_MS + SCAN_DRIFT_MS;
   };
-  const readInTime = (post: RadarPost) => inTime(post, post.judgedAt ?? post.collectedAt);
+  // A backfilled post does not say when it was first read, so it counts; a late mention of one does.
+  const readInTime = (post: RadarPost) =>
+    post.backfilled || inTime(post, post.judgedAt ?? post.collectedAt);
   const subjects = subjectsToday(
     recorded.mentions.filter((m) => {
       const post = postById.get(m.postId);
@@ -144,6 +146,18 @@ export function separateSources(
 export const outletsOf = (posts: readonly RadarPost[]): string[] => [
   ...new Set(posts.map((p) => p.outlet)),
 ];
+
+/**
+ * The posts of outlets that are not new to us, `fresh` being the sources that are. An outlet with a
+ * feed we have read for long is not new, whatever its other feeds are.
+ */
+export function fromKnownOutlets(
+  posts: readonly RadarPost[],
+  fresh: ReadonlySet<string>,
+): RadarPost[] {
+  const known = new Set(outletsOf(posts.filter((p) => !fresh.has(p.sourceId))));
+  return posts.filter((p) => known.has(p.outlet));
+}
 
 /** How often something was reported in a week. */
 export interface Level {

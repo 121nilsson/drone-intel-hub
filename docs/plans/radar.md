@@ -172,8 +172,8 @@ entry out of `promises` and gets a panel. Where it differs from the design above
 - **A level counts what was filed.** Posts whose reading only matched the entry are said beside it:
   of 24 read, most were words such as "POWER" and "San" with a confidence of 0.05 to 0.2.
 - **A filing on an entry the post was only matched to got lost** in the recording of step 1a: one row
-  per post and entry left no room for it. The key of `radar_mentions` now has `filed` in it, so the
-  filing gets a row of its own.
+  per post and entry left no room for it. The key of `radar_mentions` has `filed` in it
+  (`migrations/058_radar.sql`), so the filing gets a row of its own.
 - **Only the catalogue's subject is listed** (`inCatalogueScope`). Without that the week of 22 December
   had 18 new entries, 7 of them fighters and tanks, which is over the stop rule; with it 11, and 1 to
   11 in the ten weeks before.
@@ -183,7 +183,25 @@ entry out of `promises` and gets a panel. Where it differs from the design above
 - **A check that explains something says how much of the row** ("explains 4 of 10 outlets"), so that
   one round-up among 60 posts does not read as the explanation.
 - **Two checks are always "cannot tell" for now**: an identity change (the Ledger is not read) and a
-  handout (who published a picture first is not compared).
+  handout (who published a picture first is not compared). The page says so once, and in each opened row.
+- **"We read more posts" compares shares.** It explains a row only when the system's posts rose and its
+  share of the posts that count did not, against the four weeks before taken together. On the week of 22
+  December it explains none of the 15 rows; before, it explained a rise by any growth in what was read.
+- **The page opens with the week in short**: what was read, the systems above every one of the four weeks
+  before also when the outlets new to us are left out (17 that week, five shown), the new entries and the
+  number without a confirmed figure. It is a count and not the verdict of rule 5, and some systems pass
+  it by chance.
+- **A line of a list shows only what explains something**, the largest part first; every check, also "cannot
+  tell", is in the opened row (rule 8 had those on the row).
+- **A search for a figure is told by what it gave**: no page it could use, a page without a figure, or a
+  figure that is not confirmed. One that was taken back is said apart and not counted among them.
+- **A post recorded as irrelevant and recovered later keeps its row** and never counts in a level (about 9
+  posts in three weeks). A row is never changed, so this is said on the page and not repaired.
+- **A post that cannot be recorded is skipped, not waited for**: a refused batch is written post by post, and
+  what is still refused is counted, named in an alert and tried again the next night. A date that no
+  calendar has is recorded as no date. A database that does not answer at all still fails the run.
+- **The count gives the event loop back between its steps** (`inSteps` in `src/shared/infra/event-loop.ts`):
+  on a copy of the live archive one block was 28 s and is now about 0.4 s, and the scan went from 32 to about 6 s.
 - **The days after the week are on the strip**, marked as in no week yet. The gate change of 30 December
   (39 % dropped, 20 to 30 % on each day since the 19th) and the sources repaired on the 29th show only there
   until the week reaches them.

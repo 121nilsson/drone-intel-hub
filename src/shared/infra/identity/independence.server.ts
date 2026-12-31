@@ -1,9 +1,10 @@
 import { independenceContext } from "@/entities/drone/independence-context";
 import type { IndependenceContext } from "@/entities/drone/verification-sources";
 import { outletKey } from "@/entities/source/outlet-record";
-import { ECHO_WINDOW_DAYS, echoNetworks, type EchoSnapshot } from "@/entities/source/echo-network";
+import { ECHO_WINDOW_DAYS, echoSteps, type EchoSnapshot } from "@/entities/source/echo-network";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { ServerDocumentStore } from "@/shared/contracts/store";
+import { inSteps } from "@/shared/infra/event-loop";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { LocalSourceRepository } from "@/shared/infra/storage/local-repository";
 
@@ -41,10 +42,12 @@ export async function loadIndependence(
     const since = new Date(now.getTime() - ECHO_WINDOW_DAYS * 86_400_000).toISOString();
     const rows = await serverServices().echo.echoPosts(since, ECHO_POST_LIMIT);
     const ctx = independenceContext(sources, undefined, now.getTime());
-    snapshot = echoNetworks(rows, {
-      at: now.toISOString(),
-      ...(ctx.resolver ? { resolver: ctx.resolver } : {}),
-    });
+    snapshot = await inSteps(
+      echoSteps(rows, {
+        at: now.toISOString(),
+        ...(ctx.resolver ? { resolver: ctx.resolver } : {}),
+      }),
+    );
     notes.unshift(`${snapshot.networks.length} echo network(s) over ${snapshot.posts} posts`);
   } catch (e) {
     notes.unshift(`attribution only (echo snapshot unavailable: ${(e as Error).message})`);

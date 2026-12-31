@@ -3,7 +3,8 @@ import { inCatalogueScope } from "@/entities/drone/headline-count";
 import { isImported } from "@/entities/briefing/reference";
 import type { Drone } from "@/entities/drone/types";
 import type { MonitoredSource } from "@/entities/source/types";
-import { gapsOfTheWeek, type GapMemory, type Gaps } from "./gaps";
+import { finish } from "@/lib/steps";
+import { gapsOfTheWeek, type FigureSearches, type Gaps } from "./gaps";
 import {
   mostReported,
   reportedSystems,
@@ -55,8 +56,10 @@ export interface RadarInput {
   waiting: Strip["waiting"];
   /** The gate version in force. */
   gate: string;
+  /** When the first row of all was recorded. */
+  began: string;
   networks?: ReadonlyMap<string, string> | undefined;
-  gapMemory: GapMemory;
+  searches: FigureSearches;
 }
 
 /** Posts collected before this are in no number of a result computed at `now`. */
@@ -77,7 +80,11 @@ function newSourcesOf(posts: readonly RadarPost[], end: number) {
   };
 }
 
-export function radarResult(input: RadarInput): RadarResult {
+/**
+ * The result in steps, for a server that must answer others in between: each `yield` ends one that
+ * may take a while. `radarResult` takes them all at once.
+ */
+export function* radarSteps(input: RadarInput): Generator<void, RadarResult> {
   const { now, recorded, facts, stored, networks } = input;
   const end = weeksEnd(now);
   const view = catalogueView([...stored]);
@@ -89,7 +96,9 @@ export function radarResult(input: RadarInput): RadarResult {
     sources: input.sources,
     waiting: input.waiting,
     gate: input.gate,
+    began: input.began,
   });
+  yield;
   const ctx: ListContext = {
     now,
     reports: weekReports(recorded, stored, now),
@@ -100,6 +109,22 @@ export function radarResult(input: RadarInput): RadarResult {
     earlierWeeks: strip.weeks.length - 1,
     newSources: newSourcesOf(recorded.posts, end),
   };
+  yield;
+  const entries = yield* newEntries(ctx, recorded.posts, input.queued);
+  yield;
+  const most = mostReported(ctx);
+  yield;
+  const gaps = gapsOfTheWeek(ctx, input.searches);
+  yield;
+  const rows: RadarResult["rows"] = [];
+  for (const [week, { from }] of strip.weeks.entries()) {
+    rows.push({
+      from,
+      entries: newSystems(ctx, week).filter(inCatalogueScope).length,
+      reported: reportedSystems(ctx, week).length,
+    });
+    yield;
+  }
   const publishedAt = new Map(
     recorded.posts.flatMap((p) => (p.publishedAt ? [[p.postId, p.publishedAt] as const] : [])),
   );
@@ -107,24 +132,22 @@ export function radarResult(input: RadarInput): RadarResult {
     version: RESULT_VERSION,
     week: weekDays(0, end),
     strip,
-    newEntries: newEntries(ctx, recorded.posts, input.queued),
-    mostReported: mostReported(ctx),
-    gaps: gapsOfTheWeek(ctx, input.gapMemory),
-    promises: promises({
+    newEntries: entries,
+    mostReported: most,
+    gaps,
+    promises: yield* promises({
       now,
       view,
       sources: input.sources,
       recordedWeeks: strip.recordedWeeks,
       publishedAt,
     }),
-    rows: strip.weeks.map((w, week) => ({
-      from: w.from,
-      entries: newSystems(ctx, week).filter(inCatalogueScope).length,
-      reported: reportedSystems(ctx, week).length,
-    })),
+    rows,
     networks: networks ? "read" : "unread",
   };
 }
+
+export const radarResult = (input: RadarInput): RadarResult => finish(radarSteps(input));
 
 /** A stored result, or null when it is not one this code can draw. */
 export function readRadarResult(raw: unknown): RadarResult | null {

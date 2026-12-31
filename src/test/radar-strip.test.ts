@@ -37,6 +37,7 @@ const strip = (posts: RadarPost[], over: Partial<StripInput> = {}) =>
     sources: [{ id: "steady", name: "Steady", platform: "RSS" }],
     waiting: { pending: 0, failed: 0 },
     gate: "gate/1",
+    began: "2026-12-31T03:21:00.000Z",
     ...over,
   });
 /** A post of the steady source on every day from the oldest one to yesterday. */
@@ -98,6 +99,9 @@ describe("weeks and days on the strip", () => {
     expect(last).toMatchObject({ day: "2027-03-30", inWeek: false });
     expect(droppedShare(last)).toBe(0.4);
     expect(droppedShare(s.days[0]!)).toBeUndefined();
+    // Later than the constants: read off the posts, on the day the first one carried it.
+    expect(s.gateChanges.at(-1)).toMatchObject({ day: "2027-03-30", did: "changed to version 2" });
+    expect(strip(judged(2, inWeek(0), "gate/2")).gateChanges).toHaveLength(2);
   });
 
   it("counts copies, undated posts, fallback readings, new entries and days without a post", () => {
@@ -147,6 +151,7 @@ describe("the recorded weeks a verdict waits for", () => {
       have: 3,
       need: 8,
       gate: "gate/1",
+      began: "2026-12-31",
       since: "2027-03-08",
       // Eight weeks from 8 March end when 3 May begins, and that week is counted two days later.
       ready: "2027-05-05",

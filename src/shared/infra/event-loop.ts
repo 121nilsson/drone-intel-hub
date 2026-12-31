@@ -6,3 +6,13 @@
  * reads many texts calls this once per text. Browser-safe, so no setImmediate.
  */
 export const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Runs a calculation that is cut into steps, letting timers and requests in between them. */
+export async function inSteps<T>(steps: Generator<void, T>): Promise<T> {
+  let step = steps.next();
+  while (!step.done) {
+    await yieldToEventLoop();
+    step = steps.next();
+  }
+  return step.value;
+}

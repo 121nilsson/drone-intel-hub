@@ -15,6 +15,7 @@ import {
   type GapEventView,
   type GapOutcome,
   type GapTarget,
+  type GapYieldRow,
 } from "@/entities/drone/collection-gaps";
 import { catalogNames } from "@/entities/drone/catalog-names";
 import { onSite } from "@/entities/drone/maker-site";
@@ -438,16 +439,17 @@ async function judgedSearches(
 }
 
 /**
- * What the loop remembers of its searches for a missing figure, for the radar to show. Their outcome
- * is read from the catalogue and the posts; the queue matters only to a search for a new name.
+ * The loop's searches for a missing figure and what it remembers of them, for the radar to show. Their
+ * outcome is read from the catalogue and the posts; the queue matters only to a search for a new name.
  */
-export async function figureSearchMemory(
+export async function figureSearches(
   catalogue: readonly Drone[],
   now: Date,
-): Promise<ReturnType<typeof gapMemory>> {
+): Promise<{ memory: ReturnType<typeof gapMemory>; made: GapYieldRow[] }> {
   const events = await serverServices().ledger.byActions(["gap_searched"], EVENTS_READ);
   const figures = events.filter((e) => readGapSearched(e.after)?.kind === "missing_figure");
-  return (await judgedSearches(figures, catalogue, [], now)).memory;
+  const { memory, judged } = await judgedSearches(figures, catalogue, [], now);
+  return { memory, made: judged };
 }
 
 /** Searches the ledger holds for the 24 hours before `now`: a rolling day, not a UTC day. */

@@ -71,7 +71,7 @@ const linksOf = (r: LinksRow): PostLinks =>
     filedOn: strings(r.filed_on),
   });
 
-/** PostgreSQL adapter for RadarRepo (migrations/058, 059). */
+/** PostgreSQL adapter for RadarRepo (migrations/058_radar.sql). */
 export function createPostgresRadarRepo(connection: () => Sql = db): RadarRepo {
   const json = (v: unknown) => connection().json(sanitizeJson(v as JSONValue));
 

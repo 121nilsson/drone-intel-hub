@@ -25,6 +25,12 @@ export function memoryRadar(archive: Archive) {
   const nights = new Map<string, RadarNight>();
   /** Every page of posts asked for, by size. */
   const pages: number[] = [];
+  /** Ids of posts whose rows the store does not take: one of them fails the statement it is in. */
+  const refuses = new Set<string>();
+  const taken = (ids: readonly string[]) => {
+    const bad = ids.find((id) => refuses.has(id));
+    if (bad) throw new Error(`refused ${bad}`);
+  };
 
   const linksOf = (d: RawDispatch): PostLinks => ({
     id: d.id,
@@ -80,6 +86,11 @@ export function memoryRadar(archive: Archive) {
       return page;
     },
     async record(records) {
+      taken(records.map((r) => r.post.postId));
+      // As PostgreSQL does: a year of five digits is no timestamp, and the whole statement fails.
+      for (const { post } of records)
+        if (post.publishedAt && !/^\d{4}-/.test(post.publishedAt))
+          throw new Error(`invalid input syntax for type timestamp: "${post.publishedAt}"`);
       const fresh = records.filter((r) => !posts.has(r.post.postId));
       let named = 0;
       for (const r of fresh) {
@@ -108,7 +119,10 @@ export function memoryRadar(archive: Archive) {
           );
         });
     },
-    addMentions: async (rows) => rows.reduce((n, m) => n + add(m), 0),
+    async addMentions(rows) {
+      taken(rows.map((m) => m.postId));
+      return rows.reduce((n, m) => n + add(m), 0);
+    },
     async waiting() {
       const n = (status: string) =>
         archive.posts.filter((d) => d.status === status && !posts.has(d.id)).length;
@@ -146,5 +160,5 @@ export function memoryRadar(archive: Archive) {
     nights: async (limit) =>
       [...nights.values()].sort((a, b) => b.night.localeCompare(a.night)).slice(0, limit),
   };
-  return { repo, posts, mentions, mentionsOf, pages };
+  return { repo, posts, mentions, mentionsOf, pages, refuses };
 }

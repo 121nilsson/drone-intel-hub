@@ -106,6 +106,17 @@ describe.skipIf(!configured)("the radar's recording in PostgreSQL", () => {
     expect((await repo.recordingBegan())! <= NIGHT).toBe(true);
   });
 
+  it("takes a post whose feed wrote a year that no calendar has", async () => {
+    await dispatch("typo", "processed", { publishedAt: "Tue, 22 Dec 20226 08:26:27 +0000" });
+    await dispatch("good", "processed", { publishedAt: AT });
+    expect(await recordMine()).toMatchObject({ posts: 2 });
+    const { posts } = await recorded();
+    expect(posts.map((p) => [p.postId.slice(ID.length), p.dateBasis]).sort()).toEqual([
+      ["good", "unstamped"],
+      ["typo", "none"],
+    ]);
+  });
+
   it("finds a system the queue tied to a recorded post, until it has its mention", async () => {
     await dispatch("a", "processed", { outcome: "queued", droneIds: ["x"] });
     await recordMine();

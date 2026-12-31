@@ -1,4 +1,10 @@
-import { lateMentions, recordOf, type RadarRecord } from "@/entities/radar/record";
+import {
+  lateMentions,
+  recordOf,
+  type ArchivedPost,
+  type RadarMention,
+} from "@/entities/radar/record";
+import type { RadarRepo } from "@/shared/contracts/radar";
 import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { computeNight } from "./night.server";
@@ -7,7 +13,9 @@ import { computeNight } from "./night.server";
  * radar:scan: records each judged post once, with the entries it is tied to, before a re-read, a
  * merge or a new gate moves them (entities/radar/record.ts has the rules). Then it computes the
  * night's result from the recorded rows, which is all the Radar page reads. The rows are kept
- * whatever becomes of the result: they cannot be written later, and it can.
+ * whatever becomes of the result: they cannot be written later, and it can. For the same reason a
+ * post that cannot be recorded costs no other post its row: it is left out, named, and tried again
+ * the next night.
  *
  * It writes no `autonomy_events` row: it decides nothing about the catalogue, a post or a source,
  * so there is nothing to undo. What a run did is its line in the job history. The rows themselves
@@ -16,6 +24,8 @@ import { computeNight } from "./night.server";
 
 /** Posts read and written at a time. The first run goes through the whole archive. */
 const BATCH = 1_000;
+/** Posts named in the job's line when they could not be recorded. */
+const NAMED = 5;
 
 export interface RadarScanReport {
   ran: boolean;
@@ -26,7 +36,9 @@ export interface RadarScanReport {
   backfilled: number;
   late: number;
   waiting: number;
-  /** Why the night has no result; the recording above it was kept. */
+  /** Judged posts that could not be recorded this night. */
+  refused: number;
+  /** What a person should look at: posts or mentions left out, or a night without a result. */
   alert?: string;
 }
 
@@ -38,7 +50,67 @@ const skipped = (reason: string): RadarScanReport => ({
   backfilled: 0,
   late: 0,
   waiting: 0,
+  refused: 0,
 });
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+interface Written<T> {
+  results: T[];
+  refused: { id: string; why: string }[];
+}
+
+/**
+ * Writes the rows together, and one by one when that fails, so that one the database does not take
+ * costs only itself. A database that has stopped answering is no fault of a row: `ask` throws then.
+ */
+async function writeEach<R, T>(
+  rows: readonly R[],
+  idOf: (row: R) => string,
+  write: (rows: readonly R[]) => Promise<T>,
+  ask: () => Promise<unknown>,
+): Promise<Written<T>> {
+  try {
+    return { results: [await write(rows)], refused: [] };
+  } catch (e) {
+    console.error("[radar:scan] a batch was refused; writing it row by row", e);
+  }
+  const out: Written<T> = { results: [], refused: [] };
+  for (const row of rows)
+    try {
+      out.results.push(await write([row]));
+    } catch (e) {
+      await ask();
+      out.refused.push({ id: idOf(row), why: messageOf(e) });
+    }
+  return out;
+}
+
+/** "2 post(s) could not be recorded: a (why), b (why)". */
+const refusedText = (what: string, refused: Written<unknown>["refused"]): string =>
+  `${refused.length} ${what}: ${refused
+    .slice(0, NAMED)
+    .map((r) => `${r.id} (${r.why})`)
+    .join(", ")}${refused.length > NAMED ? ` and ${refused.length - NAMED} more` : ""}`;
+
+/** Only posts of earlier nights: one recorded a moment ago has every entry it is tied to. */
+async function addLate(radar: RadarRepo, now: string, limit: number): Promise<Written<number>> {
+  const found = (await radar.tiedSince(now)).flatMap((p) =>
+    lateMentions(p, p.mentioned, now, p.matchedOnly),
+  );
+  const out: Written<number> = { results: [], refused: [] };
+  for (let i = 0; i < found.length; i += limit) {
+    const wrote = await writeEach<RadarMention, number>(
+      found.slice(i, i + limit),
+      (m) => m.postId,
+      (rows) => radar.addMentions(rows),
+      () => radar.recordingBegan(),
+    );
+    out.results.push(...wrote.results);
+    out.refused.push(...wrote.refused);
+  }
+  return out;
+}
 
 export async function runRadarScan(
   opts: { now?: number; batch?: number } = {},
@@ -55,34 +127,50 @@ export async function runRadarScan(
   let posts = 0;
   let mentions = 0;
   let backfilled = 0;
+  const refused: Written<unknown>["refused"] = [];
+  const record = async (batch: readonly ArchivedPost[]) => {
+    const records = batch.flatMap((post) => recordOf(post, { now, began }) ?? []);
+    const wrote = await radar.record(records);
+    return { ...wrote, backfilled: records.filter((r) => r.post.backfilled).length };
+  };
   // By id and not "until none is left": a post that could not be recorded must not be read for ever.
   for (let after = ""; ;) {
     const batch = await radar.unrecorded(after, limit);
     if (!batch.length) break;
-    const records = batch
-      .map((post) => recordOf(post, { now, began }))
-      .filter((r): r is RadarRecord => r !== undefined);
-    const wrote = await radar.record(records);
-    posts += wrote.posts;
-    mentions += wrote.mentions;
-    backfilled += records.filter((r) => r.post.backfilled).length;
+    const wrote = await writeEach(
+      batch,
+      (post) => post.id,
+      record,
+      () => radar.recordingBegan(),
+    );
+    for (const w of wrote.results) {
+      posts += w.posts;
+      mentions += w.mentions;
+      backfilled += w.backfilled;
+    }
+    refused.push(...wrote.refused);
     after = batch.at(-1)!.id;
   }
 
-  // Only posts of earlier nights: one recorded a moment ago has every entry it is tied to.
+  const alerts = refused.length ? [refusedText("post(s) could not be recorded", refused)] : [];
   let late = 0;
-  const found = (await radar.tiedSince(now)).flatMap((p) =>
-    lateMentions(p, p.mentioned, now, p.matchedOnly),
-  );
-  for (let i = 0; i < found.length; i += limit)
-    late += await radar.addMentions(found.slice(i, i + limit));
+  try {
+    const wrote = await addLate(radar, now, limit);
+    late = wrote.results.reduce((n, x) => n + x, 0);
+    if (wrote.refused.length)
+      alerts.push(refusedText("late mention(s) could not be added, by post", wrote.refused));
+  } catch (e) {
+    console.error("[radar:scan] the late mentions could not be read or added", e);
+    alerts.push(`The late mentions could not be read or added (${messageOf(e)})`);
+  }
 
   const { pending, failed } = await radar.waiting();
   const recorded =
     `${posts} post(s) recorded with ${mentions} mention(s)` +
     (backfilled ? `, ${backfilled} of them judged before the recording began` : "") +
     `; ${late} late mention(s) added; ${pending + failed} post(s) wait to be judged` +
-    (failed ? `, ${failed} of them failed` : "");
+    (failed ? `, ${failed} of them failed` : "") +
+    (refused.length ? `; ${refused.length} post(s) could not be recorded` : "");
   const report = {
     ran: true,
     posts,
@@ -90,23 +178,24 @@ export async function runRadarScan(
     backfilled,
     late,
     waiting: pending + failed,
+    refused: refused.length,
   };
+  const alert = () => (alerts.length ? { alert: alerts.join(". ") } : {});
   try {
-    const { newEntries, mostReported, gaps } = await computeNight(now, { pending, failed });
+    const { newEntries, mostReported, gaps } = await computeNight(now, began, { pending, failed });
     const rows = [newEntries.entries, newEntries.names, mostReported.rows, gaps.rows].map(
       (list) => list.length,
     );
     return {
       ...report,
+      ...alert(),
       reason: `${recorded}; the night's result has ${rows[0]} new entries, ${rows[1]} new names, ${rows[2]} most reported and ${rows[3]} missing`,
     };
   } catch (e) {
     console.error("[radar:scan] the night's result could not be computed", e);
-    const why = e instanceof Error ? e.message : String(e);
-    return {
-      ...report,
-      reason: recorded,
-      alert: `The rows were recorded, but the night's result could not be computed (${why}); the page shows an older night`,
-    };
+    alerts.unshift(
+      `The rows were recorded, but the night's result could not be computed (${messageOf(e)}); the page shows an older night`,
+    );
+    return { ...report, ...alert(), reason: recorded };
   }
 }

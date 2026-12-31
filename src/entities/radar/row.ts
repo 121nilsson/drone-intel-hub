@@ -33,9 +33,10 @@ export interface Reported {
   sides: Side[];
   /**
    * Whether the posts tell of events that differ in country or by two days. Otherwise they may all
-   * tell one story: nothing here can detect that they do.
+   * tell one story: nothing here can detect that they do. "past": every post that dates an event
+   * tells of one long before (the look-back check), however many those are.
    */
-  events: "several" | "maybe_one";
+  events: "several" | "maybe_one" | "past";
 }
 
 function sidesOf(posts: readonly RadarPost[]): Side[] {

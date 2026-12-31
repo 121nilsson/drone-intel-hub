@@ -5,6 +5,7 @@ import {
   fingerprintBits,
   type FingerprintBits,
 } from "@/entities/dispatch/simhash";
+import { finish } from "@/lib/steps";
 import { outletKey } from "./outlet-record";
 
 /**
@@ -75,15 +76,24 @@ export function networkIndex(networks: readonly EchoNetwork[]): Map<string, stri
   return index;
 }
 
-export function echoNetworks(
+export interface EchoOptions {
+  at?: string;
+  resolver?: OriginResolver;
+  windowDays?: number;
+  onPair?: (link: EchoLink) => void;
+}
+
+export const echoNetworks = (posts: readonly EchoPost[], opts: EchoOptions = {}): EchoSnapshot =>
+  finish(echoSteps(posts, opts));
+
+/** Posts read in one step of `echoSteps`: the whole archive took over a second on 2026-12-31. */
+const STEP_POSTS = 2_000;
+
+/** `echoNetworks` in steps, for a server that must answer others in between. */
+export function* echoSteps(
   posts: readonly EchoPost[],
-  opts: {
-    at?: string;
-    resolver?: OriginResolver;
-    windowDays?: number;
-    onPair?: (link: EchoLink) => void;
-  } = {},
-): EchoSnapshot {
+  opts: EchoOptions = {},
+): Generator<void, EchoSnapshot> {
   const windowDays = opts.windowDays ?? ECHO_WINDOW_DAYS;
   const sorted = [...posts].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const byId = new Map(sorted.map((p) => [p.id, p]));
@@ -96,7 +106,8 @@ export function echoNetworks(
   // window, so a hash is read into its bits once and not once per pair.
   const hashed: { key: string; bits: FingerprintBits; at: number }[] = [];
   let from = 0;
-  for (const p of sorted) {
+  for (const [i, p] of sorted.entries()) {
+    if (i % STEP_POSTS === STEP_POSTS - 1) yield;
     const a = keyOf(p);
     if (!a) continue;
     names[a] ??= p.outlet;

@@ -10,6 +10,7 @@ import { AUTONOMY_SWITCHES } from "@/shared/infra/autonomy/switches.server";
 import { nullRadarRepo } from "@/shared/infra/null-repos/radar";
 import { runRadarScan } from "@/shared/infra/radar/scan.server";
 import { setServerServices } from "@/shared/infra/server-services.server";
+import { radarOutcome } from "@/shared/infra/task-runs.server";
 import { memoryRadar, type Archive } from "./radar-helpers";
 
 const FIRST_NIGHT = Date.parse("2026-12-31T03:21:00Z");
@@ -55,6 +56,69 @@ beforeEach(() => vi.stubEnv(AUTONOMY_SWITCHES.radar_scan.env, ""));
 afterEach(() => {
   setServerServices(null);
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("a post that cannot be recorded", () => {
+  const typo = "Tue, 22 Dec 20226 08:26:27 +0000";
+
+  it("is recorded without its date when that cannot be one, and stops nothing on any night", async () => {
+    start([post("a", { publishedAt: typo }), post("b"), post("c", { publishedAt: "0202-12-22" })]);
+    const first = await runRadarScan({ now: FIRST_NIGHT, batch: 1 });
+    expect(first).toMatchObject({ posts: 3, refused: 0 });
+    archive.posts.push(post("d"));
+    expect(await runRadarScan({ now: nightAfter(1), batch: 1 })).toMatchObject({ posts: 1 });
+    for (const id of ["a", "c"]) {
+      expect(radar.posts.get(id)!.dateBasis).toBe("none");
+      expect(radar.posts.get(id)).not.toHaveProperty("publishedAt");
+    }
+    // The rest of the row is what it would have been.
+    const { publishedAt: _, ...dated } = radar.posts.get("b")!;
+    expect(radar.posts.get("a")).toEqual({ ...dated, postId: "a", dateBasis: "none" });
+  });
+
+  it("keeps a date that is only old or a little ahead", () => {
+    for (const at of ["1999-05-01T10:00:00Z", "2031-01-01T00:00:00Z"])
+      expect(dateBasis(at, "source_published")).toBe("published");
+  });
+
+  for (const batch of [1, 10])
+    it(`costs no other post its row in batches of ${batch}, and is named in an alert each night`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      start([post("a"), post("b"), post("c")]);
+      radar.refuses.add("a");
+      const first = await runRadarScan({ now: FIRST_NIGHT, batch });
+      expect(first).toMatchObject({ posts: 2, refused: 1 });
+      expect(first.reason).toMatch(/1 post\(s\) could not be recorded/);
+      expect(first.alert).toMatch(/could not be recorded: a \(refused a\)/);
+      expect(radarOutcome(first)).toMatchObject({ status: "alert" });
+      archive.posts.push(post("d"));
+      const next = await runRadarScan({ now: nightAfter(1), batch });
+      expect(next).toMatchObject({ posts: 1, refused: 1 });
+      expect([...radar.posts.keys()]).toEqual(["b", "c", "d"]);
+      radar.refuses.clear();
+      const last = await runRadarScan({ now: nightAfter(2), batch });
+      expect(last).toMatchObject({ posts: 1, refused: 0 });
+    });
+
+  it("costs neither the posts nor other late mentions when it is a late mention", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    start([post("a", { outcome: "queued" }), post("b", { outcome: "queued" })]);
+    await runRadarScan({ now: FIRST_NIGHT });
+    for (const id of ["a", "b"])
+      archive.candidates.push({ id, dispatchId: id, status: "merged", resolvedInto: "x" });
+    archive.posts.push(post("c"));
+    radar.refuses.add("a");
+    const night = await runRadarScan({ now: nightAfter(1) });
+    expect(night).toMatchObject({ posts: 1, late: 1 });
+    expect(night.alert).toMatch(/1 late mention\(s\) could not be added, by post: a/);
+    expect(radar.mentionsOf("b")).toHaveLength(1);
+    radar.repo.tiedSince = async () => Promise.reject(new Error("too slow"));
+    archive.posts.push(post("d"));
+    const unread = await runRadarScan({ now: nightAfter(2) });
+    expect(unread).toMatchObject({ posts: 1, late: 0 });
+    expect(unread.alert).toMatch(/late mentions could not be read or added \(too slow\)/);
+  });
 });
 
 describe("what a night records", () => {
@@ -158,17 +222,21 @@ describe("a post that waits", () => {
 describe("the first run", () => {
   it("marks what was judged before the recording, also when a run that stopped halfway is taken up again", async () => {
     start([post("a"), post("b"), post("c")]);
-    const { record } = radar.repo;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { record, recordingBegan } = radar.repo;
     let calls = 0;
+    const gone = async () => Promise.reject(new Error("connection lost"));
     radar.repo.record = async (rows) => {
-      if (++calls === 2) throw new Error("connection lost");
-      return record(rows);
+      if (++calls < 2) return record(rows);
+      // Nothing is answered from here on, so this is not one post's fault.
+      radar.repo.recordingBegan = gone;
+      return gone();
     };
     await expect(runRadarScan({ now: FIRST_NIGHT, batch: 1 })).rejects.toThrow("connection lost");
     archive.posts.push(
       post("d", { createdAt: "2026-12-31T08:00:00.000Z", processedAt: "2026-12-31T08:05:00.000Z" }),
     );
-    radar.repo.record = record;
+    Object.assign(radar.repo, { record, recordingBegan });
     expect(await runRadarScan({ now: nightAfter(1) })).toMatchObject({ posts: 3, backfilled: 2 });
     expect([...radar.posts.values()].map((p) => [p.postId, p.backfilled])).toEqual([
       ["a", true],

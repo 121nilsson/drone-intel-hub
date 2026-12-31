@@ -1,13 +1,23 @@
 import type { RadarResult } from "@/entities/radar/result";
 import { RADAR_SCAN_TIME, type RadarAnswer } from "@/shared/contracts/radar";
 import { useRadar } from "@/shared/infra/radar/use-radar";
-import { PageLinks } from "@/shared/ui/explain";
 import { Btn, EmptyState, Loading, PageTitle } from "@/shared/ui/primitives";
+import { SectionNav } from "@/shared/ui/section-nav";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import { dayText, daysText } from "./copy";
 import { GapsPanel, MostReportedPanel, NewEntriesPanel } from "./lists";
 import { PromisesPanel } from "./promises-panel";
 import { StripPanel } from "./strip-panel";
+import { SummaryPanel } from "./summary-panel";
+
+const SECTIONS = [
+  { id: "short", label: "In short" },
+  { id: "read", label: "What was read" },
+  { id: "new", label: "New" },
+  { id: "reported", label: "Most reported" },
+  { id: "missing", label: "No confirmed figure" },
+  { id: "later", label: "Not yet" },
+];
 
 /** What stood out in the week, and what else could explain it: one stored night, only read. */
 export function RadarPage() {
@@ -15,7 +25,7 @@ export function RadarPage() {
   const answer = radar.status === "ready" ? radar.answer : undefined;
   const latest = answer?.status === "server" ? answer.latest : null;
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 [--panel-scroll-offset:calc(var(--app-header-height)+56px)]">
       <PageTitle
         subtitle={
           latest ? (
@@ -63,7 +73,7 @@ function Answer({ answer }: { answer: RadarAnswer }) {
   const { latest, unreadable, scanning } = answer;
   const next = scanning
     ? `The next one is counted at ${RADAR_SCAN_TIME}.`
-    : "The radar is switched off on the server (radar_scan), so no new night is counted.";
+    : "The nightly count is switched off on the server (radar_scan), so no new night is counted.";
   if (!latest)
     return (
       <EmptyState>
@@ -73,19 +83,25 @@ function Answer({ answer }: { answer: RadarAnswer }) {
         {next}
       </EmptyState>
     );
-  const late = Date.now() - Date.parse(latest.computedAt) > LATE_MS;
+  const old = Date.now() - Date.parse(latest.computedAt) > LATE_MS || !!unreadable;
   return (
     <>
-      {(late || unreadable || !scanning) && (
+      {(old || !scanning) && (
         <p
           role="status"
           className="rounded-lg border border-warning/40 bg-warning/5 p-(--panel-pad) text-sm"
         >
-          This is the night of {dayText(latest.night)}, counted <TimeAgo iso={latest.computedAt} />,
-          and not last night&apos;s.{" "}
-          {unreadable &&
-            `A newer one, of ${dayText(unreadable)}, was stored by another version of the app. `}
-          {scanning ? "The Operations page shows how the job radar:scan has gone." : next}
+          {old ? (
+            <>
+              This is the night of {dayText(latest.night)}, counted{" "}
+              <TimeAgo iso={latest.computedAt} />, and not last night&apos;s.{" "}
+              {unreadable &&
+                `A newer one, of ${dayText(unreadable)}, was stored by another version of the app. `}
+              {scanning ? "The Operations page shows how the job radar:scan has gone." : next}
+            </>
+          ) : (
+            `The nightly count is switched off on the server (radar_scan). This is the last one, from ${dayText(latest.night)}.`
+          )}
         </p>
       )}
       <Night result={latest.result} />
@@ -96,23 +112,11 @@ function Answer({ answer }: { answer: RadarAnswer }) {
 function Night({ result }: { result: RadarResult }) {
   return (
     <>
-      <PageLinks>
-        <a href="#read">What was read</a>
-        <a href="#new">New</a>
-        <a href="#reported">Most reported</a>
-        <a href="#missing">Missing</a>
-        <a href="#later">Not possible yet</a>
-      </PageLinks>
-      <p className="text-sm text-muted-foreground">
-        How often a row here is worth acting on has not been measured.{" "}
-        {result.networks === "unread" &&
-          "Which outlets habitually carry each other's text could not be read that night, so the number of separate sources may be too high. "}
-        Two outlets count as one source on a day when they carry the same text or picture, name the
-        other as their source, or habitually repeat it.
-      </p>
+      <SectionNav sections={SECTIONS} label="Sections of the Radar page" />
+      <SummaryPanel result={result} />
       <StripPanel strip={result.strip} />
-      <NewEntriesPanel list={result.newEntries} rows={result.rows} />
-      <MostReportedPanel list={result.mostReported} rows={result.rows} />
+      <NewEntriesPanel list={result.newEntries} result={result} />
+      <MostReportedPanel list={result.mostReported} result={result} />
       <GapsPanel gaps={result.gaps} />
       <PromisesPanel promises={result.promises} />
     </>

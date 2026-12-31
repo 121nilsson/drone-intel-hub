@@ -71,10 +71,14 @@ export interface PromiseInput {
 /** The source of a stored post, from the post's id (`<source>|<its id there>`). */
 const sourceOf = (postId: string) => postId.slice(0, Math.max(0, postId.indexOf("|")));
 
-function headlineChanges({ now, view, publishedAt }: PromiseInput): number {
+/** Systems whose history is read in one step. */
+const STEP_SYSTEMS = 200;
+
+function* headlineChanges({ now, view, publishedAt }: PromiseInput): Generator<void, number> {
   const { from, to } = weekDays(0, weeksEnd(now));
   let n = 0;
-  for (const d of view) {
+  for (const [i, d] of view.entries()) {
+    if (i % STEP_SYSTEMS === STEP_SYSTEMS - 1) yield;
     const specs = d.specs.filter((s) => HEADLINE_MEASURES.has(attributeSemantic(s)));
     if (!specs.length) continue;
     for (const c of pictureChanges({ ...d, specs }, { publishedAt }, utcDay(now)))
@@ -111,7 +115,7 @@ function makerAgainstRest({ view, sources }: PromiseInput) {
   return { figures, claims, known };
 }
 
-export function promises(input: PromiseInput): Promised[] {
+export function* promises(input: PromiseInput): Generator<void, Promised[]> {
   const { now, view, recordedWeeks } = input;
   const parts = Date.parse(PARTS_SINCE);
   return [
@@ -123,7 +127,7 @@ export function promises(input: PromiseInput): Promised[] {
       }).length,
       since: EVENTS_SINCE,
     },
-    { id: "figures", changes: headlineChanges(input), most: MOST_ROWS },
+    { id: "figures", changes: yield* headlineChanges(input), most: MOST_ROWS },
     { id: "more_than_usual", weeks: recordedWeeks },
     { id: "maker", ...makerAgainstRest(input), need: KNOWN_SHARE },
     {
