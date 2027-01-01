@@ -1,7 +1,6 @@
 import type { Drone } from "@/entities/drone/types";
 import { errorRateUpperBound } from "@/entities/drone/audit";
 import {
-  SET_ASIDE_ERROR_BUDGET,
   standingFor,
   type Breathe,
   type FilterLimits,
@@ -9,8 +8,8 @@ import {
   type HeldOutResult,
   type PeopleClassifier,
 } from "./people-filter";
-import { RECORD_LENGTH } from "./junk-filter";
-import type { ImageKind, KindCheck, MediaAsset, PictureKind } from "./types";
+import { JUNK_STOP_RATE, RECORD_LENGTH } from "./junk-filter";
+import type { ImageKind, KindCheck, MediaAsset, NotOnPage, PictureKind } from "./types";
 
 /**
  * The kind check: a post about a drone also carries the tank it hit, the minister who bought it and the
@@ -21,7 +20,7 @@ import type { ImageKind, KindCheck, MediaAsset, PictureKind } from "./types";
  * Learned from pictures whose kind the app already knows: a reader named an entry their post is filed
  * under, and the catalogue says what kind that entry is. Judged on what analysts said of pictures on
  * a system's page, which no version learns from. Measured 2027-01-01 on a copy of the database: of
- * 1,452 pictures shown on a page where nobody had placed them, 322 were set aside, and none of the 58
+ * 1,452 pictures shown on a page where nobody had placed them, 312 were set aside, and none of the 57
  * with an answer in a library of pictures sorted apart from the app belonged there.
  *
  * It says nothing about which system a picture shows. That was tried the same day: of 22 pictures
@@ -50,7 +49,9 @@ export function kindsOf(d: Entry): readonly SystemKind[] {
   switch (d.domain) {
     case "Air":
       if (unmanned) return ["drone"];
-      return d.scope ? ["aircraft", "ground"] : ["drone", "aircraft", "ground"];
+      // What stops drones may be a drone itself. Without a scope the tank stays too: of 100 pictures
+      // of a ground system on such pages with a known answer, 25 belonged there, launchers mostly.
+      return d.scope === "other" ? ["aircraft", "ground"] : ["drone", "aircraft", "ground"];
     case "Land":
       return unmanned ? ["ground"] : ["ground", "aircraft"];
     case "Sea":
@@ -84,8 +85,22 @@ const NO_SYSTEM: readonly ImageKind[] = [
   "screenshot",
   "infographic",
 ];
-/** A part or a wreck looks like no system at all, so "no system" says nothing against one. */
-const PARTS: readonly ImageKind[] = ["wreckage", "component", "data_plate"];
+/**
+ * A part, a wreck or a dot in the sky looks like no system at all, so the check's "no system" gives way
+ * to a reader that saw one. Not to one that calls it a photograph or a drawing of a system: of 19 such
+ * pictures looked at on 2027-01-01 none belonged (ships, cartoons, a remote control), of 16 in flight
+ * most did.
+ */
+const LOOKS_EMPTY: readonly ImageKind[] = [
+  "wreckage",
+  "component",
+  "data_plate",
+  "launch_or_flight",
+];
+/** Kinds that may still be about the system: nothing is counted for or against the check by them. */
+const SAYS_LITTLE: readonly ImageKind[] = ["screenshot", "infographic"];
+/** Kinds a reader gives a picture of a system or a part of one. */
+const SHOWS_SYSTEM: readonly ImageKind[] = [...LOOKS_EMPTY, "system_photo", "render"];
 
 /** What is known about whose picture it is. The ids are those of the entries readers see. */
 export interface FiledPicture extends Known {
@@ -107,7 +122,11 @@ export function taughtBy(p: FiledPicture): PictureKind | undefined {
     const entry = p.filed.get(p.named);
     return entry && !hidden ? kindTaught(entry) : undefined;
   }
-  if (hidden) return "none";
+  // "Not relevant" is said of systems too; "people" is not.
+  if (hidden)
+    return p.mark!.value === "irrelevant" && p.reading && SHOWS_SYSTEM.includes(p.reading.kind)
+      ? undefined
+      : "none";
   return !p.mark && p.reading && NO_SYSTEM.includes(p.reading.kind) ? "none" : undefined;
 }
 
@@ -159,15 +178,17 @@ export const shareFor = (shares: readonly number[], entry: Entry): number =>
 export const likeliest = (shares: readonly number[]): PictureKind =>
   PICTURE_KINDS[shares.indexOf(Math.max(...shares))]!;
 
+/** A reader saw a system where the check sees none, in a picture that tends to look empty. */
+const readerSaw = (reading: ImageKind | undefined, as: PictureKind): boolean =>
+  as === "none" && !!reading && LOOKS_EMPTY.includes(reading);
+
 /** The picture shows another kind of thing than this entry. */
 export const isOtherKind = (
   shares: readonly number[],
   entry: Entry,
   threshold: number,
   reading?: ImageKind,
-): boolean =>
-  shareFor(shares, entry) < threshold &&
-  !(reading && PARTS.includes(reading) && likeliest(shares) === "none");
+): boolean => shareFor(shares, entry) < threshold && !readerSaw(reading, likeliest(shares));
 
 /**
  * Softmax regression with an L2 penalty on centred numbers, by full-batch gradient descent. A kind
@@ -284,28 +305,35 @@ export interface KnownPlace {
   entry: Entry;
   belongs: boolean;
   reading?: ImageKind | undefined;
+  /** An analyst said so; otherwise a reader named the system. */
+  byAnalyst: boolean;
 }
 
-/** A version's result on known places, in the counts of the other filters: "people" do not belong. */
+/**
+ * A version's result on known places, in the counts of the other filters: "people" do not belong, and
+ * "hardware" are those that do by an analyst's word.
+ */
 export function judgeKinds(c: PeopleClassifier, places: readonly KnownPlace[]): HeldOutResult {
   const aside = places.map((p) =>
     isOtherKind(kindShares(c.weights, p.vector), p.entry, c.threshold, p.reading),
   );
-  const count = (belongs: boolean, onlyAside: boolean) =>
-    places.filter((p, i) => p.belongs === belongs && (!onlyAside || aside[i])).length;
+  const count = (belongs: boolean, onlyAside: boolean, analysts = false) =>
+    places.filter(
+      (p, i) => p.belongs === belongs && (!onlyAside || aside[i]) && (!analysts || p.byAnalyst),
+    ).length;
   return {
     people: count(false, false),
     caught: count(false, true),
     others: count(true, false),
     wrong: count(true, true),
-    hardware: count(true, false),
-    hardwareWrong: count(true, true),
+    hardware: count(true, false, true),
+    hardwareWrong: count(true, true, true),
   };
 }
 
 /**
  * Looser than the filters that judge a picture for every page. Many pictures an analyst took off a page
- * show another system of the same kind, which is not for this check to find: it found 235 of 385.
+ * show another system of the same kind, which is not for this check to find: it found 231 of 385.
  */
 export const KIND_LIMITS: FilterLimits = { wrong: 0.06, traded: 0.04, caught: 0.3 };
 
@@ -325,18 +353,65 @@ const PICTURES: Record<PictureKind, string> = {
 export const isPlaced = (a: Known, entry: string, named = namedIn(a)): boolean =>
   !!a.mark || !!a.verdicts?.[entry] || named === entry;
 
+/** Its answer on this entry's page gives way: somebody placed the picture, or a reader saw more in it. */
+export const givesWay = (a: Known, entry: string, as: PictureKind, named = namedIn(a)): boolean =>
+  isPlaced(a, entry, named) || readerSaw(a.reading?.kind, as);
+
 /** Why it is set aside on a page that answers to these ids, or undefined when it is not. */
 export function otherKindOn(
-  a: Pick<MediaAsset, "kindCheck"> | undefined,
+  a: Pick<MediaAsset, "kindCheck" | "reading"> | undefined,
   ids: ReadonlySet<string>,
 ): string | undefined {
-  const check = a?.kindCheck;
-  const on = Object.entries(check?.not ?? {}).filter(([id]) => ids.has(id));
-  if (!check || !on.length || on.some(([, s]) => s.released)) return undefined;
-  return `The kind check takes this for a picture ${PICTURES[likeliest(check.shares)]}${
-    likeliest(check.shares) === "none" ? "" : ", another kind than this system"
-  }`;
+  const on = Object.entries(a?.kindCheck?.not ?? {}).flatMap(([id, s]) => (ids.has(id) ? [s] : []));
+  if (on.some((s) => s.released)) return undefined;
+  const says = on.find((s) => s.run && !readerSaw(a!.reading?.kind, s.as));
+  return (
+    says &&
+    `The kind check takes this for a picture ${PICTURES[says.as]}${
+      says.as === "none" ? "" : ", another kind than this system"
+    }`
+  );
 }
+
+/**
+ * It is set aside on every page its posts put it on, so the image reader looks at it after the others.
+ * Of 395 such pictures a reader had read, it named a system in 5, and in 1,259 of the 2,449 others
+ * (2027-01-01). It reads them all the same: 29 of them had a text with a measure in it. One an analyst
+ * keeps on a page, or calls a system, waits for nothing.
+ */
+export const isOffEveryPage = (
+  a: Pick<MediaAsset, "kindCheck" | "reading" | "mark" | "verdicts">,
+  filed: ReadonlySet<string> | undefined,
+): boolean =>
+  a.mark?.value !== "system" &&
+  !!filed?.size &&
+  [...filed].every((id) => {
+    const thumb = a.verdicts?.[id];
+    return thumb ? thumb.verdict === "not_this" : otherKindOn(a, new Set([id])) !== undefined;
+  });
+
+/**
+ * The same record with every entry under the id readers see now. Without it the mistakes made on an
+ * entry would be gone the day it is merged into another.
+ */
+export function underIds<T extends Pick<MediaAsset, "kindCheck" | "verdicts">>(
+  a: T,
+  idOf: (id: string) => string,
+): T {
+  const verdicts: NonNullable<MediaAsset["verdicts"]> = {};
+  for (const [on, t] of Object.entries(a.verdicts ?? {})) {
+    const id = idOf(on);
+    if (!verdicts[id] || t.at > verdicts[id].at) verdicts[id] = t;
+  }
+  const not: KindCheck["not"] = {};
+  for (const [on, s] of Object.entries(a.kindCheck?.not ?? {}))
+    not[idOf(on)] = stronger(not[idOf(on)], s);
+  return { ...a, verdicts, ...(a.kindCheck ? { kindCheck: { ...a.kindCheck, not } } : {}) };
+}
+
+/** Of two answers for one page: one the owner brought back, then one that set the picture aside. */
+const stronger = (a: NotOnPage | undefined, b: NotOnPage): NotOnPage =>
+  !a || (!a.released && (b.released || (!a.run && b.run))) ? b : a;
 
 /** The record as the rest of the app may see it: an answer of a version not acting is no answer. */
 export function withKindInForce<T extends Pick<MediaAsset, "kindCheck">>(
@@ -353,53 +428,75 @@ export function joinKindChecks(all: readonly KindCheck[]): KindCheck | undefined
   const [first] = all;
   if (!first || all.length === 1) return first;
   const not: KindCheck["not"] = {};
-  for (const c of all)
-    for (const [id, s] of Object.entries(c.not)) if (!not[id]?.released) not[id] = s;
+  for (const c of all) for (const [id, s] of Object.entries(c.not)) not[id] = stronger(not[id], s);
   return { ...first, not };
 }
 
-/** What became of the pictures set aside before anybody had said whether they belong. */
+/** What became of the pictures it set aside, or would have, by what it had not learned from. */
 export interface KindRecord {
   flagged: number;
   wrong: number;
 }
 
 /**
- * The newest decided pictures since the check was last stopped or taken back, whichever version set
- * them aside. Decided by what came after: an analyst's thumb on that page, or a reading that names
- * an entry or is of a kind that has no system in it. A reading that names nothing decides nothing. One
- * picture counts once, and as wrong when it belongs on any page it was set aside on.
+ * What has been said of a picture the check takes for this kind, on this entry's page: an analyst's
+ * thumb there, else the mark on the picture, else the reading. Undefined when that decides nothing: a
+ * photograph of a system nobody names may well be of another one.
+ */
+export function saidOf(
+  a: Known,
+  entry: string,
+  as: PictureKind,
+  named = namedIn(a),
+): { at: string; wrong: boolean } | undefined {
+  const thumb = a.verdicts?.[entry];
+  if (thumb) return { at: thumb.at, wrong: thumb.verdict === "fits" };
+  if (a.mark) {
+    if (a.mark.value !== "system") return { at: a.mark.at, wrong: false };
+    return as === "none" ? { at: a.mark.at, wrong: true } : undefined;
+  }
+  const r = a.reading;
+  if (!r) return undefined;
+  if (named) return { at: r.at, wrong: named === entry };
+  if (as === "none" && r.kind === "launch_or_flight") return { at: r.at, wrong: true };
+  return NO_SYSTEM.includes(r.kind) && !SAYS_LITTLE.includes(r.kind)
+    ? { at: r.at, wrong: false }
+    : undefined;
+}
+
+/**
+ * The newest decided pictures of the versions trained at these times (`versionLine`), or of all: decided
+ * by what was said after the version was trained. Whether it was said before or after the picture was set
+ * aside does not matter: the answer comes from the picture's numbers alone, and most pictures are
+ * read before the check gets to them. One picture counts once, and as wrong when it belongs on any
+ * page it was taken off.
  */
 export function kindRecord(
   pictures: readonly (Known & Pick<MediaAsset, "kindCheck"> & { named?: string | undefined })[],
-  since = "",
+  trained?: ReadonlySet<string>,
 ): KindRecord {
   const decided = pictures.flatMap((p) => {
-    const named = p.named ?? namedIn(p);
     const says = Object.entries(p.kindCheck?.not ?? {}).flatMap(([id, s]) => {
-      if (s.at < since) return [];
-      const thumb = p.verdicts?.[id];
-      if (thumb && thumb.at > s.at) return [{ at: thumb.at, wrong: thumb.verdict === "fits" }];
-      const r = p.reading;
-      if (!r || r.at <= s.at || (!named && !NO_SYSTEM.includes(r.kind))) return [];
-      return [{ at: r.at, wrong: named === id }];
+      if (trained && !trained.has(s.since)) return [];
+      const said = saidOf(p, id, s.as, p.named ?? namedIn(p));
+      return said && said.at > s.since ? [said] : [];
     });
-    if (!says.length) return [];
-    return [
-      {
-        at: says
-          .map((s) => s.at)
-          .sort()
-          .at(-1)!,
-        wrong: says.some((s) => s.wrong),
-      },
-    ];
+    const at = says
+      .map((s) => s.at)
+      .sort()
+      .at(-1);
+    return at ? [{ at, wrong: says.some((s) => s.wrong) }] : [];
   });
   const newest = decided.sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECORD_LENGTH);
   return { flagged: newest.length, wrong: newest.filter((p) => p.wrong).length };
 }
 
-export const KIND_STOP_RATE = SET_ASIDE_ERROR_BUDGET;
+/**
+ * The junk filter's: the budget of one in ten and the reader's own mistakes on top. In a replay of
+ * two days of readings (2027-01-01) 7 of 61 counted as mistakes, and 3 of those 7 were the reader's: a
+ * signing ceremony it named as the fighter that was sold.
+ */
+export const KIND_STOP_RATE = JUNK_STOP_RATE;
 export const kindStanding = (r: KindRecord): FilterStanding =>
   standingFor(r.flagged, r.wrong, KIND_STOP_RATE);
 export const kindBound = (r: KindRecord) => errorRateUpperBound(r.flagged, r.wrong, 0.95);

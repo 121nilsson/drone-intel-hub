@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import { groupRecord, type PicturePost } from "@/entities/media/gallery";
-import { BASE_EYES, eyesName } from "@/entities/media/junk-filter";
+import { BASE_EYES, BOTH_EYES, eyesName } from "@/entities/media/junk-filter";
 import {
   isOtherKind,
   kindRecord,
@@ -12,8 +12,16 @@ import {
   PICTURE_KINDS,
   taughtBy,
 } from "@/entities/media/kind-check";
+import { isSample } from "@/entities/media/people-filter";
 import { placementOf } from "@/entities/media/placement";
-import type { ImageReading, KindCheck, MediaAsset, PictureKind } from "@/entities/media/types";
+import { imagesToRead } from "@/entities/media/reading-work";
+import type {
+  ImageReading,
+  KindCheck,
+  MediaAsset,
+  NotOnPage,
+  PictureKind,
+} from "@/entities/media/types";
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { KindCheckRepo } from "@/shared/contracts/kind-check-repo";
 import type { FilterVersionWithWeights } from "@/shared/contracts/people-filter-repo";
@@ -240,6 +248,7 @@ describe("what a picture of an entry may show", () => {
     expect(kindsOf({ domain: "Air", scope: "unmanned" })).toEqual(["drone"]);
     expect(kindsOf({ domain: "Air" })).toContain("drone");
     expect(kindsOf({ domain: "Air", scope: "other" })).toContain("ground");
+    expect(kindsOf({ domain: "Air", scope: "counter_uas" })).toContain("drone");
     expect(kindsOf({ domain: "Multi" } as never)).toHaveLength(4);
   });
 
@@ -252,6 +261,9 @@ describe("what a picture of an entry may show", () => {
     expect(taughtBy({ filed, reading: reading("people") })).toBe("none");
     expect(taughtBy({ filed, reading: reading("system_photo") })).toBeUndefined();
     expect(taughtBy({ filed, mark: { value: "irrelevant", at: "" } })).toBe("none");
+    // A system can be not relevant.
+    const irrelevant = { value: "irrelevant" as const, at: "" };
+    expect(taughtBy({ filed, mark: irrelevant, reading: reading("render") })).toBeUndefined();
     // An analyst's thumb is what a version is graded on.
     const verdicts = { lancet: { verdict: "not_this" as const, at: "" } };
     expect(taughtBy({ filed, reading: reading("people"), verdicts })).toBeUndefined();
@@ -386,6 +398,146 @@ describe("the loop", () => {
     expect((await run()).reason).toMatch(/no version is acting/);
   });
 
+  it("is counted on what was read before it got to the picture, but not on what it learned from", async () => {
+    known();
+    await run();
+    const apart = (await kindCheckReport()).setAside.pictures;
+    clock += 3_600_000;
+    vi.setSystemTime(clock);
+    // Read since the training, and the check first sees them now: never set aside, mistakes all the same.
+    const named = Array.from({ length: 40 }, () =>
+      add("ground", ["lancet"], { reading: reading("system_photo", "lancet") }),
+    );
+    clock += 1000;
+    vi.setSystemTime(clock);
+    const r = await run();
+    expect(r.stopped).toBe(false);
+    expect(r.setAside).toBe(0);
+    expect(assets.get(named[0]!)!.kindCheck!.not["lancet"]).toMatchObject({
+      run: null,
+      as: "ground",
+    });
+    expect(await why(named[0]!, ["lancet"])).toBeUndefined();
+    expect((await kindCheckReport()).field).toMatchObject({ flagged: 40, wrong: 40 });
+    expect((await kindCheckReport()).setAside.pictures).toBe(apart);
+    expect((await run()).stopped).toBe(true);
+  });
+
+  it("gives way to a reader that saw something in flight where it sees nothing", async () => {
+    known();
+    const dot = add("none", ["lancet"]);
+    await run();
+    expect(await why(dot, ["lancet"])).toBeTruthy();
+    change(dot, { reading: reading("launch_or_flight", undefined, LATER) });
+    expect(await why(dot, ["lancet"])).toBeUndefined();
+    change(dot, { reading: reading("render", undefined, LATER) });
+    expect(await why(dot, ["lancet"])).toBeTruthy();
+  });
+
+  it("keeps its mistakes, and what was brought back, when an entry is merged into another", async () => {
+    known();
+    const lancet3 = CATALOGUE.find((d) => d.id === "lancet-3")!;
+    const was = { ...lancet3 };
+    delete lancet3.mergedInto;
+    lancet3.scope = "unmanned";
+    try {
+      const mine = Array.from({ length: 40 }, () => add("ground", ["lancet-3"]));
+      await run();
+      clock += 3_600_000;
+      vi.setSystemTime(clock);
+      const back = add("ground", ["lancet-3"]);
+      await run();
+      await takeBackKindRun(events.at(-1)!.targetId);
+      for (const i of mine) change(i, { reading: reading("system_photo", "lancet-3", LATER) });
+      lancet3.mergedInto = "lancet";
+      const rows = events.length;
+      clock = Date.parse(LATER) + 1000;
+      vi.setSystemTime(clock);
+      expect((await run()).stopped).toBe(true);
+      expect(events.slice(rows).map((e) => e.action)).toEqual(["picture_kind_version_withdrawn"]);
+      expect(assets.get(back)!.kindCheck!.not["lancet-3"]!.released).toBeTruthy();
+    } finally {
+      for (const k of Object.keys(lancet3)) delete (lancet3 as never as Record<string, unknown>)[k];
+      Object.assign(lancet3, was);
+    }
+  });
+
+  it("does not set aside again on the entry it was merged into what the owner brought back", async () => {
+    known();
+    const lancet3 = CATALOGUE.find((d) => d.id === "lancet-3")!;
+    const was = { ...lancet3 };
+    delete lancet3.mergedInto;
+    lancet3.scope = "unmanned";
+    try {
+      const back = add("ground", ["lancet-3"]);
+      await run();
+      await takeBackKindRun(events.at(-1)!.targetId);
+      lancet3.mergedInto = "lancet";
+      expect((await run()).setAside).toBe(0);
+      expect(Object.keys(assets.get(back)!.kindCheck!.not)).toEqual(["lancet"]);
+      expect(await why(back, ["lancet", "lancet-3"])).toBeUndefined();
+    } finally {
+      for (const k of Object.keys(lancet3)) delete (lancet3 as never as Record<string, unknown>)[k];
+      Object.assign(lancet3, was);
+    }
+  });
+
+  it("still counts an earlier version's mistakes after the one that replaced it is taken back", async () => {
+    known();
+    const mine = Array.from({ length: 40 }, () => add("ground", ["lancet"]));
+    await run();
+    clock += 86_400_000;
+    vi.setSystemTime(clock);
+    for (let n = 0; n < 220; n++)
+      add("ground", ["t-90"], { reading: reading("system_photo", "t-90") });
+    expect((await run()).adopted).toBe(2);
+    await takeBackKindVersion(2);
+    for (const i of mine) change(i, { verdicts: { lancet: { verdict: "fits", at: LATER } } });
+    clock = Date.parse(LATER) + 1000;
+    vi.setSystemTime(clock);
+    expect((await run()).stopped).toBe(true);
+    expect(versions[0]!.state).toBe("stopped");
+  });
+
+  it("does not hold a withdrawn version's mistakes against the one that acts again", async () => {
+    known();
+    await run();
+    clock += 86_400_000;
+    vi.setSystemTime(clock);
+    for (let n = 0; n < 220; n++)
+      add("ground", ["t-90"], { reading: reading("system_photo", "t-90") });
+    const mine = Array.from({ length: 40 }, () => add("ground", ["lancet"]));
+    expect((await run()).adopted).toBe(2);
+    for (const i of mine) change(i, { reading: reading("system_photo", "lancet", LATER) });
+    // Switched off first: nothing is answered again when the version is taken back.
+    on = false;
+    await takeBackKindVersion(2);
+    on = true;
+    clock = Date.parse(LATER) + 1000;
+    vi.setSystemTime(clock);
+    expect((await run()).stopped).toBe(false);
+    expect(acting()!.version).toBe(1);
+  });
+
+  it("says so when the acting version looked through a model that is gone", async () => {
+    known();
+    await run();
+    versions[0]!.model = eyesName(BOTH_EYES);
+    clock += 1000;
+    vi.setSystemTime(clock);
+    const r = await run();
+    expect(r.adopted).toBe(2);
+    expect(r.reason).toMatch(/version 1 looked through an image model that is not set any more/);
+    expect(r.reason).not.toMatch(/no version was acting/);
+  });
+
+  it("takes no version into use that the ledger did not take", async () => {
+    known();
+    ledgerDown = true;
+    await expect(run()).rejects.toThrow(/ledger/);
+    expect(versions).toHaveLength(0);
+  });
+
   it("goes back to the version before when the owner takes one back", async () => {
     known();
     const tank = add("ground", ["lancet"]);
@@ -413,11 +565,80 @@ describe("the loop", () => {
   });
 });
 
+describe("the image reader's queue", () => {
+  const name = (n: number, sample: boolean) => {
+    for (let i = n * 1000; ; i++) if (isSample(id(i)) === sample) return id(i);
+  };
+  const post = (n: number, asset: string, droneIds: string[]) =>
+    ({
+      id: `q${n}`,
+      status: "processed",
+      text: "",
+      createdAt: new Date(NOW - n * 1000).toISOString(),
+      droneIds,
+      media: [{ url: "", kind: "photo", asset, width: 640, height: 480 }],
+    }) as never;
+  const off = (a: string, on: string[], released?: string): [string, { kindCheck: KindCheck }] => {
+    const answer: NotOnPage = { at: "", run: "r", as: "none", since: "" };
+    if (released) answer.released = released;
+    const not = Object.fromEntries(on.map((e) => [e, answer]));
+    return [a, { kindCheck: { version: 1, shares: [1, 0, 0, 0, 0], not } }];
+  };
+
+  it("has pictures that are off every page last, and those that are still on one in their place", () => {
+    const [gone, half, back, sample, plain] = [
+      name(1, false),
+      name(2, false),
+      name(3, false),
+      name(4, true),
+      name(5, false),
+    ];
+    const posts = [
+      post(1, gone, ["lancet", "f-16"]),
+      // Another post carries it too, about the tank it shows.
+      post(2, half, ["lancet"]),
+      post(3, back, ["lancet"]),
+      post(4, sample, ["lancet"]),
+      post(5, plain, ["lancet"]),
+      post(6, half, ["t-90"]),
+    ];
+    const records = new Map<string, Pick<MediaAsset, "kindCheck">>([
+      off(gone, ["lancet", "f-16"]),
+      off(half, ["lancet"]),
+      off(back, ["lancet"], "x"),
+      off(sample, ["lancet"]),
+      [plain, {}],
+    ]);
+    // An analyst keeps it there: it waits for nothing.
+    const thumb = { lancet: { verdict: "fits" as const, at: "" } };
+    const kept = new Map([[gone, { ...records.get(gone)!, verdicts: thumb }]]);
+    const first = [post(1, gone, ["lancet"]), post(2, plain, ["lancet"])];
+    const order = (r: typeof records) => {
+      const all = new Map<string, Pick<MediaAsset, "kindCheck">>(records);
+      for (const [asset, record] of r) all.set(asset, record);
+      return imagesToRead(first, all, NOW).map((w) => w.asset);
+    };
+    expect(order(new Map())).toEqual([plain, gone]);
+    expect(order(kept)).toEqual([gone, plain]);
+    expect(imagesToRead(posts, records, NOW).map((w) => w.asset)).toEqual([
+      half,
+      back,
+      sample,
+      plain,
+      gone,
+    ]);
+  });
+});
+
 describe("the record", () => {
   const taken = (n: number, more: Partial<MediaAsset>): MediaAsset =>
     ({
       id: id(n),
-      kindCheck: { version: 1, shares: [], not: { lancet: { at: at(), run: "r" } } },
+      kindCheck: {
+        version: 1,
+        shares: [],
+        not: { lancet: { at: at(), run: "r", as: "none", since: at() } },
+      },
       ...more,
     }) as MediaAsset;
 
@@ -435,6 +656,19 @@ describe("the record", () => {
         }),
       ]),
     ).toEqual({ flagged: 4, wrong: 1 });
+    // What looked empty to the check and flew for the reader; what shows little either way.
+    expect(
+      kindRecord([
+        taken(1, { reading: reading("launch_or_flight", undefined, LATER) }),
+        taken(2, { reading: reading("screenshot", undefined, LATER) }),
+        taken(3, { reading: reading("infographic", undefined, LATER) }),
+        taken(4, { mark: { value: "system", at: LATER } }),
+        taken(5, {
+          mark: { value: "irrelevant", at: LATER },
+          reading: reading("launch_or_flight", undefined, LATER),
+        }),
+      ]),
+    ).toEqual({ flagged: 3, wrong: 2 });
     expect(kindStanding({ flagged: 30, wrong: 9 })).toBe("over budget");
   });
 });
@@ -444,7 +678,9 @@ describe("the copies of a photograph", () => {
     const check = (on: string, released?: string): KindCheck => ({
       version: 1,
       shares: [0, 0, 0, 1, 0],
-      not: { [on]: { at: "", run: "r", ...(released ? { released } : {}) } },
+      not: {
+        [on]: { at: "", run: "r", as: "ground", since: "", ...(released ? { released } : {}) },
+      },
     });
     const a = { id: "a", kindCheck: check("lancet") } as unknown as MediaAsset;
     const b = { id: "b", kindCheck: check("frigate") } as unknown as MediaAsset;

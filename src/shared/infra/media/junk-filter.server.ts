@@ -21,6 +21,8 @@ import {
   scoreOf,
   splitPictures,
   trainClassifier,
+  versionLine,
+  VERSIONS_BACK,
   type FilterWords,
   type LabelledPicture,
 } from "@/entities/media/people-filter";
@@ -115,11 +117,11 @@ async function filterRun(opts: RunOptions): Promise<JunkFilterRun> {
   };
 }
 
-/** How the filter has done since it was last stopped or taken back. */
+/** How the filter has done since it was last stopped, without versions taken back. */
 async function recordNow() {
   const repo = serverServices().junkFilter;
-  const [took, out] = await Promise.all([repo.setAside(), repo.lastOut()]);
-  return junkRecord(took, out?.stateAt);
+  const [took, versions] = await Promise.all([repo.setAside(), repo.versions(VERSIONS_BACK)]);
+  return junkRecord(took, new Set(versionLine(versions).map((v) => v.version)));
 }
 
 /** Stops the acting version when the reader's answers prove it over its budget. */

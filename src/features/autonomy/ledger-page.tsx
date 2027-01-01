@@ -773,7 +773,7 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
           <TakeBack
             label="Bring back"
             failed="Not brought back"
-            question="Bring back the pictures this run set aside? They are shown on those systems' pages again, and the kind check leaves them alone there from then on."
+            question="Bring back the pictures this run set aside? On those systems' pages they go back to where they were, which for a post that only mentions the system is apart, and the kind check leaves them alone there from then on."
             taken="Brought back. The pictures are there when a page is next opened."
             run={() => undoKindCheckRun({ data: { run: e.targetId } })}
             onDone={onReleased}

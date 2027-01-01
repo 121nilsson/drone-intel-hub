@@ -9,7 +9,6 @@ import {
 } from "@/entities/media/junk-filter";
 import {
   isOtherKind,
-  isPlaced,
   judgeKinds,
   KIND_LIMITS,
   KIND_STOP_RATE,
@@ -17,21 +16,34 @@ import {
   kindLessons,
   kindRecord,
   kindShares,
+  givesWay,
   kindStanding,
+  likeliest,
   namedIn,
   NEEDED_ANSWERS,
+  saidOf,
   shareFor,
   taughtBy,
   trainKinds,
+  underIds,
   type FiledPicture,
   type KindExample,
   type KnownPlace,
 } from "@/entities/media/kind-check";
-import { mayReplace, splitPictures, type FilterWords } from "@/entities/media/people-filter";
+import {
+  mayReplace,
+  splitPictures,
+  versionLine,
+  VERSIONS_BACK,
+  type FilterWords,
+} from "@/entities/media/people-filter";
 import { isEvidence, type KindCheck, type MediaAsset } from "@/entities/media/types";
 import type { KindAnswer } from "@/shared/contracts/kind-check-repo";
 import type { KindCheckReport } from "@/shared/contracts/kind-check-report";
-import type { FilterVersionWithWeights } from "@/shared/contracts/people-filter-repo";
+import type {
+  FilterVersion,
+  FilterVersionWithWeights,
+} from "@/shared/contracts/people-filter-repo";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { switchOn } from "@/shared/infra/autonomy/stored-switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
@@ -48,8 +60,9 @@ import { resting } from "./people-filter-training.server";
  *
  * Why it may run unattended: a picture is only listed apart on that page, never deleted, and stays where
  * it was on every other; an analyst's thumb or mark, or a reader that names the system, outranks it at
- * once; a version acts only after `mayReplace` on pages analysts have judged, which it never learns
- * from; it is stopped when later answers prove more than one in ten wrong; a run sets aside at most
+ * once; a version acts only after `mayReplace` on pictures it has not learned from: those analysts took
+ * off a page or kept there, and for its mistakes mostly those a reader named; it is stopped when later answers prove more than one in ten wrong, with room for the
+ * reader's own mistakes; a run sets aside at most
  * `MAX_PER_RUN` pictures; each run that sets something aside, and each version, is one ledger event with
  * an undo.
  */
@@ -121,7 +134,8 @@ async function checkRun(opts: RunOptions): Promise<KindCheckRun> {
   };
 }
 
-type Filed = MediaAsset & FiledPicture;
+/** `stored` is its answer as the database has it, under the ids of that day. */
+type Filed = MediaAsset & FiledPicture & { stored: KindCheck | undefined };
 
 /** Every stored picture with the entries its posts are filed under, as readers see those entries. */
 async function filedPictures(): Promise<Filed[]> {
@@ -147,24 +161,23 @@ async function filedPictures(): Promise<Filed[]> {
     const a = records.get(id);
     if (!a || a.removed) return [];
     const named = namedIn(a);
-    // A thumb given on an entry that was merged since is about the entry readers see now.
-    const verdicts: NonNullable<MediaAsset["verdicts"]> = {};
-    for (const [on, t] of Object.entries(a.verdicts ?? {})) {
-      const entry = shown(on)?.id ?? on;
-      if (!verdicts[entry] || t.at > verdicts[entry].at) verdicts[entry] = t;
-    }
-    return [{ ...a, verdicts, filed: on, named: named && (shown(named)?.id ?? named) }];
+    const idOf = (entry: string) => shown(entry)?.id ?? entry;
+    return [{ ...underIds(a, idOf), filed: on, named: named && idOf(named), stored: a.kindCheck }];
   });
 }
+
+/** When the versions the record counts were trained, which is how an answer names its version. */
+const trainedIn = (versions: readonly FilterVersion[]) =>
+  new Set(versionLine(versions).map((v) => v.createdAt));
 
 /** Stops the acting version when later answers prove it over its budget. */
 async function brake(pictures: readonly Filed[]): Promise<boolean> {
   const repo = serverServices().kindCheck;
   const v = await repo.acting();
   if (!v) return false;
-  const record = kindRecord(pictures, (await repo.lastOut())?.stateAt);
+  const record = kindRecord(pictures, trainedIn(await repo.versions(VERSIONS_BACK)));
   if (kindStanding(record) !== "over budget") return false;
-  const reason = `${record.wrong} of ${record.flagged} pictures set aside that have been decided since, by a reader or an analyst, belong on the page; proven over ${KIND_STOP_RATE * 100} %. Nothing is set aside until a better version is trained.`;
+  const reason = `${record.wrong} of ${record.flagged} pictures taken off a page, which a reader or an analyst has spoken of since the version was trained, belong there; proven over ${KIND_STOP_RATE * 100} %, which is the budget and the reader's own mistakes. Nothing is set aside until a better version is trained.`;
   if (!(await repo.retire(v.version, "stopped", reason))) return false;
   await recordAutonomyEvent({
     action: "picture_kind_version_withdrawn",
@@ -245,9 +258,14 @@ async function trainIfDue(
   /** The known places as these models see them. */
   const places = (through: Eyes): KnownPlace[] =>
     [
-      ...judged.flatMap((p) => thumbs(p).map((t) => ({ p, ...t }))),
-      ...control.map((p) => ({ p, entry: p.filed.get(p.named!)!, belongs: true })),
-    ].flatMap(({ p, entry, belongs }) => {
+      ...judged.flatMap((p) => thumbs(p).map((t) => ({ p, ...t, byAnalyst: true }))),
+      ...control.map((p) => ({
+        p,
+        entry: p.filed.get(p.named!)!,
+        belongs: true,
+        byAnalyst: false,
+      })),
+    ].flatMap(({ p, entry, belongs, byAnalyst }) => {
       const parts = vectors.get(p.id);
       return parts
         ? [
@@ -256,6 +274,7 @@ async function trainIfDue(
               entry,
               belongs,
               reading: p.reading?.kind,
+              byAnalyst,
             },
           ]
         : [];
@@ -271,6 +290,10 @@ async function trainIfDue(
       : null;
   const result = judgeKinds(classifier, places(eyes));
   const gate = mayReplace(result, rival, WORDS, KIND_LIMITS);
+  const reason =
+    before && !rival
+      ? `${gate.reason.replace("; no version was acting", "")}; version ${before.version} looked through an image model that is not set any more, so they could not be compared`
+      : gate.reason;
   const without = lessons.filter((e) => e.kind === "none").length;
   const learned = { people: without, others: lessons.length - without, byAnalyst: 0 };
   const version = await repo.addVersion({
@@ -278,11 +301,10 @@ async function trainIfDue(
     classifier,
     learned,
     heldOut: result,
-    reason: gate.reason,
+    reason,
     state: gate.ok ? "acting" : "refused",
   });
-  if (!gate.ok)
-    return none(`version ${version} was trained and not taken into use: ${gate.reason}`);
+  if (!gate.ok) return none(`version ${version} was trained and not taken into use: ${reason}`);
   const event = await recordAutonomyEvent({
     action: "picture_kind_version_adopted",
     actor: KIND_ACTOR,
@@ -292,7 +314,7 @@ async function trainIfDue(
     category: "picture_kind",
     before: { version: acting?.version ?? null },
     after: { version, model: eyesName(eyes), learned, heldOut: result },
-    reason: `Version ${version} acts from now on. On ${result.people + result.others} pictures whose place is known and that it has not learned from, it ${gate.reason}.`,
+    reason: `Version ${version} acts from now on. On ${result.people + result.others} pictures whose place is known and that it has not learned from, it ${reason}.`,
     reversible: true,
   });
   if (!event) {
@@ -300,15 +322,17 @@ async function trainIfDue(
     await repo.forget(version);
     throw new Error("the ledger did not take the row; the earlier version acts on");
   }
-  return { adopted: version, reason: `version ${version} acts from now on: ${gate.reason}` };
+  return { adopted: version, reason: `version ${version} acts from now on: ${reason}` };
 }
 /** Until its numbers are read: which pictures are needed is decided first. */
 const NO_VECTOR = new Float32Array();
 
 /**
  * Has the version answer for every picture on every page it is on. The ledger row comes first: a
- * picture set aside without one could not be brought back from there. A page somebody has judged keeps
- * the answer it had, which is what the check is counted on, and one the owner brought back stays back.
+ * picture set aside without one could not be brought back from there. Where the check gives way, the
+ * answer is kept and not acted on: it is what the check is counted on (`kindRecord`). One the owner
+ * brought back stays back. `withdrawn` is the version the owner has just taken out of use: what only
+ * that one said is not held against this one.
  * Pictures above `MAX_PER_RUN`, the least sure, wait for the next run.
  */
 async function answer(
@@ -316,8 +340,9 @@ async function answer(
   pictures: readonly Filed[],
   run: string,
   at: string,
-  follows: number | null = v.replaces,
+  withdrawn?: FilterVersion,
 ): Promise<number> {
+  const follows = withdrawn?.version ?? v.replaces;
   const repo = serverServices().kindCheck;
   const unanswered = pictures.filter((p) => p.filed.size && p.kindCheck?.version !== v.version);
   const vectors = await repo.vectors(
@@ -336,21 +361,28 @@ async function answer(
     const kept: KindCheck["not"] = {};
     const fresh: string[] = [];
     let least = 1;
+    const as = likeliest(shares);
     for (const [id, s] of Object.entries(had?.not ?? {}))
-      if (s.released || isPlaced(p, id, p.named)) kept[id] = s;
+      if (s.released || (givesWay(p, id, s.as, p.named) && s.since !== withdrawn?.createdAt))
+        kept[id] = s;
     for (const [id, entry] of p.filed) {
-      if (kept[id] || isPlaced(p, id, p.named)) continue;
-      if (!isOtherKind(shares, entry, threshold, p.reading?.kind)) continue;
+      if (kept[id] || !isOtherKind(shares, entry, threshold)) continue;
+      if (givesWay(p, id, as, p.named)) {
+        // Somebody spoke first. What the version had not learned from is counted all the same.
+        if ((saidOf(p, id, as, p.named)?.at ?? "") > v.createdAt)
+          kept[id] = { at, run: null, as, since: v.createdAt };
+        continue;
+      }
       // What the version before it had set aside keeps the name of that run.
       const goesOn = had?.version === v.version || had?.version === follows;
       const before = goesOn ? had?.not[id] : undefined;
-      if (before) kept[id] = before;
+      if (before?.run) kept[id] = before.as === as ? before : { ...before, as };
       else {
         fresh.push(id);
         least = Math.min(least, shareFor(shares, entry));
       }
     }
-    return [{ id: p.id, had, shares, kept, fresh, least }];
+    return [{ id: p.id, had: p.stored, shares, as, kept, fresh, least }];
   });
   const newly = judged
     .filter((j) => j.fresh.length)
@@ -378,9 +410,9 @@ async function answer(
     });
     if (!event) throw new Error("the ledger did not take the row; no picture was set aside");
   }
-  const answers = judged.flatMap(({ id, had, shares, kept, fresh }): KindAnswer[] => {
+  const answers = judged.flatMap(({ id, had, shares, as, kept, fresh }): KindAnswer[] => {
     const not = { ...kept };
-    if (now.has(id)) for (const entry of fresh) not[entry] = { at, run };
+    if (now.has(id)) for (const entry of fresh) not[entry] = { at, run, as, since: v.createdAt };
     const same =
       had?.version === v.version &&
       Object.keys(had.not).length === Object.keys(not).length &&
@@ -436,11 +468,14 @@ export async function takeBackKindVersion(
   });
   const now = new Date().toISOString();
   const acts = previous ? await kindVersionInForce() : null;
-  if (acts) await answer(acts, await filedPictures(), `kind:${now}`, now, version);
+  if (acts) await answer(acts, await filedPictures(), `kind:${now}`, now, v!);
   return { withdrawn: true, reason: "" };
 }
 
-/** What the Operations page shows of it. */
+/**
+ * What the Operations page shows of it. It reads the answers under the ids they are stored with: those
+ * on an entry merged since the last run count again after the next.
+ */
 export async function kindCheckReport(): Promise<KindCheckReport> {
   const { kindCheck: repo, peopleFilter } = serverServices();
   const [[last], stored, inForce] = await Promise.all([
@@ -448,18 +483,18 @@ export async function kindCheckReport(): Promise<KindCheckReport> {
     repo.acting(),
     kindVersionInForce(),
   ]);
-  const [waiting, took, out] = await Promise.all([
+  const [waiting, took, versions] = await Promise.all([
     imageFeaturesUrl() ? peopleFilter.waiting(EXTRA_VECTOR_MODEL) : null,
     stored ? repo.setAside() : [],
-    repo.lastOut(),
+    repo.versions(VERSIONS_BACK),
   ]);
   const current = stored && (({ classifier: _weights, ...rest }) => rest)(stored);
-  const record = stored ? kindRecord(took, out?.stateAt) : null;
+  const record = stored ? kindRecord(took, trainedIn(versions)) : null;
   const pages = took.flatMap((a) =>
     a.kindCheck?.version === inForce?.version
       ? [
           Object.entries(a.kindCheck?.not ?? {}).flatMap(([id, s]) =>
-            s.released || isPlaced(a, id) ? [] : [id],
+            s.released || !s.run || givesWay(a, id, s.as) ? [] : [id],
           ),
         ]
       : [],

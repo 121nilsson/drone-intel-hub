@@ -4,6 +4,7 @@ import { mentions } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_RESEMBLANCE_CANDIDATES, type ResemblanceCandidate } from "./image-reading";
 import { setAsideAsJunk } from "./junk-filter";
+import { isOffEveryPage } from "./kind-check";
 import { isSample, screenedOut } from "./people-filter";
 import { isEvidence, type MediaAsset } from "./types";
 
@@ -18,7 +19,7 @@ export const MAX_READ_ATTEMPTS = 2;
 
 type ReadState = Pick<
   MediaAsset,
-  "reading" | "removed" | "readAttempts" | "mark" | "verdicts" | "screen" | "junk"
+  "reading" | "removed" | "readAttempts" | "mark" | "verdicts" | "screen" | "junk" | "kindCheck"
 >;
 
 export interface ReadingWork {
@@ -41,14 +42,17 @@ function worthReading(d: RawDispatch, now: number): boolean {
 /**
  * The images to read, in order: processed posts before the others, the newest post first, each
  * asset once. An asset that has a reading, was removed, has no record or failed
- * `MAX_READ_ATTEMPTS` times is skipped. A picture one of the filters set aside or an analyst hid is
- * read after all others, except the filter's sample (`isSample`), which keeps its place whatever
- * anybody said of it: what the reader says there is how a filter's mistakes are counted.
+ * `MAX_READ_ATTEMPTS` times is skipped. A picture one of the filters set
+ * aside (the kind check: on every page it is on) or an analyst hid is read after all others, except
+ * the filters' sample (`isSample`), which keeps its place whatever anybody said of it: what the reader
+ * says there is how a filter's mistakes are counted. `pageOf` gives the entry readers see for one a post
+ * is filed under, which is how the kind check names it.
  */
 export function imagesToRead(
   dispatches: readonly RawDispatch[],
   assets: ReadonlyMap<string, ReadState>,
   now: number,
+  pageOf: (entry: string) => string = (entry) => entry,
 ): ReadingWork[] {
   const posts = dispatches
     .filter((d) => d.media?.length && worthReading(d, now))
@@ -57,6 +61,11 @@ export function imagesToRead(
       const pb = b.status === "processed" ? 0 : 1;
       return pa - pb || b.createdAt.localeCompare(a.createdAt);
     });
+  const pages = new Map<string, Set<string>>();
+  for (const d of dispatches)
+    for (const m of d.media ?? [])
+      if (m.asset && d.droneIds?.length)
+        pages.set(m.asset, new Set([...(pages.get(m.asset) ?? []), ...d.droneIds.map(pageOf)]));
   const seen = new Set<string>();
   const out: ReadingWork[] = [];
   const last: ReadingWork[] = [];
@@ -67,7 +76,9 @@ export function imagesToRead(
       const a = assets.get(m.asset);
       if (!a || a.reading || a.removed || (a.readAttempts ?? 0) >= MAX_READ_ATTEMPTS) continue;
       const hidden = !!a.mark && a.mark.value !== "system";
-      const waits = !isSample(m.asset) && (hidden || screenedOut(a) || setAsideAsJunk(a));
+      const waits =
+        !isSample(m.asset) &&
+        (hidden || screenedOut(a) || setAsideAsJunk(a) || isOffEveryPage(a, pages.get(m.asset)));
       (waits ? last : out).push({ asset: m.asset, dispatchId: d.id });
     }
   return [...out, ...last];

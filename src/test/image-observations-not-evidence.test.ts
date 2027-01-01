@@ -35,6 +35,7 @@ const FORBIDDEN: [string, RegExp][] = [
   ["reads an asset's reading", /\.reading\b/],
   ["names a resemblance", /\bresembles\b/],
   ["reads the text a model read in an image", /\bimageText\b/],
+  ["reads what the kind check made of a picture", /\bkindCheck\b|media\/kind-check/],
 ];
 
 describe("image observations are not evidence", () => {
@@ -63,6 +64,7 @@ describe("image observations are not evidence", () => {
       "const r = asset.reading;",
       "d.reading?.resembles",
       "const t = dispatch.imageText;",
+      "asset.kindCheck?.shares",
     ];
     for (const sample of samples)
       expect(

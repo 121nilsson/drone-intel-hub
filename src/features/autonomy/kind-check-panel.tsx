@@ -21,7 +21,7 @@ function saysOf(r: KindCheckReport | null): SwitchSays {
     tone: "warning",
     why: r.last
       ? `Nothing is set aside: ${r.last.reason}`
-      : "No version is trained yet. The first run trains one.",
+      : "No version is trained yet. Each run tries; what it waits for is in the last run of the job Kind check, under Jobs on this page.",
   };
 }
 
@@ -32,8 +32,9 @@ export function KindCheckPanel({ id }: { id?: string }) {
   return (
     <Panel id={id} title="Kind check">
       <p className="text-xs text-muted-foreground">
-        Lists a picture apart on the page of a system of another kind: the tank, the ship or the
-        minister in a post about a drone. It does not say which system a picture shows.
+        Lists a picture apart on the page of a system of another kind: the ship or the minister in a
+        post about a drone. The tank too, where the catalogue says the system is unmanned; without a
+        scope it may be fired from a vehicle. It does not say which system a picture shows.
       </p>
       <ButtonSwitch
         name="picture_kind"
@@ -45,7 +46,8 @@ export function KindCheckPanel({ id }: { id?: string }) {
       {r && (
         <dl className="mt-3 text-sm">
           <Row label="Set aside now">
-            {n(r.setAside.pictures)} pictures, on the pages of {n(r.setAside.systems)} systems
+            {n(r.setAside.pictures)} pictures, on the pages of {n(r.setAside.systems)} systems. Many
+            were already listed apart there, for a post that only mentions the system.
           </Row>
           {v && (
             <>
@@ -56,16 +58,21 @@ export function KindCheckPanel({ id }: { id?: string }) {
               </Row>
               <Row label="Before use, on pictures it has not learned from">
                 set aside {share(v.heldOut.caught, v.heldOut.people)} that analysts took off a page,
-                some of them for showing another system of the same kind, and wrongly{" "}
-                {share(v.heldOut.wrong, v.heldOut.others)} that belong
+                some of them for showing another system of the same kind. Wrongly{" "}
+                {share(v.heldOut.hardwareWrong, v.heldOut.hardware)} that analysts kept there, and{" "}
+                {share(
+                  v.heldOut.wrong - v.heldOut.hardwareWrong,
+                  v.heldOut.others - v.heldOut.hardware,
+                )}{" "}
+                whose system a reader named
               </Row>
             </>
           )}
           {r.field && (
             <Row label="In use">
               {r.field.flagged
-                ? `${share(r.field.wrong, r.field.flagged)} of those decided since belong on the page`
-                : "none of them has been decided since"}
+                ? `${share(r.field.wrong, r.field.flagged)} taken off a page belong there, by what analysts and the image reader said after the training`
+                : "nobody has said anything since of a picture it takes off a page"}
               {r.field.bound !== null && `, at most ${pct(r.field.bound)} at 95 %`};{" "}
               {STANDING[r.field.standing]}. Proven over {pct(KIND_STOP_RATE)} stops it.
             </Row>

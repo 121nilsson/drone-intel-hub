@@ -239,16 +239,24 @@ export interface KindCheck {
   version: number;
   /** How likely each kind is, in the order of `PICTURE_KINDS`. */
   shares: number[];
-  /** The entries on whose pages it is set aside, each with the run that did it. */
-  not: Record<
-    string,
-    {
-      at: string;
-      run: string;
-      /** When the owner took that run back: it is not set aside on that page again. */
-      released?: string;
-    }
-  >;
+  /** The entries whose pages it was taken off, and those it would have been if nobody had spoken. */
+  not: Record<string, NotOnPage>;
+}
+
+/** What the kind check said of one picture on one entry's page. */
+export interface NotOnPage {
+  at: string;
+  /**
+   * The run that set it aside, as its ledger row names it. Null when an analyst or a reader had spoken
+   * first: the check then only says what it would have done, which is counted in its record.
+   */
+  run: string | null;
+  /** What it took the picture for. */
+  as: PictureKind;
+  /** When the version that said so was trained: what anybody said after that, it had not learned from. */
+  since: string;
+  /** When the owner took that run back: it is not set aside on that page again. */
+  released?: string;
 }
 
 export const IMAGE_VERDICT_VALUES: readonly ImageVerdictValue[] = ["fits", "not_this"];

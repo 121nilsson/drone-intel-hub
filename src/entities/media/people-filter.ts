@@ -419,6 +419,27 @@ export function mayReplace(
 // ---------------------------------------------------------------------------------------------
 // Judging the acting version on what came in after it
 
+/**
+ * The versions whose answers a filter's record counts: the acting one and those it came from, each
+ * replacing the last. A stop begins the line again. Going back to the version before takes the
+ * withdrawn one out of it, so its mistakes are not held against the one that acts again, which keeps
+ * its own. `versions` are the newest; a line longer than they reach is cut there.
+ */
+export function versionLine<V extends { version: number; state: string; replaces: number | null }>(
+  versions: readonly V[],
+): V[] {
+  const byNumber = new Map(versions.map((v) => [v.version, v]));
+  const line: V[] = [];
+  let at = versions.find((v) => v.state === "acting");
+  while (at && !line.includes(at)) {
+    line.push(at);
+    at = at.replaces === null ? undefined : byNumber.get(at.replaces);
+  }
+  return line;
+}
+/** Versions `versionLine` is given: a hundred decided pictures never go back further. */
+export const VERSIONS_BACK = 200;
+
 /** The share of set-aside pictures that may turn out to be something else. */
 export const SET_ASIDE_ERROR_BUDGET = 0.1;
 export const MIN_DECIDED = 20;
