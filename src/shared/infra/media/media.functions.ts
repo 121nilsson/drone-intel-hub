@@ -1,3 +1,4 @@
+import type { JunkFilterReport } from "@/shared/contracts/junk-filter-report";
 import { createServerFn } from "@tanstack/react-start";
 import {
   IMAGE_MARK_VALUES,
@@ -120,7 +121,7 @@ export const undoPeopleFilterRun = createServerFn({ method: "POST" })
 const checkVersion = (d: unknown): { version: number } => {
   const version = (d as { version?: unknown } | null)?.version;
   if (typeof version !== "number" || !Number.isInteger(version) || version < 1)
-    throw new Error("version must be a version of the people filter");
+    throw new Error("version must be a version of the filter");
   return { version };
 };
 
@@ -139,6 +140,37 @@ export const reinstatePeopleFilterVersion = createServerFn({ method: "POST" })
     const { reinstateVersion } = await import("./people-filter-training.server");
     return await reinstateVersion(data.version);
   });
+
+const checkJunkRun = (d: unknown): { run: string } => {
+  const run = (d as { run?: unknown } | null)?.run;
+  if (typeof run !== "string" || !/^junk:[\d:.TZ-]{20,30}$/.test(run))
+    throw new Error("run must be a run of the junk filter");
+  return { run };
+};
+
+/** The owner brings back what one run of the junk filter set aside, from its Ledger row. */
+export const undoJunkFilterRun = createServerFn({ method: "POST" })
+  .validator(checkJunkRun)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackJunkRun } = await import("./junk-filter.server");
+    return await takeBackJunkRun(data.run);
+  });
+
+/** The owner takes the acting version of the junk filter out of use; the previous one acts again. */
+export const undoJunkFilterVersion = createServerFn({ method: "POST" })
+  .validator(checkVersion)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackJunkVersion } = await import("./junk-filter.server");
+    return await takeBackJunkVersion(data.version);
+  });
+
+/** How the junk filter is doing. */
+export const fetchJunkFilter = createServerFn({ method: "GET" }).handler(
+  async (): Promise<JunkFilterReport> => {
+    const { junkFilterReport } = await import("./junk-filter.server");
+    return await junkFilterReport();
+  },
+);
 
 const checkMark = (d: unknown): { id: string; value: ImageMarkValue | null } => {
   const o = (d ?? {}) as { id?: unknown; value?: unknown };

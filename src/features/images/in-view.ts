@@ -5,6 +5,7 @@ import {
   screenedOut,
   type FilterMistake,
 } from "@/entities/media/people-filter";
+import { setAsideAsJunk } from "@/entities/media/junk-filter";
 import type { ImageView, LibraryImage } from "@/shared/contracts/image-library";
 
 /** What the filter is wrong about; a picture nobody had said anything about has its answer on it. */
@@ -21,6 +22,7 @@ export function mistakeIn({ asset, filter }: LibraryImage): FilterMistake | unde
 export const IN_VIEW: Record<ImageView, (i: LibraryImage) => boolean> = {
   all: () => true,
   set_aside: ({ asset }) => screenedOut(asset),
+  junk: ({ asset }) => setAsideAsJunk(asset),
   unsure: ({ asset }) => !!asset.screen && isUnsaid(asset),
   missed: (i) => mistakeIn(i) === "missed",
   wrong: (i) => mistakeIn(i) === "wrong",

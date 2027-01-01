@@ -40,7 +40,7 @@ export const isSample = (assetId: string) => parseInt(assetId.slice(-8), 16) % 5
 type Known = Pick<MediaAsset, "reading" | "mark" | "verdicts">;
 
 /** An analyst linked it to a system. */
-export const isLinked = (a: Known) =>
+export const isLinked = (a: Pick<Known, "verdicts">) =>
   Object.values(a.verdicts ?? {}).some((v) => v.verdict === "fits");
 
 /** Nobody has said what the picture is: no reader, no mark on it, no link to a system. */
@@ -265,6 +265,15 @@ async function fit(
   return { weights, bias };
 }
 
+/** What a filter looks for, in the reasons it gives: the junk filter asks another question. */
+export interface FilterWords {
+  /** "of people": the pictures it is to find. */
+  found: string;
+  /** "people": what it calls one. */
+  called: string;
+}
+export const PEOPLE_WORDS: FilterWords = { found: "of people", called: "people" };
+
 /** Fewest pictures of each kind a version is fitted on. */
 export const MIN_TRAIN_PEOPLE = 40;
 export const MIN_TRAIN_OTHERS = 200;
@@ -277,11 +286,12 @@ export async function trainClassifier(
   train: readonly LabelledPicture[],
   photoOf: ReadonlyMap<string, string>,
   breathe: Breathe,
+  words: FilterWords = PEOPLE_WORDS,
 ): Promise<PeopleClassifier | { refused: string }> {
   const people = train.filter((p) => p.people).length;
   if (people < MIN_TRAIN_PEOPLE || train.length - people < MIN_TRAIN_OTHERS)
     return {
-      refused: `too few pictures to learn from: ${people} of people and ${train.length - people} others, at least ${MIN_TRAIN_PEOPLE} and ${MIN_TRAIN_OTHERS} are needed`,
+      refused: `too few pictures to learn from: ${people} ${words.found} and ${train.length - people} others, at least ${MIN_TRAIN_PEOPLE} and ${MIN_TRAIN_OTHERS} are needed`,
     };
   const foldOf = (p: LabelledPicture) =>
     parseInt((photoOf.get(p.id) ?? p.id).slice(8, 16), 16) % FOLDS;
@@ -366,13 +376,14 @@ export const MAX_TRADED_WRONG = AIMED_FALSE_RATE;
 export function mayReplace(
   candidate: HeldOutResult,
   rival: { result: HeldOutResult; stopped: boolean } | null,
+  words: FilterWords = PEOPLE_WORDS,
 ): { ok: boolean; reason: string } {
   const says = (r: HeldOutResult) =>
-    `finds ${r.caught} of ${r.people} pictures of people and calls ${r.wrong} of ${r.others} other pictures people`;
+    `finds ${r.caught} of ${r.people} pictures ${words.found} and calls ${r.wrong} of ${r.others} other pictures ${words.called}`;
   if (candidate.people < MIN_HELD_OUT_PEOPLE || candidate.others < MIN_HELD_OUT_OTHERS)
     return {
       ok: false,
-      reason: `too few held-out pictures to tell: ${candidate.people} of people and ${candidate.others} others`,
+      reason: `too few held-out pictures to tell: ${candidate.people} ${words.found} and ${candidate.others} others`,
     };
   if (candidate.wrong / candidate.others > MAX_HELD_OUT_WRONG)
     return { ok: false, reason: `too many mistakes: ${says(candidate)}` };
@@ -448,9 +459,16 @@ export function fieldRecord(
 /** The highest share of mistakes the record still allows, at 95 %. */
 export const wrongBound = (r: FieldRecord) => errorRateUpperBound(r.flagged, r.wrong, CONFIDENCE);
 
-export function standingOf(r: FieldRecord): FilterStanding {
-  if (r.flagged < MIN_DECIDED) return "too few to tell";
-  if (binomialUpperTail(r.flagged, r.wrong, SET_ASIDE_ERROR_BUDGET) < 1 - CONFIDENCE)
-    return "over budget";
-  return wrongBound(r) <= SET_ASIDE_ERROR_BUDGET ? "within budget" : "not decided";
+/** What `wrong` mistakes among `flagged` decided pictures prove about the budget. */
+export function standingFor(
+  flagged: number,
+  wrong: number,
+  budget = SET_ASIDE_ERROR_BUDGET,
+): FilterStanding {
+  if (flagged < MIN_DECIDED) return "too few to tell";
+  if (binomialUpperTail(flagged, wrong, budget) < 1 - CONFIDENCE) return "over budget";
+  return errorRateUpperBound(flagged, wrong, CONFIDENCE) <= budget
+    ? "within budget"
+    : "not decided";
 }
+export const standingOf = (r: FieldRecord): FilterStanding => standingFor(r.flagged, r.wrong);

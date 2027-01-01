@@ -53,7 +53,38 @@ export interface PictureRecord {
   removed: boolean;
 }
 
-export interface PeopleFilterRepo {
+/** The versions of one picture filter: this one's, or the junk filter's. */
+export interface FilterVersionStore {
+  /** Newest first, without the weights. */
+  versions(limit: number): Promise<FilterVersion[]>;
+  version(version: number): Promise<FilterVersionWithWeights | null>;
+  acting(): Promise<FilterVersionWithWeights | null>;
+  /** The version most recently stopped or taken out of use: with none acting, the one to beat. */
+  lastOut(): Promise<FilterVersionWithWeights | null>;
+  /** Stores a version. Stored as acting, it replaces the acting one in the same transaction. */
+  addVersion(
+    v: Pick<FilterVersion, "model" | "learned" | "heldOut" | "reason"> & {
+      classifier: PeopleClassifier;
+      state: "acting" | "refused";
+    },
+  ): Promise<number>;
+  /** Deletes a version nothing has been done with yet. */
+  forget(version: number): Promise<void>;
+  /** Puts a version that acted before in use again; the acting one is replaced. False if it cannot. */
+  reinstate(version: number, reason: string): Promise<boolean>;
+  /**
+   * Takes the acting version out of use. `next` acts instead, in the same transaction; without it
+   * nothing is set aside. False when this version is not the acting one.
+   */
+  retire(
+    version: number,
+    state: "stopped" | "taken_back",
+    reason: string,
+    next?: number,
+  ): Promise<boolean>;
+}
+
+export interface PeopleFilterRepo extends FilterVersionStore {
   /**
    * Stored pictures without numbers from this model and fewer than two failed attempts: first those
    * nobody has said anything about, then the ones the filter learns from, each newest first.
@@ -82,33 +113,6 @@ export interface PeopleFilterRepo {
   ): Promise<Pick<MediaAsset, "id" | "reading" | "mark" | "verdicts" | "screen">[]>;
   /** Flagged pictures an analyst brought back as a system before a reader had read them. */
   broughtBack(): Promise<number>;
-  /** Newest first, without the weights. */
-  versions(limit: number): Promise<FilterVersion[]>;
-  version(version: number): Promise<FilterVersionWithWeights | null>;
-  acting(): Promise<FilterVersionWithWeights | null>;
-  /** The version most recently stopped or taken out of use: with none acting, the one to beat. */
-  lastOut(): Promise<FilterVersionWithWeights | null>;
-  /** Stores a version. Stored as acting, it replaces the acting one in the same transaction. */
-  addVersion(
-    v: Pick<FilterVersion, "model" | "learned" | "heldOut" | "reason"> & {
-      classifier: PeopleClassifier;
-      state: "acting" | "refused";
-    },
-  ): Promise<number>;
-  /** Deletes a version nothing has been done with yet. */
-  forget(version: number): Promise<void>;
-  /** Puts a version that acted before in use again; the acting one is replaced. False if it cannot. */
-  reinstate(version: number, reason: string): Promise<boolean>;
-  /**
-   * Takes the acting version out of use. `next` acts instead, in the same transaction; without it
-   * nothing is set aside. False when this version is not the acting one.
-   */
-  retire(
-    version: number,
-    state: "stopped" | "taken_back",
-    reason: string,
-    next?: number,
-  ): Promise<boolean>;
   saveRun(run: FilterRun): Promise<void>;
   runs(limit: number): Promise<FilterRun[]>;
   /** Sets or clears an analyst's mark on these pictures. */

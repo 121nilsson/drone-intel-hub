@@ -79,7 +79,7 @@ export function answersSince(
 }
 
 /** Lets the server answer between two steps, and rests so the share of a core holds here too. */
-function resting(rest: (ms: number) => Promise<void>): () => Promise<void> {
+export function resting(rest: (ms: number) => Promise<void>): () => Promise<void> {
   const idle = 100 / filterCpuPercent() - 1;
   let resumed = performance.now();
   return async () => {

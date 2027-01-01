@@ -3,6 +3,7 @@ import { textExpired } from "@/entities/dispatch/relevance-sample";
 import { mentions } from "@/entities/drone/name-key";
 import type { Drone } from "@/entities/drone/types";
 import { MAX_RESEMBLANCE_CANDIDATES, type ResemblanceCandidate } from "./image-reading";
+import { setAsideAsJunk } from "./junk-filter";
 import { isSample, screenedOut } from "./people-filter";
 import { isEvidence, type MediaAsset } from "./types";
 
@@ -17,7 +18,7 @@ export const MAX_READ_ATTEMPTS = 2;
 
 type ReadState = Pick<
   MediaAsset,
-  "reading" | "removed" | "readAttempts" | "mark" | "verdicts" | "screen"
+  "reading" | "removed" | "readAttempts" | "mark" | "verdicts" | "screen" | "junk"
 >;
 
 export interface ReadingWork {
@@ -40,9 +41,9 @@ function worthReading(d: RawDispatch, now: number): boolean {
 /**
  * The images to read, in order: processed posts before the others, the newest post first, each
  * asset once. An asset that has a reading, was removed, has no record or failed
- * `MAX_READ_ATTEMPTS` times is skipped. A picture the people filter set aside or an analyst hid is
+ * `MAX_READ_ATTEMPTS` times is skipped. A picture one of the filters set aside or an analyst hid is
  * read after all others, except the filter's sample (`isSample`), which keeps its place whatever
- * anybody said of it: what the reader says there is how the filter's mistakes are counted.
+ * anybody said of it: what the reader says there is how a filter's mistakes are counted.
  */
 export function imagesToRead(
   dispatches: readonly RawDispatch[],
@@ -66,7 +67,7 @@ export function imagesToRead(
       const a = assets.get(m.asset);
       if (!a || a.reading || a.removed || (a.readAttempts ?? 0) >= MAX_READ_ATTEMPTS) continue;
       const hidden = !!a.mark && a.mark.value !== "system";
-      const waits = !isSample(m.asset) && (hidden || screenedOut(a));
+      const waits = !isSample(m.asset) && (hidden || screenedOut(a) || setAsideAsJunk(a));
       (waits ? last : out).push({ asset: m.asset, dispatchId: d.id });
     }
   return [...out, ...last];

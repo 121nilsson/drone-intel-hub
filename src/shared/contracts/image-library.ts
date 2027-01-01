@@ -7,6 +7,7 @@ import type { FilterRun, FilterVersion } from "./people-filter-repo";
 export const IMAGE_VIEWS = [
   "all",
   "set_aside",
+  "junk",
   "unsure",
   "missed",
   "wrong",
