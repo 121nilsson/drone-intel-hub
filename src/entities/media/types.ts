@@ -175,6 +175,8 @@ export interface MediaAsset {
   screen?: PeopleScreen;
   /** What the junk filter made of it, learned from analysts' marks (junk-filter.ts). */
   junk?: JunkScreen;
+  /** What kind of thing it shows, and the pages it is set aside on for that (kind-check.ts). */
+  kindCheck?: KindCheck;
   /**
    * Other stored files that are the same photograph in another crop (media:copies). Filled when a
    * page asks for its pictures; absent when none was found or the switch is off.
@@ -227,6 +229,26 @@ export interface JunkScreen {
   run: string;
   /** When the owner took that run back: the picture is not set aside again. */
   released?: string;
+}
+
+/** What a picture can show, as the kind check sees it. "aircraft" holds missiles too. */
+export type PictureKind = "none" | "drone" | "aircraft" | "ground" | "vessel";
+
+/** One version's answer on what kind of thing a picture shows (table picture_kind_versions). */
+export interface KindCheck {
+  version: number;
+  /** How likely each kind is, in the order of `PICTURE_KINDS`. */
+  shares: number[];
+  /** The entries on whose pages it is set aside, each with the run that did it. */
+  not: Record<
+    string,
+    {
+      at: string;
+      run: string;
+      /** When the owner took that run back: it is not set aside on that page again. */
+      released?: string;
+    }
+  >;
 }
 
 export const IMAGE_VERDICT_VALUES: readonly ImageVerdictValue[] = ["fits", "not_this"];

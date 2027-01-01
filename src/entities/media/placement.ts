@@ -1,6 +1,7 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { mentionsName } from "@/entities/drone/name-key";
 import { setAsideAsJunk } from "./junk-filter";
+import { otherKindOn } from "./kind-check";
 import { screenedOut } from "./people-filter";
 import type { ImageVerdict, MediaAsset } from "./types";
 
@@ -23,7 +24,9 @@ import type { ImageVerdict, MediaAsset } from "./types";
  *     Until a reader has looked, the people filter (people-filter.ts) stands in for the first half.
  *     Then the junk filter (junk-filter.ts), where no reader saw a system: it has learned from what
  *     analysts hide.
- *  3. The post: a picture needs a reason to be here. It is shown when the reader names this entry,
+ *  3. The kind check (kind-check.ts), where no reader names this entry: a tank is not a picture of a
+ *     drone. It says what a picture is not, never which system it shows.
+ *  4. The post: a picture needs a reason to be here. It is shown when the reader names this entry,
  *     when a post that carried it is about this entry alone, or when that post's headline names it.
  *     Otherwise the post only mentions the system, and its pictures are listed as that (`by`
  *     "post"). Measured 2026-12-25: 1,234 of 2,589 pictures not set aside by 1 or 2 had no such
@@ -142,8 +145,10 @@ export function placementOf(
         why: `A model says this shows ${other.name}, and a second reader agrees`,
       };
   }
-  if (!filing || filing.only || filing.headline || (other && ids.has(other.droneId)))
-    return { setAside: false };
+  if (other && ids.has(other.droneId)) return { setAside: false };
+  const kind = markedSystem ? undefined : otherKindOn(asset, ids);
+  if (kind) return { setAside: true, by: "filter", why: kind };
+  if (!filing || filing.only || filing.headline) return { setAside: false };
   return {
     setAside: true,
     by: "post",

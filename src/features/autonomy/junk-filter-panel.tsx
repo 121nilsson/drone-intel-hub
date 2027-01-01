@@ -2,19 +2,17 @@ import { Link } from "@tanstack/react-router";
 import { eyesOf, JUNK_STOP_RATE } from "@/entities/media/junk-filter";
 import type { JunkFilterReport } from "@/shared/contracts/junk-filter-report";
 import { fetchJunkFilter } from "@/shared/infra/media/media.functions";
-import { dateTime, pct, pctPrecise } from "@/shared/ui/format";
+import { dateTime, pct } from "@/shared/ui/format";
 import { Panel } from "@/shared/ui/primitives";
 import { ButtonSwitch, type SwitchSays } from "./button-switch";
+import { Row } from "./filter-row";
+import { count as n, share, STANDING } from "./filter-words";
 import { useShared } from "./use-shared-load";
 
 /**
  * The junk filter and its button: whether it acts, how it did on marked pictures it had not learned
  * from, what the reader has proven wrong since, and what it waits for.
  */
-
-const n = (v: number) => v.toLocaleString("en-US");
-const share = (part: number, all: number) =>
-  `${n(part)} of ${n(all)}${all ? ` (${pctPrecise(part / all)})` : ""}`;
 
 function saysOf(r: JunkFilterReport | null): SwitchSays {
   if (!r || r.acting)
@@ -27,22 +25,6 @@ function saysOf(r: JunkFilterReport | null): SwitchSays {
       : "No version is trained yet. The first runs give the pictures their numbers.",
   };
 }
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="grid gap-x-4 border-t border-border py-2 sm:grid-cols-[14rem_1fr]">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 tabular-nums">{children}</dd>
-    </div>
-  );
-}
-
-const STANDING = {
-  "too few to tell": "too few to tell yet",
-  "not decided": "not proven either way yet",
-  "within budget": "proven under what stops it",
-  "over budget": "proven over: it stops at its next run",
-} as const;
 
 export function JunkFilterPanel({ id }: { id?: string }) {
   const report = useShared("ops:junk-filter", fetchJunkFilter);

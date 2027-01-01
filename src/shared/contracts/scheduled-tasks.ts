@@ -243,6 +243,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "people_filter",
   },
   {
+    name: "media:kind",
+    cron: "29 */3 * * *",
+    label: "Kind check",
+    every: "every third hour at :29",
+    does: "Tells from a picture's stored numbers what kind of thing it shows (a drone, an aircraft or missile, a ground system, a vessel, or no system) and lists it apart on the pages of systems of another kind, as the catalogue's domain and scope give it. It does not say which system a picture shows. It learns from pictures where the image reader named an entry that the post is filed under, and from those a reader or an analyst says show no system. 200 new answers train a new version, which acts only when it does well enough, and as well as the acting one, on pictures it has not learned from: those analysts judged on a system's page, and a fifth of those a reader named. Never where an analyst has judged the picture or the reader names that system, and a wreck or a part is not taken for no system. The newest 100 pictures set aside that have been decided since are its record: it stops when they prove more than one in ten to belong on the page. At most 500 pictures are set aside per run. One ledger event per run that set a picture aside and per version, each with an undo. Off until it is switched on on the Operations page.",
+    switch: "picture_kind",
+  },
+  {
     name: "media:junk",
     cron: "52 * * * *",
     label: "Junk filter",

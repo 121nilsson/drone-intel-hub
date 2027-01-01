@@ -50,7 +50,7 @@ const withWeights = (r: WeightsRow | undefined): FilterVersionWithWeights | null
 
 /** The versions of one picture filter, in a table of its own with the columns of migrations/056. */
 export function filterVersions(
-  table: "people_filter_versions" | "junk_filter_versions",
+  table: "people_filter_versions" | "junk_filter_versions" | "picture_kind_versions",
 ): FilterVersionStore {
   /** Takes the acting version out of the way of another one; which it was, or null. */
   async function replaceActing(sql: TransactionSql): Promise<number | null> {

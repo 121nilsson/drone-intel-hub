@@ -1,0 +1,87 @@
+import { eyesOf } from "@/entities/media/junk-filter";
+import { KIND_STOP_RATE } from "@/entities/media/kind-check";
+import type { KindCheckReport } from "@/shared/contracts/kind-check-report";
+import { fetchKindCheck } from "@/shared/infra/media/media.functions";
+import { dateTime, pct } from "@/shared/ui/format";
+import { Panel } from "@/shared/ui/primitives";
+import { ButtonSwitch, type SwitchSays } from "./button-switch";
+import { Row } from "./filter-row";
+import { count as n, share, STANDING } from "./filter-words";
+import { useShared } from "./use-shared-load";
+
+/**
+ * The kind check and its button: whether it acts, how it did on pictures whose place is known, and what
+ * has been proven wrong since.
+ */
+
+function saysOf(r: KindCheckReport | null): SwitchSays {
+  if (!r || r.acting) return { tag: "on", tone: "success", why: "It works every third hour." };
+  return {
+    tag: "on, not acting",
+    tone: "warning",
+    why: r.last
+      ? `Nothing is set aside: ${r.last.reason}`
+      : "No version is trained yet. The first run trains one.",
+  };
+}
+
+export function KindCheckPanel({ id }: { id?: string }) {
+  const report = useShared("ops:kind-check", fetchKindCheck);
+  const r = report.data;
+  const v = r?.current;
+  return (
+    <Panel id={id} title="Kind check">
+      <p className="text-xs text-muted-foreground">
+        Lists a picture apart on the page of a system of another kind: the tank, the ship or the
+        minister in a post about a drone. It does not say which system a picture shows.
+      </p>
+      <ButtonSwitch
+        name="picture_kind"
+        label="Set aside pictures of another kind"
+        says={saysOf(r)}
+        failed={report.error}
+        onChanged={report.reload}
+      />
+      {r && (
+        <dl className="mt-3 text-sm">
+          <Row label="Set aside now">
+            {n(r.setAside.pictures)} pictures, on the pages of {n(r.setAside.systems)} systems
+          </Row>
+          {v && (
+            <>
+              <Row label="Version">
+                {v.version}, trained {dateTime(v.createdAt)} on {n(v.learned.others)} pictures of a
+                known kind of system and {n(v.learned.people)} without one, through{" "}
+                {eyesOf(v.model)?.length === 2 ? "two image models" : "one image model"}
+              </Row>
+              <Row label="Before use, on pictures it has not learned from">
+                set aside {share(v.heldOut.caught, v.heldOut.people)} that analysts took off a page,
+                some of them for showing another system of the same kind, and wrongly{" "}
+                {share(v.heldOut.wrong, v.heldOut.others)} that belong
+              </Row>
+            </>
+          )}
+          {r.field && (
+            <Row label="In use">
+              {r.field.flagged
+                ? `${share(r.field.wrong, r.field.flagged)} of those decided since belong on the page`
+                : "none of them has been decided since"}
+              {r.field.bound !== null && `, at most ${pct(r.field.bound)} at 95 %`};{" "}
+              {STANDING[r.field.standing]}. Proven over {pct(KIND_STOP_RATE)} stops it.
+            </Row>
+          )}
+          {r.last && r.last.version !== v?.version && (
+            <Row label="Last trained">
+              version {r.last.version}, {r.last.state.replace("_", " ")}: {r.last.reason}
+            </Row>
+          )}
+          <Row label="Second image model">
+            {r.service
+              ? `set; ${n(r.service.waiting)} pictures wait for it`
+              : "not set (IMAGE_FEATURES_URL); it works without one and finds less"}
+          </Row>
+        </dl>
+      )}
+    </Panel>
+  );
+}

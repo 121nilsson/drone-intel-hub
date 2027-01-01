@@ -1,6 +1,4 @@
 import {
-  BASE_EYES,
-  BOTH_EYES,
   EXTRA_VECTOR_MODEL,
   eyesName,
   eyesOf,
@@ -26,7 +24,6 @@ import {
   type FilterWords,
   type LabelledPicture,
 } from "@/entities/media/people-filter";
-import { encodePng } from "./image-kit.server";
 import type { JunkScreen } from "@/entities/media/types";
 import type { JunkRow } from "@/shared/contracts/junk-filter-repo";
 import type { JunkFilterReport } from "@/shared/contracts/junk-filter-report";
@@ -37,11 +34,11 @@ import type {
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
 import { switchOn } from "@/shared/infra/autonomy/stored-switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
-import { imageFeatures, imageFeaturesUrl } from "./image-features.server";
+import { currentEyes, giveExtraNumbers, goesBackTo } from "./extra-numbers.server";
+import { imageFeaturesUrl } from "./image-features.server";
 import { junkVersionInForce } from "./junk-in-force.server";
 import { oneAtATime } from "./people-filter.server";
 import { resting } from "./people-filter-training.server";
-import { mediaStore } from "./select.server";
 
 /**
  * media:junk: learns from analysts' marks which pictures are of no use here, and sets such pictures
@@ -55,11 +52,8 @@ import { mediaStore } from "./select.server";
  */
 
 const BUDGET_MS = 4 * 60_000;
-const ASK_AT_ONCE = 50;
 /** More answered pictures than this share without numbers, and a training waits for them. */
 const MAX_UNSEEN = 0.05;
-/** A plain square, tried on the service after a failure: does it still answer? */
-const PLAIN = () => encodePng(new Uint8Array(64 * 64 * 4).fill(128), 64, 64);
 const WORDS: FilterWords = { found: "of no use", called: "junk" };
 
 export const JUNK_ACTOR = "media:junk";
@@ -84,9 +78,6 @@ const skipped = (reason: string): JunkFilterRun => ({
   adopted: null,
   stopped: false,
 });
-
-/** The image models there are numbers of from now on. */
-const currentEyes = (): Eyes => (imageFeaturesUrl() ? BOTH_EYES : BASE_EYES);
 
 interface RunOptions {
   now?: number;
@@ -122,52 +113,6 @@ async function filterRun(opts: RunOptions): Promise<JunkFilterRun> {
     stopped,
     ...(extra.failure && !extra.seen ? { cutShort: true } : {}),
   };
-}
-
-/** The service's numbers for a picture, or null when it is this picture it cannot do. */
-async function numbersOf(bytes: Uint8Array): Promise<Float32Array | null> {
-  try {
-    return await imageFeatures(bytes);
-  } catch (e) {
-    // One picture the service fails on must not stand in the way of every one behind it.
-    const works = await imageFeatures(PLAIN()).catch(() => null);
-    if (works) return null;
-    throw e;
-  }
-}
-
-/** Asks the image service about pictures it has not seen, one at a time, until the time is up. */
-async function giveExtraNumbers(
-  budgetMs: number,
-): Promise<{ seen: number; failure: string | null }> {
-  const store = mediaStore();
-  if (!imageFeaturesUrl() || !store.available) return { seen: 0, failure: null };
-  const repo = serverServices().peopleFilter;
-  const start = performance.now();
-  const inTime = () => performance.now() - start < budgetMs;
-  const tried = new Set<string>();
-  let seen = 0;
-  try {
-    while (inTime()) {
-      const next = (await repo.withoutVector(EXTRA_VECTOR_MODEL, ASK_AT_ONCE)).filter(
-        (p) => !tried.has(p.id),
-      );
-      if (!next.length) break;
-      for (const { id } of next) {
-        if (!inTime()) break;
-        tried.add(id);
-        const bytes = (await store.get(id, "original")) ?? (await store.get(id, "thumb"));
-        const vector = bytes ? await numbersOf(bytes) : null;
-        if (vector) {
-          await repo.saveVector(id, EXTRA_VECTOR_MODEL, vector);
-          seen++;
-        } else await repo.noteVectorFailure(id, EXTRA_VECTOR_MODEL);
-      }
-    }
-    return { seen, failure: null };
-  } catch (e) {
-    return { seen, failure: e instanceof Error ? e.message : String(e) };
-  }
 }
 
 /** How the filter has done since it was last stopped or taken back. */
@@ -382,23 +327,13 @@ export async function takeBackJunkRun(
   return { withdrawn: true, reason: "" };
 }
 
-/** The version that acts when this one is taken out of use, if the one it replaced still can. */
-async function goesBackTo(v: FilterVersion): Promise<number | null> {
-  if (v.replaces === null) return null;
-  const before = await serverServices().junkFilter.version(v.replaces);
-  const eyes = currentEyes();
-  return before?.state === "replaced" && eyesOf(before.model)?.every((e) => eyes.includes(e))
-    ? before.version
-    : null;
-}
-
 /** The owner takes the acting version out of use: the one it replaced acts again, or none. */
 export async function takeBackJunkVersion(
   version: number,
 ): Promise<{ withdrawn: boolean; reason: string }> {
   const repo = serverServices().junkFilter;
   const v = await repo.version(version);
-  const previous = v && (await goesBackTo(v));
+  const previous = v && (await goesBackTo(repo, v));
   const reason = previous
     ? `an analyst went back to version ${previous}`
     : "an analyst took it out of use; no earlier version is there to act";
