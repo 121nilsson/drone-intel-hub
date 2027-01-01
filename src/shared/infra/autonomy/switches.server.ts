@@ -329,6 +329,13 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets two readers from different model families say what an entry without a scope is: unmanned, counter-UAS, another product, or no system at all. A reader counts for an answer only while its errors with that answer, on names whose kind Wikidata gives, are proven under 10 %. Both must agree, each quoting a report that is filed under the entry and names it. A scope is then set, or the entry is retired when it has no figure that counts and no protection; at most 20 scopes and 3 retirements a run, starting at 1. Taken back when a reader is wrong with that answer on more than 10 % of at least 20 known names, or a quoted report is gone. An analyst's scope or restore is final. Every decision is written to the ledger. Off until it is switched on here; off reads nothing and leaves what was decided.",
   },
+  junk_filter: {
+    env: "JUNK_FILTER",
+    default: false,
+    button: true,
+    description:
+      "Learns from the marks on the Images page (system, people, not relevant, a link) which pictures are of no use here, and lists such pictures apart on the systems' pages. Nothing is deleted; the image reader reads them after all others, except one in five. A mark, or a reading that shows a system, outranks it at once. A version acts only after finding enough on marked pictures it has not learned from, and the filter stops when more than one in ten of what it set aside is proven wrong, with room for the image reader's own mistakes. At most 500 pictures per run.",
+  },
   incident_reading: {
     env: "INCIDENT_READING",
     default: false,

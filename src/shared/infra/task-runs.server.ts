@@ -38,6 +38,7 @@ export {
   mediaSweepOutcome,
   imageReviewOutcome,
   imageCopiesOutcome,
+  junkFilterOutcome,
   peopleFilterOutcome,
   peopleFilterTrainingOutcome,
   imageReadingOutcome,

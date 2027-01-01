@@ -243,6 +243,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "people_filter",
   },
   {
+    name: "media:junk",
+    cron: "52 * * * *",
+    label: "Junk filter",
+    every: "hourly at :52",
+    does: "Learns from analysts' marks on pictures (system or a link, against people or not relevant) which pictures are of no use here, and lists those nobody has marked apart on the systems' pages. Never one a reader says shows a system or names one; none is deleted, and all are read after the other pictures except one in five, drawn by id, which keeps its place. It uses the numbers the people filter has stored for each picture, and those of a second image model when IMAGE_FEATURES_URL names a service that runs one; new pictures then wait for that service. 50 new marks train a new version, which acts only when it does as well as the acting one on the marked pictures held back from training. The newest 100 of those one in five that have been read since, whichever version set them aside, are its record: the version stops when they prove more than one in ten wrong, by an analyst's mark or a reading that shows a system, with room for how often that reader sees a system in what analysts hide (6 %, so at 16 %). At most 500 pictures are set aside per run. One ledger event per run that set a picture aside and per version, each with an undo. Off until it is switched on on the Operations page.",
+    switch: "junk_filter",
+  },
+  {
     name: "incidents:read",
     cron: "4,19,34,49 * * * *",
     label: "Incident reading",

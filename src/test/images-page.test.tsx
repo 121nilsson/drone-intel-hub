@@ -58,6 +58,7 @@ const post = {
 const counts = {
   all: 100,
   set_aside: 1,
+  junk: 0,
   unsure: 1,
   missed: 0,
   wrong: 0,

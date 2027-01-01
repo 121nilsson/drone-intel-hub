@@ -173,6 +173,8 @@ export interface MediaAsset {
   mark?: ImageMark;
   /** What the people filter made of the picture before a reader had looked (people-filter.ts). */
   screen?: PeopleScreen;
+  /** What the junk filter made of it, learned from analysts' marks (junk-filter.ts). */
+  junk?: JunkScreen;
   /**
    * Other stored files that are the same photograph in another crop (media:copies). Filled when a
    * page asks for its pictures; absent when none was found or the switch is off.
@@ -206,6 +208,20 @@ export interface PeopleScreen {
   score: number;
   /** Above the version's threshold: a picture of people. */
   people: boolean;
+  at: string;
+  /** The run that wrote it, as its ledger row names it. */
+  run: string;
+  /** When the owner took that run back: the picture is not set aside again. */
+  released?: string;
+}
+
+/** One version of the junk filter's answer on one picture (table junk_filter_versions). */
+export interface JunkScreen {
+  version: number;
+  score: number;
+  /** Above the version's threshold: of no use here. */
+  junk: boolean;
+  /** When it was answered; for one the version before had set aside too, when that one did. */
   at: string;
   /** The run that wrote it, as its ledger row names it. */
   run: string;

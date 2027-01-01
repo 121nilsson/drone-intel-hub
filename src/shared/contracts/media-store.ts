@@ -144,6 +144,8 @@ export interface MediaRepo {
     size: number,
     acting: { version: number; threshold: number } | null,
     mistakes?: FilterMistakes | null,
+    /** The version of the junk filter in force, or none: then no picture counts as set aside by it. */
+    junkVersion?: number | null,
   ): Promise<ImagePage>;
   /**
    * Stored pictures with a thumb up for one of these entries (every entry when none is given), each

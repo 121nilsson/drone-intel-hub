@@ -102,6 +102,15 @@ export const peopleFilterOutcome = (r: {
 }): TaskOutcome =>
   r.stopped ? { status: "alert", summary: r.reason } : workOutcome(r, r.pictures, r.reason);
 
+export const junkFilterOutcome = (r: {
+  ran: boolean;
+  reason: string;
+  seen: number;
+  stopped: boolean;
+  cutShort?: boolean;
+}): TaskOutcome =>
+  r.stopped ? { status: "alert", summary: r.reason } : workOutcome(r, r.seen, r.reason);
+
 export const peopleFilterTrainingOutcome = (r: { ran: boolean; reason: string }): TaskOutcome => ({
   status: r.ran ? "ok" : "skipped",
   summary: r.reason,

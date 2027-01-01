@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Drone as DroneIcon, EyeOff, Link2, Trash2, Users, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { Drone } from "@/entities/drone/types";
+import { setAsideAsJunk } from "@/entities/media/junk-filter";
 import { KIND_LABEL, mediaOf } from "@/entities/media/gallery";
 import { peopleLabel, screenedOut } from "@/entities/media/people-filter";
 import type { ImageMarkValue, MediaAsset } from "@/entities/media/types";
@@ -19,6 +20,7 @@ function Standing({ asset }: { asset: MediaAsset }) {
   // Which mark it is shows on the buttons above.
   if (asset.mark?.value === "system") return <Tag tone="success">Marked by you</Tag>;
   if (asset.mark) return <Tag tone="warning">Hidden by you</Tag>;
+  if (setAsideAsJunk(asset)) return <Tag tone="warning">Set aside as not relevant</Tag>;
   if (asset.reading)
     return (
       <Tag tone={asset.reading.kind === "people" ? "warning" : "default"}>
@@ -46,7 +48,7 @@ const MARKS: readonly { value: ImageMarkValue; label: string; does: string; Icon
   {
     value: "irrelevant",
     label: "Not relevant",
-    does: "neither; hidden on every system's page, and the people filter learns nothing from it",
+    does: "neither; hidden on every system's page, and the junk filter learns from it",
     Icon: EyeOff,
   },
 ];

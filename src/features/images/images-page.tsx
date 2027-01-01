@@ -24,6 +24,7 @@ import type { ImagesSearch } from "./search";
 const VIEW_LABEL: Record<ImageView, string> = {
   all: "All",
   set_aside: "Set aside by the filter",
+  junk: "Likely not relevant",
   unsure: "Filter least sure",
   missed: "Missed by the filter",
   wrong: "Wrongly called people",
@@ -36,6 +37,7 @@ const VIEW_HINT: Record<ImageView, string> = {
   all: "Every stored picture, newest first.",
   set_aside:
     "Pictures the people filter takes for pictures of people. They are listed apart on the systems' pages and read last. The right ones need nothing from you. The ones it was least sure of come first: mark a wrong one, best as a system when it shows one, since that teaches the filter.",
+  junk: "Pictures the junk filter takes for ones you would hide, learned from your marks. They are listed apart on the systems' pages. The ones it was least sure of come first: mark a wrong one as a system and it is back at once.",
   unsure:
     "Pictures nobody has read, the ones nearest the filter's limit first. Saying system or people here teaches the next version the most.",
   missed:
@@ -264,9 +266,10 @@ function Pictures({
         <p>
           <b className="font-medium text-foreground">System</b>: shows a system or a part of one.{" "}
           <b className="font-medium text-foreground">People</b>: only people; hidden on the systems'
-          pages, and the filter learns from it.{" "}
+          pages, and the people filter learns from it.{" "}
           <b className="font-medium text-foreground">Not relevant</b>: anything else you do not want
-          there; hidden, and the filter learns nothing from it.
+          there; hidden, and the people filter learns nothing from it. The junk filter, switched on
+          on the Operations page, learns from all three.
         </p>
       </div>
       {answer?.error && !loading && (

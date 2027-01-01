@@ -8,6 +8,7 @@ import {
   withScreenInForce,
   wrongBound,
 } from "@/entities/media/people-filter";
+import { withJunkInForce } from "@/entities/media/junk-filter";
 import type { MediaAsset, PeopleScreen } from "@/entities/media/types";
 import type { FilterRun, FilterVersionWithWeights } from "@/shared/contracts/people-filter-repo";
 import { recordAutonomyEvent } from "@/shared/infra/autonomy/ledger.server";
@@ -15,6 +16,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { squareRgb } from "./image-kit.server";
 import { filterCpuPercent, openVectorModel, vectorModelProblem } from "./image-vectors.server";
+import { junkVersionInForce } from "./junk-in-force.server";
 import { seedVersion } from "./people-filter-seed";
 import { mediaStore } from "./select.server";
 
@@ -88,14 +90,16 @@ export async function versionInForce(): Promise<FilterVersionWithWeights | null>
   return v?.model === IMAGE_VECTOR_MODEL ? v : null;
 }
 
-/** The records as pages and the reading queue may see them: only answers in force. */
-export async function screensInForce<T extends Pick<MediaAsset, "screen">>(
+/** The records as pages and the reading queue may see them: only answers of both filters in force. */
+export async function screensInForce<T extends Pick<MediaAsset, "screen" | "junk">>(
   assets: readonly T[],
 ): Promise<T[]> {
-  if (!assets.some((a) => a.screen)) return [...assets];
   // A filter that cannot be read sets nothing aside.
-  const v = await versionInForce().catch(() => null);
-  return assets.map((a) => withScreenInForce(a, v?.version ?? null));
+  const v = assets.some((a) => a.screen) ? await versionInForce().catch(() => null) : null;
+  const junk = assets.some((a) => a.junk) ? await junkVersionInForce().catch(() => null) : null;
+  return assets.map((a) =>
+    withJunkInForce(withScreenInForce(a, v?.version ?? null), junk?.version ?? null),
+  );
 }
 
 /** The first version comes with the app; every later one is trained here. */

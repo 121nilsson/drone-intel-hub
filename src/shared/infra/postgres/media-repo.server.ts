@@ -6,11 +6,13 @@ import type {
   ImageReading,
   ImageVerdict,
   MediaAsset,
+  JunkScreen,
   PeopleScreen,
 } from "@/entities/media/types";
 import type { ImageView } from "@/shared/contracts/image-library";
 import type { FirstPost, MediaRepo } from "@/shared/contracts/media-store";
 import { sanitizeJson } from "@/shared/infra/json-sanitize";
+import { isReadAsUseful } from "./junk-filter-repo.server";
 import { db } from "@/shared/infra/postgres/db.server";
 
 interface Row {
@@ -30,10 +32,11 @@ interface Row {
   verdicts: Record<string, ImageVerdict> | null;
   mark: ImageMark | null;
   screen: PeopleScreen | null;
+  junk: JunkScreen | null;
 }
 
 const COLUMNS = `id, mime, bytes, width, height, phash, thumb, stored_at, first_dispatch_id,
-  removed_at, removed_by, reading, read_attempts, verdicts, mark, screen`;
+  removed_at, removed_by, reading, read_attempts, verdicts, mark, screen, junk`;
 
 const someVerdicts = (v: Record<string, ImageVerdict> | null | undefined) =>
   v && Object.keys(v).length ? v : undefined;
@@ -56,6 +59,7 @@ const toAsset = (r: Row): MediaAsset => ({
   ...(someVerdicts(r.verdicts) ? { verdicts: r.verdicts! } : {}),
   ...(r.mark ? { mark: r.mark } : {}),
   ...(r.screen ? { screen: r.screen } : {}),
+  ...(r.junk ? { junk: r.junk } : {}),
 });
 
 /** The entries a picture has a thumb up for. */
@@ -342,7 +346,7 @@ export function createPostgresMediaRepo(): MediaRepo {
       return rows[0] ? (rows[0].verdicts ?? {}) : null;
     },
 
-    async library({ view, droneIds, offset }, size, acting, mistakes) {
+    async library({ view, droneIds, offset }, size, acting, mistakes, junkVersion) {
       const version = String(acting?.version ?? "");
       const fits = () =>
         sql()`coalesce(jsonb_path_exists(verdicts, '$.* ? (@.verdict == "fits")'), false)`;
@@ -354,6 +358,9 @@ export function createPostgresMediaRepo(): MediaRepo {
         all: () => sql()`true`,
         set_aside: () =>
           sql()`(${screened()} and (screen->>'people')::boolean and not (screen ? 'released'))`,
+        junk: () => sql()`(mark is null and not ${fits()}
+          and junk->>'version' = ${String(junkVersion ?? "")} and (junk->>'junk')::boolean
+          and not (junk ? 'released') and not ${isReadAsUseful()})`,
         unsure: screened,
         missed: () => among(mistakes?.missed),
         wrong: () => among(mistakes?.wrong),
@@ -379,13 +386,16 @@ export function createPostgresMediaRepo(): MediaRepo {
       const order =
         view === "unsure" || view === "set_aside"
           ? sql()`${doubt},`
-          : view === "missed" || view === "wrong"
-            ? sql()`array_position(${[...(mistakes?.[view] ?? [])]}::text[], id),`
-            : sql()``;
+          : view === "junk"
+            ? sql()`(junk->>'score')::float8,`
+            : view === "missed" || view === "wrong"
+              ? sql()`array_position(${[...(mistakes?.[view] ?? [])]}::text[], id),`
+              : sql()``;
       const [[n], rows] = await Promise.all([
         sql()<Record<ImageView, string>[]>`
           select count(*) as all,
                  count(*) filter (where ${views.set_aside()}) as set_aside,
+                 count(*) filter (where ${views.junk()}) as junk,
                  count(*) filter (where ${views.unsure()}) as unsure,
                  count(*) filter (where ${views.missed()}) as missed,
                  count(*) filter (where ${views.wrong()}) as wrong,

@@ -1,4 +1,5 @@
 import { IMAGE_VECTOR_MODEL, screenedOut } from "@/entities/media/people-filter";
+import { setAsideAsJunk } from "@/entities/media/junk-filter";
 import type { PictureLink } from "@/entities/media/system-picture";
 import { isAssetId, type ImageMarkValue } from "@/entities/media/types";
 import {
@@ -13,6 +14,7 @@ import { autonomySwitchEnabled } from "@/shared/infra/autonomy/switches.server";
 import { serverServices } from "@/shared/infra/server-services.server";
 import { filterCpuPercent, vectorModelProblem } from "./image-vectors.server";
 import { filterMistakes } from "./filter-mistakes.server";
+import { junkVersionInForce } from "./junk-in-force.server";
 import { copiesOf } from "./photo-copies.server";
 import { fieldReport, screensInForce, versionInForce } from "./people-filter.server";
 import { answersSince, goesBackTo, NEEDED_ANSWERS } from "./people-filter-training.server";
@@ -31,6 +33,7 @@ export async function imagePage(query: ImageQuery): Promise<ImagePage> {
     IMAGE_PAGE,
     v && { version: v.version, threshold: v.classifier.threshold },
     judged?.mistakes,
+    (await junkVersionInForce())?.version ?? null,
   );
   const assets = await screensInForce(page.images.map((i) => i.asset));
   return {
@@ -85,7 +88,9 @@ export async function markImage(
       kind: existing.reading?.kind ?? null,
       setAsideBy: screenedOut(existing)
         ? `people filter version ${existing.screen!.version}`
-        : null,
+        : setAsideAsJunk(existing)
+          ? `junk filter version ${existing.junk!.version}`
+          : null,
     },
     after: { mark: value, pictures: ids },
     reason: value

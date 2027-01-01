@@ -1,5 +1,6 @@
 import type { RawDispatch } from "@/entities/dispatch/types";
 import { mentionsName } from "@/entities/drone/name-key";
+import { setAsideAsJunk } from "./junk-filter";
 import { screenedOut } from "./people-filter";
 import type { ImageVerdict, MediaAsset } from "./types";
 
@@ -20,6 +21,8 @@ import type { ImageVerdict, MediaAsset } from "./types";
  *     filed under that entry (the extractor read the post's text, the reader only the picture), or
  *     a second reader of another provider named the same entry blind.
  *     Until a reader has looked, the people filter (people-filter.ts) stands in for the first half.
+ *     Then the junk filter (junk-filter.ts), where no reader saw a system: it has learned from what
+ *     analysts hide.
  *  3. The post: a picture needs a reason to be here. It is shown when the reader names this entry,
  *     when a post that carried it is about this entry alone, or when that post's headline names it.
  *     Otherwise the post only mentions the system, and its pictures are listed as that (`by`
@@ -118,6 +121,12 @@ export function placementOf(
       setAside: true,
       by: "filter",
       why: "The people filter takes this for a picture of people; no reader has looked at it yet",
+    };
+  if (setAsideAsJunk(asset))
+    return {
+      setAside: true,
+      by: "filter",
+      why: "The junk filter takes this for a picture like those analysts hide; mark it as a system to keep it",
     };
   if (other && !ids.has(other.droneId)) {
     if (filing?.others.has(other.droneId))

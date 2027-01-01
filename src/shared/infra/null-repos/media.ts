@@ -61,6 +61,7 @@ export const nullMediaRepo: MediaRepo = {
       counts: {
         all: 0,
         set_aside: 0,
+        junk: 0,
         unsure: 0,
         missed: 0,
         wrong: 0,

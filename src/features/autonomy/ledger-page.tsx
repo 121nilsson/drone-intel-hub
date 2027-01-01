@@ -14,6 +14,8 @@ import {
 import { undoGapSearch } from "@/shared/infra/sources/gap-collection.functions";
 import {
   undoImageCopies,
+  undoJunkFilterRun,
+  undoJunkFilterVersion,
   undoPeopleFilterRun,
   undoPeopleFilterVersion,
 } from "@/shared/infra/media/media.functions";
@@ -760,6 +762,28 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             run={() =>
               undoPeopleFilterVersion({
                 data: { version: Number(e.targetId.replace("people-filter:", "")) },
+              })
+            }
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "junk_filter_set_aside" && !e.reversedBy && (
+          <TakeBack
+            label="Bring back"
+            failed="Not brought back"
+            question="Bring back the pictures this run set aside? They are shown on the systems' pages again, and the junk filter leaves them alone from then on."
+            taken="Brought back. The pictures are there when a page is next opened."
+            run={() => undoJunkFilterRun({ data: { run: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "junk_filter_version_adopted" && !e.reversedBy && (
+          <TakeBack
+            question="Take this version of the junk filter out of use? The version it replaced acts again; when there is none, nothing is set aside as not relevant until a better one is trained."
+            taken="Taken out of use."
+            run={() =>
+              undoJunkFilterVersion({
+                data: { version: Number(e.targetId.replace("junk-filter:", "")) },
               })
             }
             onDone={onReleased}
