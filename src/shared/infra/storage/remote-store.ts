@@ -5,9 +5,12 @@ import {
   type CollectionMap,
   type DocumentStore,
   type GuardedDroneChange,
+  type QueueReader,
   type StoreCursor,
   type VersionedDoc,
 } from "@/shared/contracts/store";
+import type { SettledFacts } from "@/entities/drone/settled-facts";
+import type { Candidate } from "@/entities/drone/types";
 import {
   storeClaim,
   storeGuardedDroneChange,
@@ -16,9 +19,11 @@ import {
   storeLoadPage,
   storeLoadVersions,
   storePut,
+  storeQueueVersions,
   storeRelease,
   storeRemove,
   storeSeed,
+  storeSettledFacts,
 } from "./store.functions";
 
 interface LoadedPage<T> {
@@ -30,6 +35,11 @@ interface LoadedPage<T> {
 
 /** How many changed documents are asked for at once; the server refuses more. */
 const DOCUMENTS_PER_CALL = 200;
+/** How many candidates that have left the queue a tab keeps; the server refuses more. */
+const SETTLED_HELD = 2000;
+
+/** What is stored, in order. Null for a version: not known, so the document is read. */
+type Versions = [id: string, version: string | null][];
 
 /** Browser-side bridge to the server's DocumentStore (PostgreSQL) via server functions. */
 export class RemoteStore implements DocumentStore {
@@ -49,12 +59,46 @@ export class RemoteStore implements DocumentStore {
     held: ReadonlyMap<string, VersionedDoc<CollectionMap[C]>>,
   ): Promise<VersionedDoc<CollectionMap[C]>[] | null> {
     if (!this.revisions || !held.size) return this.load(c);
-    const stored = JSON.parse(await storeLoadVersions({ data: { c } })) as
-      [id: string, version: string][] | null;
-    if (!stored) return null;
-    const current = ([id, version]: [string, string]) => {
+    const stored = JSON.parse(await storeLoadVersions({ data: { c } })) as Versions | null;
+    return stored && this.readChanged(c, stored, held);
+  }
+
+  /** Only a store with revisions can tell the pending candidates apart (PostgreSQL). */
+  get queueReader(): QueueReader | undefined {
+    if (!this.revisions) return undefined;
+    return {
+      queue: (held, also) => this.readQueue(held, also),
+      settledFacts: async () => JSON.parse(await storeSettledFacts()) as SettledFacts,
+    };
+  }
+
+  private async readQueue(
+    held: ReadonlyMap<string, VersionedDoc<Candidate>>,
+    more: readonly string[] = [],
+  ) {
+    const entries = [...held.values()];
+    const settled = entries.filter((entry) => entry.doc.status !== "pending");
+    const also = [...more, ...settled.map((entry) => entry.doc.id)].slice(0, SETTLED_HELD);
+    const stored = JSON.parse(await storeQueueVersions({ data: { also } })) as Versions;
+    // Pending when it was read and not listed now: settled since, or deleted.
+    const listed = new Set(stored.map(([id]) => id));
+    const left = entries.filter((e) => e.doc.status === "pending" && !listed.has(e.doc.id));
+    return this.readChanged(
+      "candidates",
+      [...stored, ...left.map((e): Versions[number] => [e.doc.id, null])],
+      held,
+    );
+  }
+
+  /** The stored documents, in their order: the held copy where its version is the stored one. */
+  private async readChanged<C extends Collection>(
+    c: C,
+    stored: Versions,
+    held: ReadonlyMap<string, VersionedDoc<CollectionMap[C]>>,
+  ): Promise<VersionedDoc<CollectionMap[C]>[]> {
+    const current = ([id, version]: Versions[number]) => {
       const entry = held.get(id);
-      return entry?.version === version ? entry : undefined;
+      return version !== null && entry?.version === version ? entry : undefined;
     };
     const changed = new Map<string, VersionedDoc<CollectionMap[C]>>();
     let ask = stored.filter((row) => !current(row)).map(([id]) => id);

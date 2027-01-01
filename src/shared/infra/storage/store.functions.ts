@@ -16,6 +16,7 @@ import {
   type StoreCursor,
 } from "@/shared/contracts/store";
 import { postedAt } from "@/entities/dispatch/post-time";
+import { settledFacts } from "@/entities/drone/settled-facts";
 import type { Drone } from "@/entities/drone/types";
 import { briefWriter } from "@/shared/infra/dossier-brief";
 import { MAX_LEASE_MS } from "@/shared/infra/ingest/auto-ingest";
@@ -182,6 +183,34 @@ export const storeLoadDocuments = createServerFn({ method: "POST" })
       found.slice(items.length).map((entry) => entry.doc.id),
     )}}`;
   });
+
+/** More than a tab gathers in a day at the queue. */
+const MAX_SETTLED_HELD = 2000;
+
+/**
+ * The id and version of every pending candidate, and of the ones in `also`: what a tab on the Queue
+ * page holds that has left the queue. Documents are then read by id (`storeLoadDocuments`).
+ */
+export const storeQueueVersions = createServerFn({ method: "POST" })
+  .validator((d: { also: string[] }) => {
+    const also = d?.also;
+    if (!Array.isArray(also) || also.length > MAX_SETTLED_HELD) throw new Error("Invalid ids");
+    if (also.some((id) => typeof id !== "string" || !id || id.length > 2000))
+      throw new Error("Invalid ids");
+    return { also };
+  })
+  .handler(async ({ data }) => {
+    const s = await store();
+    if (!s.queueVersions) throw new Error("This storage does not version its documents");
+    return JSON.stringify((await s.queueVersions(data.also)).map((r) => [r.id, r.version]));
+  });
+
+/** What the settled candidates add up to for the Queue page, instead of the candidates. */
+export const storeSettledFacts = createServerFn({ method: "POST" }).handler(async () => {
+  const s = await store();
+  if (!s.discardedCandidates) throw new Error("This storage cannot sum up its candidates");
+  return JSON.stringify(settledFacts(await s.discardedCandidates()));
+});
 
 export const storeSeed = createServerFn({ method: "POST" })
   .validator((d: { c: Collection; items: unknown[] }) => {

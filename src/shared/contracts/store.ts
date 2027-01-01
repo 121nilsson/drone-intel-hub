@@ -1,3 +1,5 @@
+import type { QueuedCandidate } from "@/entities/drone/queue-standing";
+import type { SettledFacts } from "@/entities/drone/settled-facts";
 import type { Candidate, Drone } from "@/entities/drone/types";
 import type { MonitoredSource } from "@/entities/source/types";
 import type { DispatchStatus, RawDispatch } from "@/entities/dispatch/types";
@@ -294,6 +296,27 @@ export interface QueueFlowCounter {
   queueFlow(days: number): Promise<QueueFlowDay[]>;
 }
 
+/** A store that can tell the pending candidates from the settled ones where they are stored. */
+export interface QueueSource {
+  /** Of the pending candidates and of those in `also` that are still stored, in `load`'s order. */
+  queueVersions(also: readonly string[]): Promise<DocumentVersion[]>;
+  /** The discarded ones the queue's rules read, those with a name or an age-out, cut to what they read. */
+  discardedCandidates(): Promise<QueuedCandidate[]>;
+}
+
+/** The candidates as the Queue page reads them: the pending ones, and what the others add up to. */
+export interface QueueReader {
+  /**
+   * The pending candidates, and those in `held` or `also` that have left the queue since, as they are
+   * stored now. Those stay, so that an edit, its undo and a conflict still have their document.
+   */
+  queue(
+    held: ReadonlyMap<string, VersionedDoc<Candidate>>,
+    also?: readonly string[],
+  ): Promise<VersionedDoc<Candidate>[]>;
+  settledFacts(): Promise<SettledFacts>;
+}
+
 /** The confidences that route an extracted post, as the pipeline applies them. */
 export interface ReadingThresholds {
   discard: number;
@@ -351,11 +374,14 @@ export interface DocumentStore
     Partial<SystemPostCounter>,
     Partial<PastPostReader>,
     Partial<QueueFlowCounter>,
+    Partial<QueueSource>,
     Partial<ReadingCounter>,
     Partial<PostDater> {
   /** Catalog move/undo or donor retirement. Check both snapshots in the same write. */
   readonly guardedDroneChange?:
     ((change: GuardedDroneChange) => Promise<number | null>) | undefined;
+  /** Absent where only the whole collection can be read. */
+  readonly queueReader?: QueueReader | undefined;
 }
 
 export interface GuardedDroneChange {

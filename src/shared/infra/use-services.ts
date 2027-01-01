@@ -64,6 +64,24 @@ export function useCandidates() {
     () => seed.candidates,
   );
 }
+/** The pending candidates, and some that are not: see `LocalCandidateRepository.inQueue`. */
+export function useQueueCandidates() {
+  const { candidates, seed } = useServices();
+  return useSyncExternalStore(
+    (f) => candidates.subscribe(f),
+    () => (candidates.queueLoaded ? candidates.inQueue() : seed.candidates),
+    () => seed.candidates,
+  );
+}
+/** What the candidates not among `useQueueCandidates` add up to; null when all are. */
+export function useSettledFacts() {
+  const { candidates } = useServices();
+  return useSyncExternalStore(
+    (f) => candidates.subscribe(f),
+    () => candidates.settled,
+    () => null,
+  );
+}
 /**
  * Asks for the candidates and says whether they are here. They are not read at startup (see
  * `LocalCandidateRepository.attachLater`), so a component that reads or writes them waits for
@@ -71,13 +89,20 @@ export function useCandidates() {
  * long ago for another page are brought up to date first: a removal has to find every candidate.
  */
 export function useCandidatesStatus(): "loading" | "ready" | "failed" {
+  return useLoadedCandidates("all");
+}
+/** The same for `useQueueCandidates`: the page that shows the queue does not wait for the rest. */
+export function useQueueStatus(): "loading" | "ready" | "failed" {
+  return useLoadedCandidates("queue");
+}
+function useLoadedCandidates(which: "all" | "queue"): "loading" | "ready" | "failed" {
   const { candidates } = useServices();
   const attached = useAttached();
   const [failed, setFailed] = useState(false);
   const [waiting, setWaiting] = useState(() => candidates.behind);
   const loaded = useSyncExternalStore(
     (f) => candidates.subscribe(f),
-    () => candidates.loaded,
+    () => (which === "all" ? candidates.loaded : candidates.queueLoaded),
     () => false,
   );
   useEffect(() => {
@@ -87,8 +112,7 @@ export function useCandidatesStatus(): "loading" | "ready" | "failed" {
     const unsubscribe = candidates.subscribe(() => {
       if (!candidates.behind) setWaiting(false);
     });
-    candidates
-      .load()
+    (which === "all" ? candidates.load() : candidates.loadQueue())
       .then(() => live && setWaiting(false))
       .catch((e: unknown) => {
         console.error("[store] the candidates could not be loaded", e);
@@ -98,7 +122,7 @@ export function useCandidatesStatus(): "loading" | "ready" | "failed" {
       live = false;
       unsubscribe();
     };
-  }, [attached, candidates]);
+  }, [attached, candidates, which]);
   if (attached && loaded && !waiting) return "ready";
   return failed ? "failed" : "loading";
 }

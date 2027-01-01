@@ -98,7 +98,13 @@ export function CandidateDecision({
             description: e.name ?? c.source,
             action: {
               label: "Undo",
-              onClick: () => svc.candidates.update(c.id, prev),
+              onClick: () => {
+                try {
+                  svc.candidates.update(c.id, prev);
+                } catch {
+                  toast.error("It could not be returned: its post has been read again since");
+                }
+              },
             },
           });
         }}

@@ -4,7 +4,8 @@ import { isProductionStandard } from "./alias-policy";
 import { designationRelation } from "./designation";
 import { canonicalId, catalogueView, retiredInForce } from "./identity-group";
 import { numeralKey, phoneticKey, trailingNumeral } from "./name-key";
-import type { Candidate, Drone, NameOf } from "./types";
+import type { SettledFacts } from "./settled-facts";
+import type { Candidate, Drone, Extraction, ExtractionMetadata, NameOf } from "./types";
 
 /**
  * Why a pending candidate is still in the triage queue, and what resolves it. The queue's rules
@@ -32,8 +33,29 @@ export const CORROBORATING_OUTLETS = 2;
  */
 export const CORROBORATION_EVIDENCE = 2;
 
+/**
+ * As much of a candidate as the rules below read. The browser's Queue holds the pending candidates
+ * whole and the settled ones only like this (settled-facts.ts).
+ */
+export type QueuedCandidate = Pick<
+  Candidate,
+  | "id"
+  | "status"
+  | "source"
+  | "resolvedBy"
+  | "agedOut"
+  | "restoredAt"
+  | "dispatchId"
+  | "publishedAt"
+  | "refusedEntryId"
+> & {
+  extraction: Pick<Extraction, "name" | "matchId" | "confidence"> & {
+    metadata?: Pick<ExtractionMetadata, "engine">;
+  };
+};
+
 /** Reviewed by a model: a heuristic-only result has not had its identity checked. */
-export function aiReviewed(c: Candidate): boolean {
+export function aiReviewed(c: QueuedCandidate): boolean {
   const engine = c.extraction.metadata?.engine;
   return engine === "ai" || engine === "combined";
 }
@@ -77,7 +99,7 @@ export const LEARNED_NEGATIVE_REPEATS = 3;
 
 const NOT_A_JUDGEMENT = new Set<string>(["uncorroborated", "unsettled", "unreviewed"]);
 
-export function learnedNegativeKeys(candidates: readonly Candidate[]): Set<string> {
+export function learnedNegativeKeys(candidates: readonly QueuedCandidate[]): Set<string> {
   const suppressed = new Set<string>();
   const autoDiscards = new Map<string, Set<string>>();
   for (const c of candidates) {
@@ -119,7 +141,7 @@ export function retiredNameKeys(drones: readonly Drone[]): Set<string> {
 
 /** Every name kept out of automatic promotion: the learned negatives and the retired entries' names. */
 export function suppressedNameKeys(
-  candidates: readonly Candidate[],
+  candidates: readonly QueuedCandidate[],
   drones: readonly Drone[],
 ): Set<string> {
   const keys = learnedNegativeKeys(candidates);
@@ -133,7 +155,7 @@ export type NewNameBlock =
 
 /** Undefined when the candidate may take part in corroboration. Applies to unmatched ones only. */
 export function newNameBlock(
-  c: Candidate,
+  c: QueuedCandidate,
   suppressed: ReadonlySet<string>,
 ): NewNameBlock | undefined {
   const name = c.extraction.name?.trim();
@@ -151,19 +173,29 @@ export function newNameBlock(
  * An automatic age-out of a new name nobody corroborated. It is kept in play: when a second
  * independent outlet reports the name later, corroboration counts it with the pending ones.
  */
-export const isRevivable = (c: Candidate): boolean =>
+export const isRevivable = (c: QueuedCandidate): boolean =>
   c.status === "discarded" && c.resolvedBy === "auto" && c.agedOut?.reason === "uncorroborated";
+
+/** The candidates at hand and the revivable ones beside them. One at hand is newer than its fact. */
+export function withRevivable(
+  candidates: readonly QueuedCandidate[],
+  settled: Pick<SettledFacts, "revivable"> | null | undefined,
+): readonly QueuedCandidate[] {
+  if (!settled?.revivable.length) return candidates;
+  const held = new Set(candidates.map((c) => c.id));
+  return [...candidates, ...settled.revivable.filter((c) => !held.has(c.id))];
+}
 
 /**
  * New names that may be corroborated, grouped by phonetic key: the pending candidates and the
  * revivable ones, but not one a model refused as the entry of that name (`refusedEntryId`). A group with no pending member is left out: the same evidence already failed.
  */
-export function corroborationGroups(
-  all: readonly Candidate[],
+export function corroborationGroups<C extends QueuedCandidate>(
+  all: readonly C[],
   suppressed: ReadonlySet<string>,
   revive = true,
-): Map<string, Candidate[]> {
-  const groups = new Map<string, Candidate[]>();
+): Map<string, C[]> {
+  const groups = new Map<string, C[]>();
   for (const c of all) {
     if (c.status !== "pending" && !(revive && isRevivable(c))) continue;
     if (c.extraction.matchId || c.refusedEntryId || newNameBlock(c, suppressed)) continue;
@@ -177,7 +209,7 @@ export function corroborationGroups(
 
 /** The photos of a candidate's post and when it was published, where the post is known. */
 export type PhotoLookup = (
-  c: Candidate,
+  c: QueuedCandidate,
 ) => { photos: readonly string[]; publishedAt?: string | undefined } | undefined;
 
 /**
@@ -186,7 +218,7 @@ export type PhotoLookup = (
  * strongest of them by weight stands for the rest. Without it, every outlet counts as before.
  */
 export function outletsOf(
-  group: readonly Candidate[],
+  group: readonly QueuedCandidate[],
   photosOf?: PhotoLookup,
   weights?: ReadonlyMap<string, number>,
 ): Set<string> {
@@ -219,7 +251,7 @@ export function outletsOf(
 
 /** Two independent outlets whose measured record carries the evidence bar. */
 export function corroborated(
-  group: readonly Candidate[],
+  group: readonly QueuedCandidate[],
   weights?: ReadonlyMap<string, number>,
   photosOf?: PhotoLookup,
 ): boolean {
@@ -295,7 +327,10 @@ export interface PostState {
 }
 
 export interface StandingContext {
+  /** Every stored candidate, or the pending ones with `settled` beside them. */
   candidates: readonly Candidate[];
+  /** What the settled candidates say, for a caller that does not hold them. */
+  settled?: Pick<SettledFacts, "learned" | "revivable"> | undefined;
   /** The stored catalogue (merge redirects included). */
   drones: readonly Drone[];
   now: number;
@@ -342,7 +377,9 @@ export function queueStandings(ctx: StandingContext): Map<string, QueueStanding>
   const visible = new Set(view.map((d) => d.id));
   const byId = new Map(ctx.drones.map((d) => [d.id, d]));
   const suppressed = suppressedNameKeys(ctx.candidates, ctx.drones);
-  const groups = corroborationGroups(ctx.candidates, suppressed, drain);
+  for (const key of ctx.settled?.learned ?? []) suppressed.add(key);
+  const inPlay = withRevivable(ctx.candidates, ctx.settled);
+  const groups = corroborationGroups(inPlay, suppressed, drain);
   // The page gives only its post states; the photos of a post are read from them.
   const photosOf: PhotoLookup | undefined =
     ctx.photosOf ??
@@ -607,7 +644,7 @@ export const SET_ASIDE_LABELS: Record<NonNullable<Candidate["agedOut"]>["reason"
 };
 
 /** Candidates the system discarded by age: never an analyst's own discard. Newest first, capped. */
-export function setAsideByTheSystem(all: readonly Candidate[], limit = 50) {
+export function setAsideByTheSystem(all: readonly QueuedCandidate[], limit = 50) {
   const set = all
     .filter((c) => c.status === "discarded" && c.resolvedBy !== "analyst" && c.agedOut)
     .sort((a, b) => b.agedOut!.at.localeCompare(a.agedOut!.at));
@@ -638,7 +675,7 @@ export function returnToQueuePatch(at: string): Partial<Candidate> {
 }
 
 /** Puts a returned candidate back as it was set aside (the page's Undo). */
-export function undoReturnPatch(before: Candidate): Partial<Candidate> {
+export function undoReturnPatch(before: QueuedCandidate): Partial<Candidate> {
   return {
     status: before.status,
     resolvedBy: before.resolvedBy,

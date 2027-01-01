@@ -97,6 +97,10 @@ export function PasteDispatch({
         // Keep the URL in the record for provenance; the extractor sees it plus the article body.
         text = `${raw.trim()}\n\n${fetched.text}`;
       }
+      // The reading is checked against every name ever discarded, and the page holds only the queue.
+      if (!svc.candidates.loaded) setMsg("Loading the stored readings");
+      await svc.candidates.load();
+      setMsg(null);
       const r = await runTwoTier(text, source, {
         ...svc,
         escalationThreshold,

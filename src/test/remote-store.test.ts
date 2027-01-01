@@ -1,8 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Drone } from "@/entities/drone/types";
+import type { Candidate, Drone } from "@/entities/drone/types";
 import { RemoteStore } from "@/shared/infra/storage/remote-store";
 
-const { storeLoadPage, storeLoadVersions, storeLoadDocuments } = vi.hoisted(() => ({
+const {
+  storeLoadPage,
+  storeLoadVersions,
+  storeLoadDocuments,
+  storeQueueVersions,
+  storeSettledFacts,
+} = vi.hoisted(() => ({
+  storeQueueVersions: vi.fn(),
+  storeSettledFacts: vi.fn(),
   storeLoadPage: vi.fn(),
   storeLoadVersions: vi.fn(),
   storeLoadDocuments: vi.fn(),
@@ -12,6 +20,8 @@ vi.mock("@/shared/infra/storage/store.functions", () => ({
   storeLoadPage,
   storeLoadVersions,
   storeLoadDocuments,
+  storeQueueVersions,
+  storeSettledFacts,
   storeSeed: vi.fn(),
   storePut: vi.fn(),
   storeRemove: vi.fn(),
@@ -186,5 +196,74 @@ describe("RemoteStore.loadUpdated", () => {
     await new RemoteStore(true).loadUpdated("drones", new Map());
     expect(storeLoadPage).toHaveBeenCalledTimes(2);
     expect(storeLoadVersions).not.toHaveBeenCalled();
+  });
+});
+
+describe("RemoteStore.queueReader", () => {
+  const entry = (id: string, version: string, status = "pending") => ({
+    doc: { id, status } as Candidate,
+    rev: 0,
+    version,
+  });
+  const held = (...entries: ReturnType<typeof entry>[]) =>
+    new Map(entries.map((e) => [e.doc.id, e]));
+
+  beforeEach(() => {
+    storeLoadPage.mockReset();
+    storeLoadDocuments.mockReset();
+    storeQueueVersions.mockReset();
+  });
+
+  it("reads the waiting ones by id and never a page of the collection", async () => {
+    storeQueueVersions.mockResolvedValue(JSON.stringify([["a", "0.1"]]));
+    storeLoadDocuments.mockResolvedValue(JSON.stringify({ items: [entry("a", "0.1")], rest: [] }));
+    const rows = await new RemoteStore(true).queueReader!.queue(new Map());
+    expect(rows.map((r) => r.doc.id)).toEqual(["a"]);
+    expect(storeQueueVersions).toHaveBeenCalledWith({ data: { also: [] } });
+    expect(storeLoadPage).not.toHaveBeenCalled();
+  });
+
+  it("follows one that left the queue, and reads it once", async () => {
+    const reader = new RemoteStore(true).queueReader!;
+    storeQueueVersions.mockResolvedValue(JSON.stringify([["a", "0.1"]]));
+    storeLoadDocuments.mockResolvedValue(
+      JSON.stringify({ items: [entry("b", "1.5", "merged")], rest: [] }),
+    );
+    // "deleted" was waiting too; the server has no such document any more.
+    const first = await reader.queue(
+      held(entry("a", "0.1"), entry("b", "0.2"), entry("deleted", "0.3")),
+    );
+    expect(storeLoadDocuments).toHaveBeenCalledWith({
+      data: { c: "candidates", ids: ["b", "deleted"] },
+    });
+    expect(first.map((r) => [r.doc.id, r.doc.status])).toEqual([
+      ["a", "pending"],
+      ["b", "merged"],
+    ]);
+
+    storeQueueVersions.mockResolvedValue(
+      JSON.stringify([
+        ["a", "0.1"],
+        ["b", "1.5"],
+      ]),
+    );
+    const second = await reader.queue(new Map(first.map((r) => [r.doc.id, r])));
+    expect(storeQueueVersions).toHaveBeenLastCalledWith({ data: { also: ["b"] } });
+    expect(storeLoadDocuments).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+  });
+
+  it("asks for one the tab read by itself", async () => {
+    storeQueueVersions.mockResolvedValue(JSON.stringify([["x", "2.1"]]));
+    storeLoadDocuments.mockResolvedValue(
+      JSON.stringify({ items: [entry("x", "2.1", "merged")], rest: [] }),
+    );
+    const rows = await new RemoteStore(true).queueReader!.queue(new Map(), ["x"]);
+    expect(storeQueueVersions).toHaveBeenCalledWith({ data: { also: ["x"] } });
+    expect(rows.map((r) => r.doc.id)).toEqual(["x"]);
+  });
+
+  it("is absent where the store has no versions", () => {
+    expect(new RemoteStore(false).queueReader).toBeUndefined();
   });
 });

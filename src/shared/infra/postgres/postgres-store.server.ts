@@ -18,6 +18,7 @@ import {
   type StorePageOptions,
   type VersionedDoc,
 } from "@/shared/contracts/store";
+import type { QueuedCandidate } from "@/entities/drone/queue-standing";
 import { db, type Sql } from "./db.server";
 import { sanitizeJson, sanitizeText } from "@/shared/infra/json-sanitize";
 import { scheduledCaptureFor } from "../dispatch-capture/capture-event.server";
@@ -361,6 +362,39 @@ export class PostgresStore implements DocumentStore {
           from days d
          order by d.day`),
     ];
+  }
+
+  async queueVersions(also: readonly string[]): Promise<DocumentVersion[]> {
+    return [
+      ...(await this.connection().unsafe<DocumentVersion[]>(
+        `select id, ${VERSION} from candidates
+          where status = 'pending' or id = any($1::text[])
+          order by ${ORDER.candidates.by}`,
+        [[...also]],
+      )),
+    ];
+  }
+
+  /** Each document is opened once (`jsonb_to_record`): a `->` per field took five times as long. */
+  async discardedCandidates(): Promise<QueuedCandidate[]> {
+    const rows = await this.connection()<{ c: QueuedCandidate }[]>`
+      select jsonb_strip_nulls(jsonb_build_object(
+               'id', c.id, 'status', c.status, 'source', d.source, 'resolvedBy', d."resolvedBy",
+               'agedOut', d."agedOut", 'restoredAt', d."restoredAt", 'dispatchId', d."dispatchId",
+               'publishedAt', d."publishedAt", 'refusedEntryId', d."refusedEntryId",
+               'extraction', jsonb_build_object(
+                 'name', e.name, 'matchId', e."matchId", 'confidence', e.confidence,
+                 'metadata', case when e.metadata ? 'engine'
+                                  then jsonb_build_object('engine', e.metadata->'engine') end))) as c
+        from candidates c
+       cross join lateral jsonb_to_record(c.data) as d(
+         source text, "resolvedBy" text, "agedOut" jsonb, "restoredAt" text, "dispatchId" text,
+         "publishedAt" text, "refusedEntryId" text, extraction jsonb)
+       cross join lateral jsonb_to_record(d.extraction) as e(
+         name text, "matchId" text, confidence float8, metadata jsonb)
+       where c.status = 'discarded' and (e.name <> '' or d."agedOut" is not null)
+       order by c.created_at desc, c.id`;
+    return rows.map((r) => r.c);
   }
 
   async countReadings(at: ReadingThresholds): Promise<ReadingCounts> {

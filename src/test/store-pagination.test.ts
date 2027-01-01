@@ -4,6 +4,7 @@ import {
   storeLoadDocuments,
   storeLoadPage,
   storeLoadVersions,
+  storeQueueVersions,
 } from "@/shared/infra/storage/store.functions";
 
 const { unsafe } = vi.hoisted(() => ({ unsafe: vi.fn() }));
@@ -106,6 +107,25 @@ describe("reading only what changed", () => {
     const ids = Array.from({ length: 201 }, (_, i) => String(i));
     await expect(storeLoadDocuments({ data: { c: "drones", ids } })).rejects.toThrow("Invalid ids");
     await expect(storeLoadDocuments({ data: { c: "drones", ids: [] } })).rejects.toThrow();
+    expect(unsafe).not.toHaveBeenCalled();
+  });
+});
+
+describe("the queue without the settled candidates", () => {
+  it("lists the waiting ones and the ones asked for, without their documents", async () => {
+    unsafe.mockResolvedValueOnce([{ id: "a", version: "0.5" }]);
+    expect(JSON.parse(await storeQueueVersions({ data: { also: ["b"] } }))).toEqual([["a", "0.5"]]);
+    const [sql, values] = unsafe.mock.lastCall as [string, unknown[]];
+    expect(sql).toContain("where status = 'pending' or id = any($1::text[])");
+    expect(sql).not.toContain("data");
+    expect(values).toEqual([["b"]]);
+  });
+
+  it("refuses a list no tab would hold before querying", async () => {
+    unsafe.mockClear();
+    const also = Array.from({ length: 2001 }, (_, i) => String(i));
+    await expect(storeQueueVersions({ data: { also } })).rejects.toThrow("Invalid ids");
+    await expect(storeQueueVersions({ data: { also: [""] } })).rejects.toThrow("Invalid ids");
     expect(unsafe).not.toHaveBeenCalled();
   });
 });

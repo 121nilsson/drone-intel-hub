@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  useCandidates,
-  useCandidatesStatus,
   useDispatches,
   useDrones,
+  useQueueCandidates,
+  useQueueStatus,
   useServices,
+  useSettledFacts,
   useSystemNames,
 } from "@/shared/infra/use-services";
 import {
   QUEUE_STANDINGS,
   queueStandings,
+  withRevivable,
   type QueueStandingKind,
 } from "@/entities/drone/queue-standing";
+import { setAsideOf, stillSetAside } from "@/entities/drone/settled-facts";
 import { fetchSwitches } from "@/shared/infra/autonomy/switches.functions";
 import { QueueBreakdown } from "./queue-breakdown";
 import { SetAsideSection } from "./set-aside";
@@ -80,8 +83,10 @@ export function IntakePage({
   onPageChange: (page: number) => void;
 }) {
   const svc = useServices();
-  const status = useCandidatesStatus();
-  const candidates = useCandidates();
+  const status = useQueueStatus();
+  // The ones that wait, and what the far more numerous settled ones say about them.
+  const candidates = useQueueCandidates();
+  const settled = useSettledFacts();
   const visible = page * INTAKE_PAGE_SIZE;
   const dispatches = useDispatches();
   const flow = useQueueFlow();
@@ -108,11 +113,12 @@ export function IntakePage({
   }, []);
   // One clock for the standings and for the dates the rows print.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the clock is re-read when the data changes
-  const now = useMemo(() => Date.now(), [candidates, dispatches, stored, drainOn]);
+  const now = useMemo(() => Date.now(), [candidates, settled, dispatches, stored, drainOn]);
   const standings = useMemo(() => {
     const posts = new Map(dispatches.map((x) => [x.id, x]));
     return queueStandings({
       candidates,
+      settled: settled ?? undefined,
       drones: stored,
       nameOf: names.of,
       now,
@@ -129,9 +135,16 @@ export function IntakePage({
         };
       },
     });
-  }, [candidates, dispatches, stored, drainOn, now, names.of]);
+  }, [candidates, settled, dispatches, stored, drainOn, now, names.of]);
   const byId = useMemo(() => new Map(stored.map((d) => [d.id, d])), [stored]);
-  const outletsOf = useMemo(() => outletsReporting(candidates), [candidates]);
+  const outletsOf = useMemo(
+    () => outletsReporting(withRevivable(candidates, settled)),
+    [candidates, settled],
+  );
+  const setAside = useMemo(
+    () => (settled ? stillSetAside(settled.setAside, candidates) : setAsideOf(candidates)),
+    [candidates, settled],
+  );
   const oldest = useMemo(
     () => allPending.reduce((most, c) => Math.max(most, ageInDays(c, now)), 0),
     [allPending, now],
@@ -295,7 +308,7 @@ export function IntakePage({
         </QueueBreakdown>
         {!allPending.length && <EmptyNote>Queue clear</EmptyNote>}
       </Panel>
-      <SetAsideSection candidates={candidates} />
+      <SetAsideSection set={setAside} />
     </div>
   );
 }

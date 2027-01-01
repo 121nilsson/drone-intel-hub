@@ -54,6 +54,8 @@ export function CandidateCard({
     setDeepAnalyzing(true);
     setDeepError(null);
     try {
+      // The reading is checked against every name ever discarded, and the page holds only the queue.
+      await svc.candidates.load();
       const result = await runTwoTier(c.raw, c.source, {
         ...svc,
         escalationThreshold: svc.settings.escalationThreshold,

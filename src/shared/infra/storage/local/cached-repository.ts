@@ -108,7 +108,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     this.revs = new Map(loaded.map((entry) => [entry.doc.id, entry.rev]));
   }
 
-  private take(loaded: VersionedDoc<CollectionMap[C]>[]) {
+  protected take(loaded: VersionedDoc<CollectionMap[C]>[]) {
     this.adopt(loaded);
     this.read = { loaded, items: this.items };
     this.emit();
@@ -129,6 +129,21 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     }
   }
 
+  /** The documents as the store last gave them, by id. */
+  protected lastRead(): ReadonlyMap<string, VersionedDoc<CollectionMap[C]>> {
+    return new Map(this.read?.loaded.map((entry) => [entry.doc.id, entry]));
+  }
+
+  /** What a reload reads. A store that can tell reads only what is not in `held` as it is stored. */
+  protected readStored(
+    store: DocumentStore,
+    held: ReadonlyMap<string, VersionedDoc<CollectionMap[C]>>,
+  ): Promise<VersionedDoc<CollectionMap[C]>[] | null> {
+    return store.loadUpdated
+      ? store.loadUpdated(this.collection, held)
+      : store.load(this.collection);
+  }
+
   /**
    * Re-read this collection. A null load is left as-is so a missing collection is not reseeded
    * the way attach() would. `apply` runs after the read so a caller can drop a snapshot that
@@ -137,12 +152,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
    */
   async reload(apply: () => boolean = () => true) {
     if (!this.store) return;
-    const loaded = this.store.loadUpdated
-      ? await this.store.loadUpdated(
-          this.collection,
-          new Map(this.read?.loaded.map((entry) => [entry.doc.id, entry])),
-        )
-      : await this.store.load(this.collection);
+    const loaded = await this.readStored(this.store, this.lastRead());
     if (!loaded || !apply()) return;
     const read = this.read;
     const same =

@@ -5,9 +5,10 @@ import { Btn, Tag } from "@/shared/ui/primitives";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import {
   returnToQueuePatch,
-  setAsideByTheSystem,
   undoReturnPatch,
+  type QueuedCandidate,
 } from "@/entities/drone/queue-standing";
+import type { SetAside } from "@/entities/drone/settled-facts";
 import type { Candidate } from "@/entities/drone/types";
 
 const WHEN_RETURNED: Record<NonNullable<Candidate["agedOut"]>["reason"], string> = {
@@ -24,21 +25,44 @@ const WHEN_RETURNED: Record<NonNullable<Candidate["agedOut"]>["reason"], string>
  * What the queue discarded by itself, newest first: the way back for a discard that writes no
  * ledger event. Returning one is the analyst's act and restarts its age rules.
  */
-export function SetAsideSection({ candidates }: { candidates: readonly Candidate[] }) {
+export function SetAsideSection({ set }: { set: SetAside }) {
   const svc = useServices();
   const [open, setOpen] = useState(false);
-  const set = setAsideByTheSystem(candidates);
-  // An unnamed one tells a reader nothing: they are counted, and the list holds the named.
-  const named = setAsideByTheSystem(candidates.filter((c) => c.extraction.name));
+  const [returning, setReturning] = useState<string | null>(null);
   if (!set.total) return null;
-  const unnamed = set.total - named.total;
+  // An unnamed one tells a reader nothing: they are counted, and the list holds the named.
+  const unnamed = set.total - set.named;
 
-  const giveBack = (c: Candidate) => {
-    svc.candidates.update(c.id, returnToQueuePatch(new Date().toISOString()));
-    toast("Returned to the queue", {
-      description: c.extraction.name ?? c.source,
-      action: { label: "Undo", onClick: () => svc.candidates.update(c.id, undoReturnPatch(c)) },
-    });
+  // The page holds only an outline of these, so the stored one is read and changed. One that has
+  // been settled since the list was read is left as it is.
+  const change = (id: string, from: Candidate["status"], patch: Partial<Candidate>) =>
+    svc.candidates.editConfirmed(id, (fresh) =>
+      fresh.status === from ? { ...fresh, ...patch } : fresh,
+    );
+  const undo = async (c: QueuedCandidate) => {
+    try {
+      const now = await change(c.id, "pending", undoReturnPatch(c));
+      if (now.status !== "discarded")
+        toast.error("It has been settled since and was left as it is");
+    } catch (e) {
+      toast.error(`Could not undo the return: ${(e as Error).message}`);
+    }
+  };
+  const giveBack = async (c: QueuedCandidate) => {
+    setReturning(c.id);
+    try {
+      const now = await change(c.id, "discarded", returnToQueuePatch(new Date().toISOString()));
+      if (now.status === "pending")
+        toast("Returned to the queue", {
+          description: c.extraction.name ?? c.source,
+          action: { label: "Undo", onClick: () => void undo(c) },
+        });
+      else toast.error("It has been settled since and was left as it is");
+    } catch (e) {
+      toast.error(`Could not return it to the queue: ${(e as Error).message}`);
+    } finally {
+      setReturning(null);
+    }
   };
 
   return (
@@ -58,14 +82,19 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
         ))}
       </div>
       <ul className="mt-3 space-y-2">
-        {named.items.map((c) => (
+        {set.items.map((c) => (
           <li key={c.id} className="min-w-0 break-words inset-panel p-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-medium">{c.extraction.name}</span>
               <Tag caps={false}>{c.agedOut!.reason.replace(/_/g, " ")}</Tag>
               <span className="font-mono text-muted-foreground">{c.agedOut!.at.slice(0, 10)}</span>
               <span className="font-mono text-muted-foreground">{c.source.split(" · ")[0]}</span>
-              <Btn variant="ghost" className="ml-auto" onClick={() => giveBack(c)}>
+              <Btn
+                variant="ghost"
+                className="ml-auto"
+                disabled={returning !== null}
+                onClick={() => void giveBack(c)}
+              >
                 Return to queue
               </Btn>
             </div>
@@ -74,8 +103,8 @@ export function SetAsideSection({ candidates }: { candidates: readonly Candidate
         ))}
       </ul>
       <p className="mt-2 text-xs text-muted-foreground">
-        {named.total > named.items.length &&
-          `Newest ${named.items.length} of ${named.total.toLocaleString("en-US")} with a name shown. `}
+        {set.named > set.items.length &&
+          `Newest ${set.items.length} of ${set.named.toLocaleString("en-US")} with a name shown. `}
         {unnamed > 0 && `${unnamed.toLocaleString("en-US")} more had no name.`}
       </p>
     </DisclosureRow>

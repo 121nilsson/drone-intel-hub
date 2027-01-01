@@ -1,5 +1,5 @@
 import { phoneticKey } from "@/entities/drone/name-key";
-import { isRevivable } from "@/entities/drone/queue-standing";
+import { isRevivable, type QueuedCandidate } from "@/entities/drone/queue-standing";
 import type { Candidate, Drone } from "@/entities/drone/types";
 import { outletKey } from "@/entities/source/outlet-record";
 
@@ -47,7 +47,7 @@ export function namingQuote(c: Pick<Candidate, "raw" | "extraction">): string {
   return "";
 }
 
-const nameKey = (c: Candidate): string => {
+const nameKey = (c: QueuedCandidate): string => {
   const { matchId, name } = c.extraction;
   if (matchId) return `id:${matchId}`;
   const key = phoneticKey((name ?? "").trim());
@@ -58,7 +58,7 @@ const nameKey = (c: Candidate): string => {
  * The outlets that report what each pending candidate is about: those of the candidates still in
  * play for the same entry or name. An outlet counts once however often it posted.
  */
-export function outletsReporting(all: readonly Candidate[]): (c: Candidate) => number {
+export function outletsReporting(all: readonly QueuedCandidate[]): (c: QueuedCandidate) => number {
   const outlets = new Map<string, Set<string>>();
   for (const c of all) {
     if (c.status !== "pending" && !isRevivable(c)) continue;

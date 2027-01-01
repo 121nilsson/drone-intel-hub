@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { aliasGate, aliasSupport, type SupportPost } from "@/entities/drone/alias-support";
-import { corroborated, outletsOf, queueStandings } from "@/entities/drone/queue-standing";
+import {
+  corroborated,
+  outletsOf,
+  queueStandings,
+  type QueuedCandidate,
+} from "@/entities/drone/queue-standing";
 import {
   clusterObservations,
   explainVoiceGroups,
@@ -212,7 +217,10 @@ describe("a new name in the queue", () => {
   const pair = [cand("c1", "Alpha News", "d1"), cand("c2", "Beta Wire", "d2")];
   const lookup =
     (photos: Record<string, string>, days: Record<string, number> = { d1: 0, d2: 2 }) =>
-    (c: Candidate) => ({ photos: [photos[c.dispatchId!]!], publishedAt: at(days[c.dispatchId!]!) });
+    (c: QueuedCandidate) => ({
+      photos: [photos[c.dispatchId!]!],
+      publishedAt: at(days[c.dispatchId!]!),
+    });
 
   it("is not corroborated by two outlets that repost one photo", () => {
     const photosOf = lookup({ d1: PHOTO, d2: SAME_PHOTO });
