@@ -3,6 +3,9 @@ import type { CandidateRepository } from "@/shared/contracts/repository";
 import type { DocumentStore } from "@/shared/contracts/store";
 import { CachedRepository } from "./cached-repository";
 
+/** Older than this, and not followed by any page since, the candidates are read again before use. */
+export const CANDIDATES_BEHIND_MS = 120_000;
+
 export class LocalCandidateRepository
   extends CachedRepository<"candidates">
   implements CandidateRepository
@@ -13,6 +16,8 @@ export class LocalCandidateRepository
   /** The store to read when somebody first asks for the candidates; null when nothing waits. */
   private deferred: DocumentStore | null = null;
   private loading: Promise<void> | null = null;
+  /** When the cache last matched the store. Null after a direct `attach`, which never falls behind. */
+  private comparedAt: number | null = null;
 
   /**
    * Take the store without reading it. The collection holds every reading ever made (22,690 of
@@ -29,19 +34,55 @@ export class LocalCandidateRepository
   }
   override async attach(store: DocumentStore) {
     await super.attach(store);
+    this.comparedAt = store === this.deferred ? Date.now() : null;
     this.deferred = null;
     // The base class says nothing when it seeds an empty collection, but `loaded` has changed.
     this.emit();
   }
-  /** Read the deferred collection, once. A failed read is thrown and can be tried again. */
+  /**
+   * Read the deferred collection once, and later what changed in it while no page followed it. A
+   * failed read is thrown and can be tried again.
+   */
   load(): Promise<void> {
-    if (this.loaded) return Promise.resolve();
-    if (!this.deferred) return Promise.reject(new Error("The storage is not open yet."));
-    this.loading ??= this.attach(this.deferred).catch((e: unknown) => {
+    if (this.loaded && !this.behind) return Promise.resolve();
+    if (!this.loaded && !this.deferred)
+      return Promise.reject(new Error("The storage is not open yet."));
+    this.loading ??= (this.deferred ? this.attach(this.deferred) : this.catchUp()).finally(() => {
       this.loading = null;
-      throw e;
     });
     return this.loading;
+  }
+  /** A read that a write overtook is dropped, so it is made again until one has been taken. */
+  private async catchUp() {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await this.flush();
+      await this.reload(() => !this.busy);
+      if (!this.behind) return;
+    }
+    throw new Error("The candidates kept changing while they were read.");
+  }
+  override async reload(apply: () => boolean = () => true) {
+    const wasBehind = this.behind;
+    await super.reload(() => {
+      if (!apply()) return false;
+      if (this.comparedAt !== null) this.comparedAt = Date.now();
+      return true;
+    });
+    // The base class says nothing when no document changed, but `behind` has.
+    if (wasBehind && !this.behind) this.emit();
+  }
+  /**
+   * The background refresh passes these by while no page follows them: they are the largest
+   * collection, and `load` catches up when a page asks for them again.
+   */
+  get unfollowed() {
+    return !this.followed;
+  }
+  /** Loaded, but so long ago that `load` has to catch up before they can be relied on. */
+  get behind() {
+    return (
+      this.loaded && this.comparedAt !== null && Date.now() - this.comparedAt > CANDIDATES_BEHIND_MS
+    );
   }
   /** Whether the stored candidates have been read, so that an empty list means there are none. */
   get loaded() {

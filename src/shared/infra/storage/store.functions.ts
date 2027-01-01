@@ -99,6 +99,19 @@ export const getStoreStatus = createServerFn({ method: "POST" }).handler(async (
 const LOAD_PAGE_DOCS = 200;
 const LOAD_PAGE_BYTES = 4 * 1024 * 1024;
 
+/** The first documents that fit one answer, at least one, each written once for its size and the answer. */
+function fitting(docs: readonly unknown[]): string[] {
+  const items: string[] = [];
+  let bytes = 0;
+  for (const item of docs) {
+    const text = JSON.stringify(item);
+    if (items.length && bytes + text.length + 1 > LOAD_PAGE_BYTES) break;
+    items.push(text);
+    bytes += text.length + 1;
+  }
+  return items;
+}
+
 export const storeLoadPage = createServerFn({ method: "POST" })
   .validator((d: { c: Collection; offset?: unknown; after?: StoreCursor }) => {
     const offset = Number(d?.offset ?? 0);
@@ -126,21 +139,48 @@ export const storeLoadPage = createServerFn({ method: "POST" })
       ...(data.after && { after: data.after }),
     });
     if (!page) return JSON.stringify({ initialized: false, items: [], hasMore: false });
-    // Each document is written once, for its size and for the answer.
-    const items: string[] = [];
-    let bytes = 0;
-    for (const item of page.items) {
-      const text = JSON.stringify(item);
-      if (items.length && bytes + text.length + 1 > LOAD_PAGE_BYTES) break;
-      items.push(text);
-      bytes += text.length + 1;
-    }
+    const items = fitting(page.items);
     const rest = JSON.stringify({
       initialized: true,
       hasMore: page.hasMore || items.length < page.items.length,
       next: page.cursors?.[items.length - 1],
     });
     return `{"items":[${items.join(",")}],${rest.slice(1)}`;
+  });
+
+/**
+ * The id and version of every document `storeLoadPage` would hand out, so a tab that holds the
+ * collection reads only what changed. In one answer: 28,000 candidates are 1.5 MB, and a list cut
+ * into pages could miss a document that moved between two of them.
+ */
+export const storeLoadVersions = createServerFn({ method: "POST" })
+  .validator((d: { c: Collection }) => ({ c: checkCollection(d?.c) }))
+  .handler(async ({ data }) => {
+    const s = await store();
+    if (!s.loadVersions) throw new Error("This storage does not version its documents");
+    const rows = await s.loadVersions(data.c);
+    return JSON.stringify(rows && rows.map((r) => [r.id, r.version]));
+  });
+
+/**
+ * The stored documents among `ids`, up to the size of one page. `rest` holds the ids that did not
+ * fit, for the caller to ask for again. An id that is no longer stored is in neither.
+ */
+export const storeLoadDocuments = createServerFn({ method: "POST" })
+  .validator((d: { c: Collection; ids: string[] }) => {
+    const ids = d?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.length > LOAD_PAGE_DOCS)
+      throw new Error("Invalid ids");
+    if (ids.some((id) => typeof id !== "string" || !id || id.length > 2000))
+      throw new Error("Invalid ids");
+    return { c: checkCollection(d.c), ids };
+  })
+  .handler(async ({ data }) => {
+    const found = await (await store()).loadByIds(data.c, data.ids);
+    const items = fitting(found);
+    return `{"items":[${items.join(",")}],"rest":${JSON.stringify(
+      found.slice(items.length).map((entry) => entry.doc.id),
+    )}}`;
   });
 
 export const storeSeed = createServerFn({ method: "POST" })

@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Drone } from "@/entities/drone/types";
 import { RemoteStore } from "@/shared/infra/storage/remote-store";
 
-const { storeLoadPage } = vi.hoisted(() => ({ storeLoadPage: vi.fn() }));
+const { storeLoadPage, storeLoadVersions, storeLoadDocuments } = vi.hoisted(() => ({
+  storeLoadPage: vi.fn(),
+  storeLoadVersions: vi.fn(),
+  storeLoadDocuments: vi.fn(),
+}));
 
 vi.mock("@/shared/infra/storage/store.functions", () => ({
   storeLoadPage,
+  storeLoadVersions,
+  storeLoadDocuments,
   storeSeed: vi.fn(),
   storePut: vi.fn(),
   storeRemove: vi.fn(),
@@ -98,5 +104,87 @@ describe("RemoteStore.load", () => {
       JSON.stringify({ initialized: true, items: [], hasMore: true }),
     );
     await expect(new RemoteStore().load("candidates")).rejects.toThrow(/made no progress/);
+  });
+});
+
+describe("RemoteStore.loadUpdated", () => {
+  const entry = (id: string, version: string, rev = 0) => ({ doc: drone(id), rev, version });
+  const held = (...entries: ReturnType<typeof entry>[]) =>
+    new Map(entries.map((e) => [e.doc.id, e]));
+  const versions = (...rows: [string, string][]) =>
+    storeLoadVersions.mockResolvedValue(JSON.stringify(rows));
+
+  beforeEach(() => {
+    storeLoadPage.mockReset();
+    storeLoadVersions.mockReset();
+    storeLoadDocuments.mockReset();
+  });
+
+  it("reads only what changed or is new, in the stored order, and drops what is gone", async () => {
+    const same = entry("a", "0.1");
+    versions(["new", "0.9"], ["a", "0.1"], ["b", "1.8"]);
+    storeLoadDocuments.mockResolvedValue(
+      JSON.stringify({ items: [entry("b", "1.8", 1), entry("new", "0.9")], rest: [] }),
+    );
+
+    const loaded = await new RemoteStore(true).loadUpdated(
+      "drones",
+      held(same, entry("b", "0.2"), entry("deleted", "0.3")),
+    );
+
+    expect(loaded?.map((e) => [e.doc.id, e.rev])).toEqual([
+      ["new", 0],
+      ["a", 0],
+      ["b", 1],
+    ]);
+    expect(loaded?.[1]).toBe(same);
+    expect(storeLoadDocuments.mock.calls).toEqual([[{ data: { c: "drones", ids: ["new", "b"] } }]]);
+    expect(storeLoadPage).not.toHaveBeenCalled();
+  });
+
+  it("reads an entry that was deleted and added again at the same revision", async () => {
+    versions(["a", "0.7"]);
+    storeLoadDocuments.mockResolvedValue(JSON.stringify({ items: [entry("a", "0.7")], rest: [] }));
+    await new RemoteStore(true).loadUpdated("drones", held(entry("a", "0.1")));
+    expect(storeLoadDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again for what did not fit, and leaves out one deleted in between", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `d${i}`);
+    versions(...ids.map((id): [string, string] => [id, "1.5"]));
+    storeLoadDocuments.mockImplementation(({ data }: { data: { ids: string[] } }) => {
+      const kept = data.ids.filter((id) => id !== "d3");
+      return Promise.resolve(
+        JSON.stringify({
+          items: kept.slice(0, 120).map((id) => entry(id, "1.5", 1)),
+          rest: kept.slice(120),
+        }),
+      );
+    });
+
+    const loaded = await new RemoteStore(true).loadUpdated("drones", held(entry("d0", "0.1")));
+
+    expect(loaded?.map((e) => e.doc.id)).toEqual(ids.filter((id) => id !== "d3"));
+    expect(
+      storeLoadDocuments.mock.calls.every(([call]) => (call.data.ids as string[]).length <= 200),
+    ).toBe(true);
+  });
+
+  it("stops when the server keeps sending the ids back", async () => {
+    versions(["a", "1.5"]);
+    storeLoadDocuments.mockResolvedValue(JSON.stringify({ items: [], rest: ["a"] }));
+    await expect(
+      new RemoteStore(true).loadUpdated("drones", held(entry("a", "0.1"))),
+    ).rejects.toThrow(/made no progress/);
+  });
+
+  it("loads the whole collection from a store without revisions, or with nothing held", async () => {
+    storeLoadPage.mockResolvedValue(
+      JSON.stringify({ initialized: true, items: [entry("a", "0.1")], hasMore: false }),
+    );
+    await new RemoteStore(false).loadUpdated("drones", held(entry("a", "0.1")));
+    await new RemoteStore(true).loadUpdated("drones", new Map());
+    expect(storeLoadPage).toHaveBeenCalledTimes(2);
+    expect(storeLoadVersions).not.toHaveBeenCalled();
   });
 });

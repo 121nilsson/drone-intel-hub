@@ -34,6 +34,12 @@ describe("refreshRepos", () => {
     expect(waiting.reload).not.toHaveBeenCalled();
   });
 
+  it("passes by a repository no page follows", async () => {
+    const unfollowed = repo({ unfollowed: true });
+    expect(await refreshRepos([unfollowed, repo({ unfollowed: false })])).toBe(1);
+    expect(unfollowed.reload).not.toHaveBeenCalled();
+  });
+
   it("drops a snapshot read while a write was queued", async () => {
     const r = repo();
     await refreshRepos([r]);

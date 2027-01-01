@@ -109,7 +109,7 @@ export function ServicesProvider({ children }: { children: ReactNode }) {
   );
 
   // See use-store-refresh.ts for why dispatches and sources are not here. The candidates refresh
-  // only in a tab that has loaded them: `reload` does nothing before that.
+  // only while a page follows them, in a tab that has loaded them: `reload` does nothing before that.
   const refreshed = useMemo(
     () => [drones, candidates, procurements, taxonomies, taxonomyCandidates],
     [drones, candidates, procurements, taxonomies, taxonomyCandidates],

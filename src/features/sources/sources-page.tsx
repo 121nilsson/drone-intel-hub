@@ -111,6 +111,8 @@ export function SourcesPage() {
       // Same as the cron task: an outage leaves posts pending rather than final and heuristic-only.
       deferOnOutage: true,
     };
+    // Followed while the run lasts, so a name rejected elsewhere in the meantime is known here.
+    const unfollow = sv.candidates.subscribe(() => {});
     try {
       // Names an analyst has rejected are read from the candidates, which are not loaded at startup.
       if (!sv.candidates.loaded) say("Queue: loading the candidates first");
@@ -138,6 +140,7 @@ export function SourcesPage() {
         `Queue: ${p.processed} analysed (${p.merged} merged, ${p.promoted} promoted, ${p.discarded} discarded, ${p.queued} queued) · ${p.irrelevant} not drone-related · ${p.failed ? `${p.failed} failed${p.stopReason ? ` · ${p.stopReason}` : ""} · ` : ""}${p.remaining} waiting`,
       );
     } finally {
+      unfollow();
       setWork(null);
     }
   }, []);

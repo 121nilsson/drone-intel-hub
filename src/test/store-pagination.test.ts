@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { PostgresStore } from "@/shared/infra/postgres/postgres-store.server";
-import { storeLoadPage } from "@/shared/infra/storage/store.functions";
+import {
+  storeLoadDocuments,
+  storeLoadPage,
+  storeLoadVersions,
+} from "@/shared/infra/storage/store.functions";
 
 const { unsafe } = vi.hoisted(() => ({ unsafe: vi.fn() }));
 vi.mock("@/shared/infra/storage/backend.server", () => ({
@@ -67,6 +71,41 @@ describe("PostgreSQL page boundaries", () => {
         data: { c: "dispatches", offset: 1, after: { ...after, createdAt: "yesterday" } },
       }),
     ).rejects.toThrow("Invalid page cursor");
+    expect(unsafe).not.toHaveBeenCalled();
+  });
+});
+
+describe("reading only what changed", () => {
+  it("lists versions in the order and within the window the pages have", async () => {
+    unsafe.mockResolvedValueOnce([{ id: "b", version: "3.91" }]);
+    expect(JSON.parse(await storeLoadVersions({ data: { c: "dispatches" } }))).toEqual([
+      ["b", "3.91"],
+    ]);
+    const sql = String(unsafe.mock.lastCall?.[0]);
+    expect(sql).toContain("order by created_at desc, id asc limit 3000");
+    expect(sql).not.toContain("data");
+  });
+
+  it("cuts a large answer and names what did not fit", async () => {
+    const rows = ["a", "b", "c"].map((id) => ({
+      rev: 1,
+      version: "1.5",
+      data: { id, text: "x".repeat(1_500_000) },
+    }));
+    unsafe.mockResolvedValueOnce(rows);
+    const answer = JSON.parse(
+      await storeLoadDocuments({ data: { c: "drones", ids: ["a", "b", "c", "gone"] } }),
+    );
+    expect(answer.items.map((e: { doc: { id: string } }) => e.doc.id)).toEqual(["a", "b"]);
+    expect(answer.items[0].version).toBe("1.5");
+    expect(answer.rest).toEqual(["c"]);
+  });
+
+  it("refuses more ids than a page holds before querying", async () => {
+    unsafe.mockClear();
+    const ids = Array.from({ length: 201 }, (_, i) => String(i));
+    await expect(storeLoadDocuments({ data: { c: "drones", ids } })).rejects.toThrow("Invalid ids");
+    await expect(storeLoadDocuments({ data: { c: "drones", ids: [] } })).rejects.toThrow();
     expect(unsafe).not.toHaveBeenCalled();
   });
 });

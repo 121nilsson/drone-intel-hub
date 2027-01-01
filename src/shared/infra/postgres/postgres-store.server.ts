@@ -12,6 +12,7 @@ import {
   type SourcePostCount,
   type SystemPostCount,
   type DocumentStore,
+  type DocumentVersion,
   type GuardedDroneChange,
   type StorePage,
   type StorePageOptions,
@@ -33,6 +34,9 @@ const ORDER: Record<Collection, { by: string; cap?: number }> = {
   taxonomies: { by: "taxonomy asc, canonical_id asc, id asc" },
   taxonomy_candidates: { by: "last_seen desc, id asc" },
 };
+
+/** `xmin` is the transaction that wrote the row, so it changes with every write, whoever makes it. */
+const VERSION = `rev || '.' || xmin as version`;
 
 /** PostgreSQL implementation. Schema lives in /migrations (plain SQL, portable). */
 export class PostgresStore implements DocumentStore {
@@ -56,11 +60,23 @@ export class PostgresStore implements DocumentStore {
     ids: string[],
   ): Promise<VersionedDoc<CollectionMap[C]>[]> {
     if (!ids.length) return [];
-    const rows = await this.connection().unsafe<{ data: CollectionMap[C]; rev: string | number }[]>(
-      `select data, rev from ${c} where id = any($1::text[])`,
-      [ids],
+    const rows = await this.connection().unsafe<
+      { data: CollectionMap[C]; rev: string | number; version: string }[]
+    >(`select data, rev, ${VERSION} from ${c} where id = any($1::text[])`, [ids]);
+    return rows.map((r) => ({ doc: r.data, rev: Number(r.rev), version: r.version }));
+  }
+
+  async loadVersions(c: Collection): Promise<DocumentVersion[] | null> {
+    const conn = this.connection();
+    const o = ORDER[c];
+    const rows = await conn.unsafe<DocumentVersion[]>(
+      `select id, ${VERSION} from ${c} order by ${o.by}${o.cap ? ` limit ${o.cap}` : ""}`,
     );
-    return rows.map((r) => ({ doc: r.data, rev: Number(r.rev) }));
+    if (rows.length === 0) {
+      const [meta] = await conn`select 1 from collection_meta where name = ${c}`;
+      if (!meta) return null;
+    }
+    return [...rows];
   }
 
   async loadPage<C extends Collection>(
@@ -86,9 +102,15 @@ export class PostgresStore implements DocumentStore {
       ? "where created_at <= $2::timestamptz and (created_at < $2::timestamptz or id > $3)"
       : "";
     const rows = await conn.unsafe<
-      { data: CollectionMap[C]; rev: string | number; id: string; stamp: string }[]
+      {
+        data: CollectionMap[C];
+        rev: string | number;
+        version: string;
+        id: string;
+        stamp: string;
+      }[]
     >(
-      `select data, rev${key} from ${c} ${where} order by ${o.by} limit $1${after ? "" : " offset $2"}`,
+      `select data, rev, ${VERSION}${key} from ${c} ${where} order by ${o.by} limit $1${after ? "" : " offset $2"}`,
       after ? [remaining, after.createdAt, after.id] : [remaining, offset],
     );
     if (rows.length === 0 && offset === 0) {
@@ -98,6 +120,7 @@ export class PostgresStore implements DocumentStore {
     const items = rows.slice(0, limit).map((r) => ({
       doc: r.data,
       rev: Number(r.rev),
+      version: r.version,
     }));
     const cursors = dated
       ? rows.slice(0, limit).map((r) => ({ createdAt: r.stamp, id: r.id }))

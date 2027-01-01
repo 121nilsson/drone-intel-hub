@@ -43,6 +43,19 @@ export interface VersionedDoc<T> {
   doc: T;
   /** Monotonic per-document revision. 0 means the stored copy has never been updated. */
   rev: number;
+  /**
+   * Differs after every write of the stored row, also one that leaves `rev` as it was: an entry
+   * deleted and added again is back at revision 0, and a repair made in SQL may not raise it. Only
+   * for telling whether a held copy is still the stored one (`loadUpdated`); writes go by `rev`.
+   * Absent when the store cannot tell.
+   */
+  version?: string;
+}
+
+/** Which copy of a document is stored, without the document. */
+export interface DocumentVersion {
+  id: string;
+  version: string;
 }
 
 /**
@@ -114,6 +127,20 @@ export interface DocumentReader {
     c: C,
     opts: StorePageOptions,
   ): Promise<StorePage<CollectionMap[C]> | null>;
+  /**
+   * What `load` would return, as ids and versions in the same order, for a caller that holds most of
+   * the documents already. Null like `load`. Optional: a store that cannot version its rows has none.
+   */
+  loadVersions?(c: Collection): Promise<DocumentVersion[] | null>;
+  /**
+   * What `load` would return, reading only the documents that are not stored as they are in `held`
+   * (by id, as an earlier load returned them); the rest come back as the same objects. Optional: a
+   * caller without it loads the whole collection.
+   */
+  loadUpdated?<C extends Collection>(
+    c: C,
+    held: ReadonlyMap<string, VersionedDoc<CollectionMap[C]>>,
+  ): Promise<VersionedDoc<CollectionMap[C]>[] | null>;
   /**
    * The stored documents among `ids`, wherever they sit in the collection's order.
    *

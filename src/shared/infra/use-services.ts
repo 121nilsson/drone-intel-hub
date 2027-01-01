@@ -67,12 +67,14 @@ export function useCandidates() {
 /**
  * Asks for the candidates and says whether they are here. They are not read at startup (see
  * `LocalCandidateRepository.attachLater`), so a component that reads or writes them waits for
- * "ready"; until then `useCandidates` is empty, which does not mean there are none.
+ * "ready"; until then `useCandidates` is empty, which does not mean there are none. Ones loaded
+ * long ago for another page are brought up to date first: a removal has to find every candidate.
  */
 export function useCandidatesStatus(): "loading" | "ready" | "failed" {
   const { candidates } = useServices();
   const attached = useAttached();
   const [failed, setFailed] = useState(false);
+  const [waiting, setWaiting] = useState(() => candidates.behind);
   const loaded = useSyncExternalStore(
     (f) => candidates.subscribe(f),
     () => candidates.loaded,
@@ -81,15 +83,23 @@ export function useCandidatesStatus(): "loading" | "ready" | "failed" {
   useEffect(() => {
     if (!attached) return;
     let live = true;
-    candidates.load().catch((e: unknown) => {
-      console.error("[store] the candidates could not be loaded", e);
-      if (live) setFailed(true);
+    // A catch-up that failed here can succeed in the next background refresh.
+    const unsubscribe = candidates.subscribe(() => {
+      if (!candidates.behind) setWaiting(false);
     });
+    candidates
+      .load()
+      .then(() => live && setWaiting(false))
+      .catch((e: unknown) => {
+        console.error("[store] the candidates could not be loaded", e);
+        if (live) setFailed(true);
+      });
     return () => {
       live = false;
+      unsubscribe();
     };
   }, [attached, candidates]);
-  if (attached && loaded) return "ready";
+  if (attached && loaded && !waiting) return "ready";
   return failed ? "failed" : "loading";
 }
 export function useSources() {

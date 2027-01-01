@@ -85,6 +85,71 @@ describe("candidates loaded on demand", () => {
   });
 });
 
+/** A removal from a dossier hours after the Queue was open has to know of the candidates since. */
+describe("a page that asks again much later", () => {
+  it("waits until the candidates are up to date", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      getStoreStatus.mockReset().mockResolvedValue({ postgres: true, revisions: false });
+      const answers: ((text: string) => void)[] = [];
+      storeLoadPage
+        .mockReset()
+        .mockImplementation(({ data }: { data: { c: string } }) =>
+          data.c === "candidates"
+            ? new Promise<string>((resolve) => answers.push(resolve))
+            : Promise.resolve(page([])),
+        );
+      const view = render(<Shell queue />, { wrapper: ServicesProvider });
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await act(async () => answers[0]!(page([candidate("a")])));
+      await waitFor(() => expect(screen.getByTestId("queue").textContent).toBe("ready 1"));
+
+      view.rerender(<Shell queue={false} />);
+      now += 3_600_000;
+      view.rerender(<Shell queue />);
+      expect(screen.getByTestId("queue").textContent).toBe("loading 1");
+      await waitFor(() => expect(answers).toHaveLength(2));
+      await act(async () => answers[1]!(page([candidate("b"), candidate("a")])));
+      await waitFor(() => expect(screen.getByTestId("queue").textContent).toBe("ready 2"));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("is ready again once a later refresh succeeds after a failed one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      getStoreStatus.mockReset().mockResolvedValue({ postgres: true, revisions: false });
+      let offline = false;
+      storeLoadPage
+        .mockReset()
+        .mockImplementation(({ data }: { data: { c: string } }) =>
+          data.c !== "candidates"
+            ? Promise.resolve(page([]))
+            : offline
+              ? Promise.reject(new Error("offline"))
+              : Promise.resolve(page([candidate("a")])),
+        );
+      const view = render(<Shell queue />, { wrapper: ServicesProvider });
+      await waitFor(() => expect(screen.getByTestId("queue").textContent).toBe("ready 1"));
+      view.rerender(<Shell queue={false} />);
+      now += 3_600_000;
+      offline = true;
+      view.rerender(<Shell queue />);
+      await waitFor(() => expect(screen.getByTestId("queue").textContent).toBe("failed 1"));
+
+      offline = false;
+      await act(async () => void window.dispatchEvent(new Event("focus")));
+      await waitFor(() => expect(screen.getByTestId("queue").textContent).toBe("ready 1"));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
 function Shell({ queue }: { queue: boolean }) {
   const { attached } = useServices();
   return (

@@ -25,6 +25,12 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   protected store: DocumentStore | null = null;
   /** Revision of each document in `items`, as last read from or written to the store. */
   protected revs = new Map<string, number>();
+  /**
+   * The store's answer behind the cache, and the cache as it was made from it. The documents here are
+   * as they were read, whatever has been edited in `items` since, so a reload can use them again.
+   */
+  private read: { loaded: VersionedDoc<CollectionMap[C]>[]; items: CollectionMap[C][] } | null =
+    null;
   constructor(
     protected collection: C,
     protected items: CollectionMap[C][],
@@ -34,6 +40,10 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     return () => {
       this.fns.delete(fn);
     };
+  }
+  /** Whether anything on the page follows this collection. */
+  protected get followed() {
+    return this.fns.size > 0;
   }
   protected emit() {
     this.fns.forEach((f) => f());
@@ -98,6 +108,12 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     this.revs = new Map(loaded.map((entry) => [entry.doc.id, entry.rev]));
   }
 
+  private take(loaded: VersionedDoc<CollectionMap[C]>[]) {
+    this.adopt(loaded);
+    this.read = { loaded, items: this.items };
+    this.emit();
+  }
+
   async attach(store: DocumentStore) {
     // Load and seed before switching the pointer: a failed attach must leave the repository on
     // its previous store, never half-attached to one that cannot read or write it.
@@ -106,24 +122,34 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
       await store.seed(this.collection, this.items);
       this.store = store;
       this.revs = new Map(this.items.map((doc) => [doc.id, 0]));
+      this.read = null;
     } else {
-      this.adopt(loaded);
       this.store = store;
-      this.emit();
+      this.take(loaded);
     }
   }
 
   /**
    * Re-read this collection. A null load is left as-is so a missing collection is not reseeded
    * the way attach() would. `apply` runs after the read so a caller can drop a snapshot that
-   * went stale while the load was in flight.
+   * went stale while the load was in flight. A store that can tell reads only what changed, and when
+   * nothing did, neither here nor there, the cache is left alone and no page renders again.
    */
   async reload(apply: () => boolean = () => true) {
     if (!this.store) return;
-    const loaded = await this.store.load(this.collection);
+    const loaded = this.store.loadUpdated
+      ? await this.store.loadUpdated(
+          this.collection,
+          new Map(this.read?.loaded.map((entry) => [entry.doc.id, entry])),
+        )
+      : await this.store.load(this.collection);
     if (!loaded || !apply()) return;
-    this.adopt(loaded);
-    this.emit();
+    const read = this.read;
+    const same =
+      read?.items === this.items &&
+      read.loaded.length === loaded.length &&
+      read.loaded.every((entry, i) => entry === loaded[i]);
+    if (!same) this.take(loaded);
   }
 
   /**
