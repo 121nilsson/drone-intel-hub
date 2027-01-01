@@ -339,6 +339,23 @@ describe("media:junk", () => {
     expect(await takeBackJunkVersion(1)).toMatchObject({ withdrawn: false });
   });
 
+  it("does not hold a withdrawn version's mistakes against the one that acts again", async () => {
+    marked();
+    await run();
+    clock += 3600_000;
+    vi.setSystemTime(clock);
+    marked(2000, 60);
+    const open = Array.from({ length: 200 }, (_, i) => add(9000 + i, true));
+    await run();
+    expect(acting()).toBe(2);
+    clock += 3600_000;
+    vi.setSystemTime(clock);
+    for (const i of open) assets.set(i, { ...assets.get(i)!, ...reading("system_photo", at()) });
+    await takeBackJunkVersion(2);
+    expect((await run()).stopped).toBe(false);
+    expect(acting()).toBe(1);
+  });
+
   it("stops a version the reader proves wrong, and brings its pictures back", async () => {
     marked();
     const open = Array.from({ length: 200 }, (_, i) => add(9000 + i, true));

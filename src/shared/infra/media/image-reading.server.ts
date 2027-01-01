@@ -7,6 +7,8 @@ import {
   imageReadPrompt,
   readImageReply,
 } from "@/entities/media/image-reading";
+import { canonicalId } from "@/entities/drone/identity-group";
+import { underIds } from "@/entities/media/kind-check";
 import { imagesToRead, resemblanceCandidates } from "@/entities/media/reading-work";
 import type { MediaAsset } from "@/entities/media/types";
 import { visionCompletion, visionReaders } from "@/shared/infra/ai-proxy.server";
@@ -103,10 +105,15 @@ export async function runImageReading(
     const posts = dispatches.list();
     const wanted = new Set<string>();
     for (const d of posts) for (const m of d.media ?? []) if (m.asset) wanted.add(m.asset);
+    const byId = new Map(drones.list().map((d) => [d.id, d]));
+    const pageOf = (entry: string) => canonicalId(entry, byId);
     const records = new Map<string, MediaAsset>(
-      (await screensInForce(await media.getMany([...wanted]))).map((a) => [a.id, a]),
+      (await screensInForce(await media.getMany([...wanted]))).map((a) => [
+        a.id,
+        underIds(a, pageOf),
+      ]),
     );
-    const work = imagesToRead(posts, records, now).slice(0, max);
+    const work = imagesToRead(posts, records, now, pageOf).slice(0, max);
     const report: ImageReadingReport = { ...skipped("nothing to read"), ran: true };
     const catalogue = catalogueOf(drones);
     const pattern = buildCatalogPattern(catalogue);

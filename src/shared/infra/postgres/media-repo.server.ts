@@ -7,6 +7,7 @@ import type {
   ImageVerdict,
   MediaAsset,
   JunkScreen,
+  KindCheck,
   PeopleScreen,
 } from "@/entities/media/types";
 import type { ImageView } from "@/shared/contracts/image-library";
@@ -33,10 +34,11 @@ interface Row {
   mark: ImageMark | null;
   screen: PeopleScreen | null;
   junk: JunkScreen | null;
+  kind_check: KindCheck | null;
 }
 
 const COLUMNS = `id, mime, bytes, width, height, phash, thumb, stored_at, first_dispatch_id,
-  removed_at, removed_by, reading, read_attempts, verdicts, mark, screen, junk`;
+  removed_at, removed_by, reading, read_attempts, verdicts, mark, screen, junk, kind_check`;
 
 const someVerdicts = (v: Record<string, ImageVerdict> | null | undefined) =>
   v && Object.keys(v).length ? v : undefined;
@@ -60,6 +62,7 @@ const toAsset = (r: Row): MediaAsset => ({
   ...(r.mark ? { mark: r.mark } : {}),
   ...(r.screen ? { screen: r.screen } : {}),
   ...(r.junk ? { junk: r.junk } : {}),
+  ...(r.kind_check ? { kindCheck: r.kind_check } : {}),
 });
 
 /** The entries a picture has a thumb up for. */

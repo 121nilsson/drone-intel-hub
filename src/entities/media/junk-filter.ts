@@ -108,8 +108,8 @@ export const RECORD_LENGTH = 100;
 /**
  * Judges the filter, not one version: a new version comes with every 50 marks, which is sooner than
  * twenty pictures are decided, and a record that began again with each could never stop anything. So
- * it is the newest `RECORD_LENGTH` decided pictures, whichever version set them aside, since the
- * filter was last stopped or taken back.
+ * it is the newest `RECORD_LENGTH` decided pictures of the versions in `line` (`versionLine`: the acting
+ * one and those it came from), or of all.
  *
  * Counts only the sample (`isSample`), which is read at its ordinary place whatever the filter said,
  * and only readings that came after the answer. An analyst's answer outranks the reader's: a model
@@ -117,12 +117,12 @@ export const RECORD_LENGTH = 100;
  */
 export function junkRecord(
   pictures: readonly (Known & { id: string; junk?: JunkScreen | undefined })[],
-  since = "",
+  line?: ReadonlySet<number>,
 ): JunkRecord {
   const decided = pictures.flatMap((p) => {
     const { junk, reading } = p;
     if (!isSample(p.id) || !junk?.junk || !reading) return [];
-    if (junk.at < since || reading.at <= junk.at) return [];
+    if ((line && !line.has(junk.version)) || reading.at <= junk.at) return [];
     const said = junkLabel(p);
     if (said === undefined && SAYS_LITTLE.includes(reading.kind)) return [];
     return [{ at: reading.at, useful: said === undefined ? readAsUseful(p) : !said }];

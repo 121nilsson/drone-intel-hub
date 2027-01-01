@@ -12,6 +12,7 @@ import { CostPanel } from "./cost-panel";
 import { EntryKindPanel } from "./entry-kind-panel";
 import { IncidentReaderPanel } from "./incident-reader-panel";
 import { JunkFilterPanel } from "./junk-filter-panel";
+import { KindCheckPanel } from "./kind-check-panel";
 import { MediaPanel } from "./media-panel";
 import { ReplyItemsPanel } from "./reply-items-panel";
 import { SourceHealthPanel } from "./source-health-panel";
@@ -32,6 +33,7 @@ const BEFORE = [
   { id: "jobs", label: "Jobs" },
   { id: "incident-reading", label: "Incident reading" },
   { id: "junk-filter", label: "Junk filter" },
+  { id: "kind-check", label: "Kind check" },
   { id: "entry-kind", label: "What each entry is" },
   { id: "switches", label: "Switches" },
 ];
@@ -151,6 +153,7 @@ export function OperationsPage() {
       <JobStatusView id="jobs" status={jobs} />
       <IncidentReaderPanel id="incident-reading" />
       <JunkFilterPanel id="junk-filter" />
+      <KindCheckPanel id="kind-check" />
       <EntryKindPanel id="entry-kind" />
       <SwitchesPanel id="switches" />
       {!ceilingsFirst && <CeilingsPanel id="ceilings" />}

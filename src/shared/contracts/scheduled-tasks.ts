@@ -243,6 +243,14 @@ export const SCHEDULED_TASKS: readonly ScheduledTask[] = [
     switch: "people_filter",
   },
   {
+    name: "media:kind",
+    cron: "29 */3 * * *",
+    label: "Kind check",
+    every: "every third hour at :29",
+    does: "Tells from a picture's stored numbers what kind of thing it shows (a drone, an aircraft or missile, a ground system, a vessel, or no system) and lists it apart on the pages of systems of another kind, as the catalogue's domain and scope give it: an aircraft without a scope may show ground systems too, so its page keeps the tank until the scope is known. One set aside on every page it is on is read after the other pictures, except one in five, drawn by id. It does not say which system a picture shows. It learns from pictures where the image reader named an entry that the post is filed under, and from those a reader says show no system or an analyst marked as people or not relevant. 200 new answers train a new version, which acts only when it does well enough, and as well as the acting one, on pictures it has not learned from: those analysts judged on a system's page, and a fifth of those a reader named. Never where an analyst has judged the picture or the reader names that system, and a wreck, a part or something in flight, as the reader calls it, is not taken for no system. Its record is the newest 100 pictures it takes off a page, or would have, of which an analyst or the reader has said something since that version was trained: it stops when they prove more than one in ten to belong there, with room for the reader's own mistakes (6 %, so at 16 %). A screenshot, an infographic, or a photograph of a system nobody names proves nothing either way. At most 500 pictures are set aside per run. One ledger event per run that set a picture aside and per version, each with an undo. Off until it is switched on on the Operations page.",
+    switch: "picture_kind",
+  },
+  {
     name: "media:junk",
     cron: "52 * * * *",
     label: "Junk filter",

@@ -16,6 +16,8 @@ import {
   undoImageCopies,
   undoJunkFilterRun,
   undoJunkFilterVersion,
+  undoKindCheckRun,
+  undoKindCheckVersion,
   undoPeopleFilterRun,
   undoPeopleFilterVersion,
 } from "@/shared/infra/media/media.functions";
@@ -762,6 +764,28 @@ function One({ e, onReleased }: { e: AutonomyEvent; onReleased: () => void }) {
             run={() =>
               undoPeopleFilterVersion({
                 data: { version: Number(e.targetId.replace("people-filter:", "")) },
+              })
+            }
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "picture_kind_set_aside" && !e.reversedBy && (
+          <TakeBack
+            label="Bring back"
+            failed="Not brought back"
+            question="Bring back the pictures this run set aside? On those systems' pages they go back to where they were, which for a post that only mentions the system is apart, and the kind check leaves them alone there from then on."
+            taken="Brought back. The pictures are there when a page is next opened."
+            run={() => undoKindCheckRun({ data: { run: e.targetId } })}
+            onDone={onReleased}
+          />
+        )}
+        {e.action === "picture_kind_version_adopted" && !e.reversedBy && (
+          <TakeBack
+            question="Take this version of the kind check out of use? The version it replaced acts again; when there is none, no picture is set aside for its kind until a better one is trained."
+            taken="Taken out of use."
+            run={() =>
+              undoKindCheckVersion({
+                data: { version: Number(e.targetId.replace("picture-kind:", "")) },
               })
             }
             onDone={onReleased}

@@ -10,6 +10,7 @@ import {
   type ImageVerdict,
   type MediaAsset,
 } from "./types";
+import { joinKindChecks } from "./kind-check";
 import { samePhoto } from "./phash";
 
 /** The pictures of a post the app holds its own copy of. */
@@ -162,6 +163,7 @@ export function groupRecord(
   const mark = all
     .flatMap((a) => a.mark ?? [])
     .reduce<ImageMark | undefined>((best, m) => (best && best.at >= m.at ? best : m), undefined);
+  const kindCheck = joinKindChecks(all.flatMap((a) => a.kindCheck ?? []));
   const verdicts: Record<string, ImageVerdict> = {};
   for (const a of all)
     for (const [id, v] of Object.entries(a.verdicts ?? {}))
@@ -171,6 +173,7 @@ export function groupRecord(
     ...(reading ? { reading: { ...reading, graphic: all.some((a) => a.reading?.graphic) } } : {}),
     ...(Object.keys(verdicts).length ? { verdicts } : {}),
     ...(mark ? { mark } : {}),
+    ...(kindCheck ? { kindCheck } : {}),
   };
 }
 

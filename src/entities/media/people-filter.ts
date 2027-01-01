@@ -172,13 +172,13 @@ const PHOTOS_AT_ONCE = 200;
  * looked for in `records`, every picture ever stored, whatever is known about it: records are never
  * deleted and new ones are newer, so a picture keeps its side for good.
  */
-export async function splitPictures(
-  all: readonly LabelledPicture[],
+export async function splitPictures<T extends StoredPicture>(
+  all: readonly T[],
   records: readonly StoredPicture[],
   breathe: Breathe,
 ): Promise<{
-  train: LabelledPicture[];
-  heldOut: LabelledPicture[];
+  train: T[];
+  heldOut: T[];
   /** The photograph each picture is a copy of, by the name of its oldest copy. */
   photoOf: Map<string, string>;
 }> {
@@ -194,8 +194,8 @@ export async function splitPictures(
     if (hash && !first) firsts.push({ id: p.id, hash });
     photoOf.set(p.id, first?.id ?? p.id);
   }
-  const train: LabelledPicture[] = [];
-  const heldOut: LabelledPicture[] = [];
+  const train: T[] = [];
+  const heldOut: T[] = [];
   for (const p of all)
     (parseInt(photoOf.get(p.id)!.slice(0, 8), 16) % HELD_OUT_EVERY === 0 ? heldOut : train).push(p);
   return { train, heldOut, photoOf };
@@ -368,6 +368,18 @@ export const FINDS_PER_EXTRA_WRONG = 3;
  */
 export const MAX_TRADED_WRONG = AIMED_FALSE_RATE;
 
+/** The three limits above, for a filter that has others. */
+export interface FilterLimits {
+  wrong: number;
+  traded: number;
+  caught: number;
+}
+const PEOPLE_LIMITS: FilterLimits = {
+  wrong: MAX_HELD_OUT_WRONG,
+  traded: MAX_TRADED_WRONG,
+  caught: MIN_HELD_OUT_CAUGHT,
+};
+
 /**
  * Whether a new version may replace the acting one, on the same held-out pictures: it finds at least
  * as many and gets no more wrong, or what it gets wrong beyond that is paid for in finds. A version
@@ -377,6 +389,7 @@ export function mayReplace(
   candidate: HeldOutResult,
   rival: { result: HeldOutResult; stopped: boolean } | null,
   words: FilterWords = PEOPLE_WORDS,
+  limits: FilterLimits = PEOPLE_LIMITS,
 ): { ok: boolean; reason: string } {
   const says = (r: HeldOutResult) =>
     `finds ${r.caught} of ${r.people} pictures ${words.found} and calls ${r.wrong} of ${r.others} other pictures ${words.called}`;
@@ -385,9 +398,9 @@ export function mayReplace(
       ok: false,
       reason: `too few held-out pictures to tell: ${candidate.people} ${words.found} and ${candidate.others} others`,
     };
-  if (candidate.wrong / candidate.others > MAX_HELD_OUT_WRONG)
+  if (candidate.wrong / candidate.others > limits.wrong)
     return { ok: false, reason: `too many mistakes: ${says(candidate)}` };
-  if (candidate.caught / candidate.people < MIN_HELD_OUT_CAUGHT)
+  if (candidate.caught / candidate.people < limits.caught)
     return { ok: false, reason: `finds too little: ${says(candidate)}` };
   if (!rival) return { ok: true, reason: `${says(candidate)}; no version was acting` };
   const { result, stopped } = rival;
@@ -396,7 +409,7 @@ export function mayReplace(
   const paidFor =
     extraWrong === 0 ||
     (!stopped &&
-      candidate.wrong / candidate.others <= MAX_TRADED_WRONG &&
+      candidate.wrong / candidate.others <= limits.traded &&
       candidate.caught - result.caught >= extraWrong * FINDS_PER_EXTRA_WRONG);
   const notWorse = candidate.caught >= result.caught && paidFor;
   const better = candidate.wrong < result.wrong || candidate.caught > result.caught;
@@ -405,6 +418,27 @@ export function mayReplace(
 
 // ---------------------------------------------------------------------------------------------
 // Judging the acting version on what came in after it
+
+/**
+ * The versions whose answers a filter's record counts: the acting one and those it came from, each
+ * replacing the last. A stop begins the line again. Going back to the version before takes the
+ * withdrawn one out of it, so its mistakes are not held against the one that acts again, which keeps
+ * its own. `versions` are the newest; a line longer than they reach is cut there.
+ */
+export function versionLine<V extends { version: number; state: string; replaces: number | null }>(
+  versions: readonly V[],
+): V[] {
+  const byNumber = new Map(versions.map((v) => [v.version, v]));
+  const line: V[] = [];
+  let at = versions.find((v) => v.state === "acting");
+  while (at && !line.includes(at)) {
+    line.push(at);
+    at = at.replaces === null ? undefined : byNumber.get(at.replaces);
+  }
+  return line;
+}
+/** Versions `versionLine` is given: a hundred decided pictures never go back further. */
+export const VERSIONS_BACK = 200;
 
 /** The share of set-aside pictures that may turn out to be something else. */
 export const SET_ASIDE_ERROR_BUDGET = 0.1;

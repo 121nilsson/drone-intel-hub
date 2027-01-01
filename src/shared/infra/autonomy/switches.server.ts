@@ -329,6 +329,13 @@ export const AUTONOMY_SWITCHES = {
     description:
       "Lets two readers from different model families say what an entry without a scope is: unmanned, counter-UAS, another product, or no system at all. A reader counts for an answer only while its errors with that answer, on names whose kind Wikidata gives, are proven under 10 %. Both must agree, each quoting a report that is filed under the entry and names it. A scope is then set, or the entry is retired when it has no figure that counts and no protection; at most 20 scopes and 3 retirements a run, starting at 1. Taken back when a reader is wrong with that answer on more than 10 % of at least 20 known names, or a quoted report is gone. An analyst's scope or restore is final. Every decision is written to the ledger. Off until it is switched on here; off reads nothing and leaves what was decided.",
   },
+  picture_kind: {
+    env: "PICTURE_KIND",
+    default: false,
+    button: true,
+    description:
+      "Tells from a picture whether it shows a drone, an aircraft or missile, a ground system, a vessel or no system, and lists it apart on the pages of systems of another kind: the tank on the page of an unmanned aircraft. An aircraft whose scope the catalogue does not know yet keeps its tanks, since many are fired from a vehicle, and loses ships and pictures without a system. Nothing is deleted, and it stays on its other pages; one set aside on every page it is on is read after the others by the image reader, except one in five. A thumb or a mark, or the image reader naming the system, outranks it at once, and so does a reader that saw something in flight, a wreck or a part where it sees no system. It learns from pictures whose system the image reader named in a post filed under it, and acts only after finding enough of what analysts took off systems' pages, which it has not learned from. It stops when more than one in ten of what it takes off a page is proven to belong there, by what analysts and the image reader say that it had not learned from, with room for the reader's own mistakes. At most 500 pictures per run.",
+  },
   junk_filter: {
     env: "JUNK_FILTER",
     default: false,

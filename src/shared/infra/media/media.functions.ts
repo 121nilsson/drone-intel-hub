@@ -1,4 +1,5 @@
 import type { JunkFilterReport } from "@/shared/contracts/junk-filter-report";
+import type { KindCheckReport } from "@/shared/contracts/kind-check-report";
 import { createServerFn } from "@tanstack/react-start";
 import {
   IMAGE_MARK_VALUES,
@@ -141,16 +142,20 @@ export const reinstatePeopleFilterVersion = createServerFn({ method: "POST" })
     return await reinstateVersion(data.version);
   });
 
-const checkJunkRun = (d: unknown): { run: string } => {
+const checkRunOf = (filter: "junk" | "kind") => (d: unknown) => {
   const run = (d as { run?: unknown } | null)?.run;
-  if (typeof run !== "string" || !/^junk:[\d:.TZ-]{20,30}$/.test(run))
-    throw new Error("run must be a run of the junk filter");
+  if (
+    typeof run !== "string" ||
+    !run.startsWith(`${filter}:`) ||
+    !/^\w+:[\d:.TZ-]{20,30}$/.test(run)
+  )
+    throw new Error(`run must be a run of the ${filter} ${filter === "junk" ? "filter" : "check"}`);
   return { run };
 };
 
 /** The owner brings back what one run of the junk filter set aside, from its Ledger row. */
 export const undoJunkFilterRun = createServerFn({ method: "POST" })
-  .validator(checkJunkRun)
+  .validator(checkRunOf("junk"))
   .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
     const { takeBackJunkRun } = await import("./junk-filter.server");
     return await takeBackJunkRun(data.run);
@@ -163,6 +168,30 @@ export const undoJunkFilterVersion = createServerFn({ method: "POST" })
     const { takeBackJunkVersion } = await import("./junk-filter.server");
     return await takeBackJunkVersion(data.version);
   });
+
+/** The owner brings back what one run of the kind check set aside, from its Ledger row. */
+export const undoKindCheckRun = createServerFn({ method: "POST" })
+  .validator(checkRunOf("kind"))
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackKindRun } = await import("./kind-check.server");
+    return await takeBackKindRun(data.run);
+  });
+
+/** The owner takes the acting version of the kind check out of use; the previous one acts again. */
+export const undoKindCheckVersion = createServerFn({ method: "POST" })
+  .validator(checkVersion)
+  .handler(async ({ data }): Promise<{ withdrawn: boolean; reason: string }> => {
+    const { takeBackKindVersion } = await import("./kind-check.server");
+    return await takeBackKindVersion(data.version);
+  });
+
+/** How the kind check is doing. */
+export const fetchKindCheck = createServerFn({ method: "GET" }).handler(
+  async (): Promise<KindCheckReport> => {
+    const { kindCheckReport } = await import("./kind-check.server");
+    return await kindCheckReport();
+  },
+);
 
 /** How the junk filter is doing. */
 export const fetchJunkFilter = createServerFn({ method: "GET" }).handler(
