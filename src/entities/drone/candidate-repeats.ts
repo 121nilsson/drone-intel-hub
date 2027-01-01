@@ -37,11 +37,26 @@ export function repeatedCandidates(
   candidates: readonly Candidate[],
   current: ReadonlySet<string> = new Set(),
 ): Candidate[] {
-  const latest = new Map<string, Candidate>();
-  const key = (c: Candidate) => `${postKey(c)}|${systemKey(c)}`;
+  // Only candidates that share outlet and system can be repeats. Reading every post's text to
+  // compare them took 2.8 s over 28,464 candidates, and held the server for as long.
+  const near = new Map<string, Candidate[]>();
   for (const c of candidates) {
-    const prev = latest.get(key(c));
-    if (!prev || (c.createdAt ?? "") > (prev.createdAt ?? "")) latest.set(key(c), c);
+    const key = `${c.source}|${systemKey(c)}`;
+    const group = near.get(key);
+    if (group) group.push(c);
+    else near.set(key, [c]);
   }
-  return candidates.filter((c) => latest.get(key(c)) !== c && !keepsItsPlace(c, current));
+  const replaced = new Set<Candidate>();
+  for (const group of near.values()) {
+    if (group.length < 2) continue;
+    const latest = new Map<string, Candidate>();
+    for (const c of group) {
+      const post = postKey(c);
+      const prev = latest.get(post);
+      const newer = !prev || (c.createdAt ?? "") > (prev.createdAt ?? "");
+      if (newer) latest.set(post, c);
+      if (prev) replaced.add(newer ? prev : c);
+    }
+  }
+  return candidates.filter((c) => replaced.has(c) && !keepsItsPlace(c, current));
 }

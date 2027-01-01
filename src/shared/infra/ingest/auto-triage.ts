@@ -241,8 +241,10 @@ export async function autoTriage(
     : undefined;
   const pending = () => d.candidates.list().filter((c) => c.status === "pending");
   const resolveAuto = (c: Candidate) => d.candidates.update(c.id, { resolvedBy: "auto" });
-  const targetOf = (c: Candidate) =>
-    catalogueOf(d.drones).find((x) => x.id === canonicalIdOf(d.drones, c.extraction.matchId!));
+  const targetOf = (c: Candidate) => {
+    const id = canonicalIdOf(d.drones, c.extraction.matchId!);
+    return catalogueOf(d.drones).find((x) => x.id === id);
+  };
 
   /** Takes the match off and says why, so the name is read as a new one from now on. */
   const release = (c: Candidate, note: string, mark: Partial<Candidate>) => {

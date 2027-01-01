@@ -47,6 +47,7 @@ import type {
   ProcurementRepository,
 } from "@/shared/contracts/repository";
 import { catalogueOf } from "@/shared/infra/catalog-view";
+import { atOnce } from "@/shared/infra/event-loop";
 import { restoreLostFigures, type RestoredFigure } from "./reread-restore";
 
 /**
@@ -119,7 +120,17 @@ export const MAX_ORIGIN_FILLS_PER_RUN = 10;
 
 const amountKey = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 
-export function repairCatalog(
+/** Brings stored entries up to the reading rules in one go: for a preview, a script or a test. */
+export const repairCatalog = (...args: Parameters<typeof repairSteps>): CatalogRepairReport =>
+  atOnce(repairSteps(...args));
+
+/**
+ * The same, with pauses so the server answers in between (event-loop.ts). It pauses only while it
+ * looks for the entries to repair, which is nearly all of the time, and never once it has written: a
+ * write that loses to another writer reloads the whole cache, also over this run's own writes that
+ * are still queued. The caller flushes the repositories first, for the same reason.
+ */
+export function* repairSteps(
   drones: DroneRepository,
   procurements: ProcurementRepository,
   opts: {
@@ -161,7 +172,7 @@ export function repairCatalog(
      */
     reread?: { posts: readonly RawDispatch[]; held?: ReadonlySet<string> };
   } = {},
-): CatalogRepairReport {
+): Generator<void, CatalogRepairReport> {
   const apply = opts.apply !== false;
   let fillsLeft = opts.maxOriginFills ?? Infinity;
   const at = new Date(opts.now ?? Date.now()).toISOString();
@@ -312,8 +323,19 @@ export function repairCatalog(
       : r.changes;
     return { ...r, changes, drone: added && !r.changes.length ? seeded : r.drone };
   };
+  const looked = new Map<Drone, ReturnType<typeof repairOne>>();
+  const mayFill = fillsLeft > 0;
   for (const drone of drones.list()) {
-    const r = repairOne(drone);
+    yield;
+    looked.set(drone, repairOne(drone));
+  }
+  // No pause from here on, so what was found is used and not worked out again. Only the origin of an
+  // entry depends on the ones before it: the fills can have run out.
+  for (const drone of drones.list()) {
+    const found = looked.get(drone);
+    const holds =
+      found && (fillsLeft > 0 === mayFill || !found.changes.some((c) => c.kind === "origin"));
+    const r = holds ? found : repairOne(drone, drone !== stored.get(drone.id));
     if (!r.changes.length || waits(drone.id)) continue;
     changed.add(drone.id);
     for (const c of r.changes) rep.entries.push({ droneId: drone.id, name: drone.name, ...c });

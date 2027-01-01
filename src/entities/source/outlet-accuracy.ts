@@ -137,8 +137,20 @@ export function outletAccuracy(
   drones: Iterable<Drone>,
   opts: ConsensusOptions = {},
 ): Map<string, OutletAccuracy> {
+  const steps = accuracySteps(drones, opts);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same, one step per entry, so a server can answer in between. */
+export function* accuracySteps(
+  drones: Iterable<Drone>,
+  opts: ConsensusOptions = {},
+): Generator<void, Map<string, OutletAccuracy>> {
   const tally = new Map<string, OutletAccuracy>();
   for (const drone of drones) {
+    yield;
     if (drone.mergedInto) continue;
     for (const spec of drone.specs) {
       judgeSpec(spec, opts, (claim, verdict) => {
@@ -189,17 +201,17 @@ export function kindsByOutlet(sources: Iterable<MonitoredSource>): Map<string, S
 
 /**
  * What the triage weight (outlet-record.ts) takes besides the archive: each outlet's accuracy
- * standing and its source's kind. Built once per sync from the catalogue and the sources.
+ * standing and its source's kind. Built once per sync from the catalogue and the sources, in steps.
  */
-export function weightInputs(
+export function* weightSteps(
   drones: Iterable<Drone>,
   sources: Iterable<MonitoredSource>,
   dispatches: Iterable<RawDispatch>,
-): WeightInputs {
+): Generator<void, WeightInputs> {
   const publishedAt = new Map<string, string>();
   for (const d of dispatches) if (d.publishedAt) publishedAt.set(d.id, d.publishedAt);
   return {
-    accuracy: accuracyStandings(outletAccuracy(drones, { publishedAt })),
+    accuracy: accuracyStandings(yield* accuracySteps(drones, { publishedAt })),
     kinds: kindsByOutlet(sources),
   };
 }

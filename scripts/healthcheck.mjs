@@ -10,6 +10,10 @@
 //
 // Needs `init: true` in compose, so the server is not PID 1 (the kernel ignores signals to PID 1
 // that it installs no handler for, SIGKILL included).
+//
+// What this script prints goes to Docker's health record, which keeps five checks and is gone with the
+// container. So a missed answer and the kill are also written to the server's own stderr, where
+// `docker logs` shows them beside the job that held the server.
 
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -58,6 +62,29 @@ function findServer() {
   return null;
 }
 
+/**
+ * The line for the server's own log after a check without an answer. Pure.
+ * @param {{ misses: number, kill: boolean }} d what `decide` said
+ * @param {{ pid: number, ageMs: number }} server
+ */
+export function logLine(d, server) {
+  if (d.kill)
+    return `[healthcheck] no answer from /health ${MISSES_TO_RESTART} times in a row; killing the server (pid ${server.pid}) so Docker restarts it`;
+  const young = server.ageMs < GRACE_MS ? ", too young to be restarted" : "";
+  return `[healthcheck] no answer from /health (${d.misses} in a row, ${MISSES_TO_RESTART} restarts the server${young})`;
+}
+
+/** Best effort: a log that cannot be written must not stop the restart, nor hold it up. */
+function writeToServerLog(pid, line) {
+  try {
+    const fd = fs.openSync(`/proc/${pid}/fd/2`, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
+    fs.writeSync(fd, `${line}\n`);
+    fs.closeSync(fd);
+  } catch (e) {
+    console.error(`[healthcheck] could not write to the server's log: ${e?.message ?? e}`);
+  }
+}
+
 async function main() {
   const port = process.env.PORT || "3010";
   let answered = false;
@@ -81,11 +108,13 @@ async function main() {
   const server = answered ? null : findServer();
   const d = decide({ answered, ok, misses, serverAgeMs: server?.ageMs ?? null });
   fs.writeFileSync(STATE, String(d.misses));
-  if (d.kill && server) {
-    console.error(
-      `[healthcheck] no answer ${MISSES_TO_RESTART} times in a row; killing the server (pid ${server.pid}) so Docker restarts it`,
-    );
-    process.kill(server.pid, "SIGKILL");
+  if (server) {
+    const line = logLine(d, server);
+    writeToServerLog(server.pid, line);
+    if (d.kill) {
+      console.error(line);
+      process.kill(server.pid, "SIGKILL");
+    }
   }
   process.exit(d.exitCode);
 }

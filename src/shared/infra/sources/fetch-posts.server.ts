@@ -17,7 +17,8 @@ import { secondAdjudicator } from "@/shared/infra/ingest/second-adjudicator.serv
 import type { RecallRepo } from "@/shared/contracts/recall-repo";
 import { evidencePhotos } from "@/entities/media/types";
 import { outletWeights } from "@/entities/source/outlet-record";
-import { weightInputs } from "@/entities/source/outlet-accuracy";
+import { weightSteps } from "@/entities/source/outlet-accuracy";
+import { inSteps } from "@/shared/infra/event-loop";
 import { adjudicateContradictions } from "@/shared/infra/ingest/contradictions";
 import { autoCorrect } from "@/shared/infra/ingest/auto-correct";
 import {
@@ -39,7 +40,7 @@ import {
 } from "@/shared/infra/ingest/expire-irrelevant";
 import { refreshLearnedHints } from "@/shared/infra/ingest/relevance-hints.server";
 import { originFillReason } from "@/entities/drone/origin-audit";
-import { MAX_ORIGIN_FILLS_PER_RUN, repairCatalog } from "@/shared/infra/ingest/repair-catalog";
+import { MAX_ORIGIN_FILLS_PER_RUN, repairSteps } from "@/shared/infra/ingest/repair-catalog";
 import { loadIndependence } from "@/shared/infra/identity/independence.server";
 import { originEvidence } from "@/shared/infra/identity/origin-evidence";
 import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
@@ -93,6 +94,8 @@ import { readHeldSet } from "@/shared/infra/evaluation/verifier-path-brake.serve
 /** AI time per run. Under the 10-minute cron period so a run never overlaps the next tick. */
 const AI_WINDOW_MS = 8 * 60_000;
 const CALLS_PER_DISPATCH = 1.5;
+/** How long a calculation over the whole catalogue may hold the server before it lets others in. */
+const STEP_MS = 25;
 /** How many dispatches one run may lease, also when pacing is off and only the deadline binds. */
 const MAX_BATCH = 400;
 /**
@@ -516,7 +519,7 @@ export async function fetchAllSources(
       // (the source's kind) scale it inside the same window (outlet-record.ts).
       outletWeights: outletWeights(
         dispatches.list(),
-        weightInputs(drones.list(), sources.list(), dispatches.list()),
+        await inSteps(weightSteps(drones.list(), sources.list(), dispatches.list()), STEP_MS),
       ),
       ...(modelAvailable
         ? { adjudicate: openAICompatibleAdjudicator(cfg, chatCompletionOnce) }
@@ -540,7 +543,7 @@ export async function fetchAllSources(
       // Loaded every run: which way it moves a majority cannot be told without it, since it can
       // shrink either side.
       const independence = await loadIndependence(store);
-      const repaired = repairCatalog(drones, procurements, {
+      const repairing = repairSteps(drones, procurements, {
         apply: mode === "on",
         terms: taxonomies.terms(),
         dispatches,
@@ -576,6 +579,11 @@ export async function fetchAllSources(
             }
           : {}),
       });
+      // Nothing of ours is on its way to the store while the repair looks through the catalogue.
+      await Promise.all([drones.flush(), candidates.flush(), procurements.flush()]);
+      // A write that lost to another writer above may have left older copies of entries in the cache.
+      await drones.reload();
+      const repaired = await inSteps(repairing, STEP_MS);
       // Each origin the repair filled and wrote is a decision taken alone: one ledger event, the
       // marker on the entry says what it rested on and what was there before.
       for (const fill of repaired.originFills)
