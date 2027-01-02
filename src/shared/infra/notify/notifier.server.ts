@@ -8,6 +8,7 @@ import {
 import {
   notableAlerts,
   notableRecords,
+  unreadSources,
   type NotableEvent,
   type NotableInput,
   type NotableItem,
@@ -26,8 +27,8 @@ import { postWebhook, type WebhookPayload, type WebhookResult } from "./webhook.
 
 /**
  * The hourly notifier: tells the operator's webhook what needs a person (each alert once, again at
- * most once a day while it stands, "resolved" when it clears) and, once a day after 06:00 UTC, what
- * the system decided. What was sent is a `notification_sent` ledger event, read back on every run,
+ * most once a day while it stands, "resolved" when it clears, which a source that cannot be read does
+ * not show) and, once a day after 06:00 UTC, what the system decided. What was sent is a `notification_sent` ledger event, read back on every run,
  * so a restart sends nothing twice. A send that fails records nothing and is tried again next run.
  * Nothing here changes the catalogue.
  */
@@ -158,7 +159,8 @@ export async function runNotify(deps: NotifyDeps = defaultNotifyDeps()): Promise
   const input = await deps.readInput(now);
   const standing = notableAlerts(input);
   const sent = await deps.readSent();
-  const plan = planNotifications(standing, sent, now);
+  const unread = unreadSources(input);
+  const plan = planNotifications(standing, sent, now, unread);
   const result: NotifyResult = {
     ran: true,
     reason: "",
@@ -201,6 +203,7 @@ export async function runNotify(deps: NotifyDeps = defaultNotifyDeps()): Promise
       now,
       (k) => k.replace(/_/g, " "),
       new Set(Object.keys(WITHDRAWAL_TABLE)),
+      unread,
     );
     const r = await post({
       text: digest.text,
@@ -228,6 +231,7 @@ export async function runNotify(deps: NotifyDeps = defaultNotifyDeps()): Promise
     result.digestSent ? "digest sent" : plan.digest ? "digest not sent" : "no digest due",
     `${standing.length} standing`,
   ];
+  if (unread.length) parts.push(`could not read ${unread.map((u) => u.what).join(", ")}`);
   if (result.failed.length) parts.push(`failed, will retry: ${result.failed.join("; ")}`);
   result.reason = parts.join(", ");
   return result;

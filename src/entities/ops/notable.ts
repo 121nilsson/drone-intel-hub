@@ -62,6 +62,27 @@ export interface CeilingUse {
   resets?: string;
 }
 
+/**
+ * A reading that failed: what it was, and how the keys of the alerts it can raise begin. Such an alert
+ * is unknown, which is not the same as cleared.
+ */
+export interface UnreadSource {
+  what: string;
+  alerts: readonly string[];
+}
+
+/** How the keys of the alerts begin, by the field of the input they are raised from. */
+export const ALERTS_FROM = {
+  jobs: ["alert:job-"],
+  paused: ["alert:loop-paused:"],
+  ceilings: ["alert:ceiling:"],
+  providerOutage: ["alert:provider-outage"],
+  backups: ["alert:backup-"],
+  budgets: ["alert:ai-budget:"],
+  rereadHold: ["alert:reread-held:"],
+  collectionStall: ["alert:collection-stalled"],
+} as const satisfies Partial<Record<keyof NotableInput, readonly string[]>>;
+
 export interface NotableInput {
   budgets?: readonly (BudgetStatus | { account: string; provider: string; error: string })[];
   now: Date;
@@ -84,6 +105,29 @@ export interface NotableInput {
    * read (the job log returns the newest 20 a task), so a long stall began earlier than it says.
    */
   collectionStall?: { since: string; summary: string };
+  /** The readings that failed, whose fields above are empty for that reason only. */
+  unread?: readonly UnreadSource[];
+}
+
+/**
+ * Everything that could not be read, a single provider's budget too: that one comes back as a row with
+ * an error, which is an alert of its own and hides whether its quota is still spent.
+ */
+export function unreadSources(input: NotableInput): UnreadSource[] {
+  const budgets = (input.budgets ?? []).flatMap((row): UnreadSource[] =>
+    "error" in row
+      ? [
+          {
+            what: `the budget of ${row.provider}`,
+            alerts: [
+              `alert:ai-budget:account:${row.account}:`,
+              `alert:ai-budget:provider:${row.provider}:`,
+            ],
+          },
+        ]
+      : [],
+  );
+  return [...(input.unread ?? []), ...budgets];
 }
 
 export type NotableClass = "alert" | "record";

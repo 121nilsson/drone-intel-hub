@@ -1,9 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/shared/infra/server-services.server", () => ({ serverServices: () => ({}) }));
+// A database that is configured and answers nothing: every store is missing, so every read fails.
+vi.mock("@/shared/infra/server-services.server", () => ({
+  serverServices: () => ({ backend: { capabilities: { sql: true } } }),
+}));
 
-import { notableAlerts, type JobHealth, type NotableInput } from "@/entities/ops/notable";
+import {
+  ALERTS_FROM,
+  notableAlerts,
+  type JobHealth,
+  type NotableInput,
+} from "@/entities/ops/notable";
 import type { SentRecord } from "@/entities/ops/notify-plan";
+import { readNotableInput } from "@/shared/infra/notify/notable.server";
 import { runNotify, type NotifyDeps } from "@/shared/infra/notify/notifier.server";
 import { checkWebhookUrl, postWebhook } from "@/shared/infra/notify/webhook.server";
 
@@ -34,6 +43,8 @@ function world(
     jobs: o.jobs ?? [failing],
     hour: o.hour ?? 5,
     on: o.on ?? true,
+    /** What the run reads besides the jobs, or in their place. */
+    input: {} as Partial<NotableInput>,
   };
   const fetchImpl = vi.fn(async (_u: unknown, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body)));
@@ -53,6 +64,7 @@ function world(
       jobs: state.jobs,
       paused: [],
       ceilings: [],
+      ...state.input,
     }),
     readSent: async () => [...sent],
     readDecisions: async () => [
@@ -148,6 +160,88 @@ describe("the notifier", () => {
     expect(
       notableAlerts({ now: new Date(), events: [], jobs: [failing], paused: [], ceilings: [] }),
     ).toHaveLength(1);
+  });
+});
+
+describe("a read that fails", () => {
+  const NO_JOB_LOG: Partial<NotableInput> = {
+    jobs: [],
+    unread: [{ what: "the job log", alerts: ALERTS_FROM.jobs }],
+  };
+
+  it("resolves nothing it would have shown, and forgets nothing", async () => {
+    const w = world();
+    await runNotify(w.deps);
+    w.state.input = NO_JOB_LOG;
+    const r = await runNotify(w.deps);
+    expect(r).toMatchObject({ alertsSent: 0, resolvedSent: 0 });
+    expect(r.reason).toContain("could not read the job log");
+    // It reads again and the alert still stands: it was told an hour ago, so nothing is sent.
+    w.state.input = {};
+    await runNotify(w.deps);
+    expect(w.fetchImpl).toHaveBeenCalledTimes(1);
+    w.state.jobs = [];
+    expect((await runNotify(w.deps)).resolvedSent).toBe(1);
+  });
+
+  it("still sends and resolves what the other reads show", async () => {
+    const w = world();
+    w.state.input = { paused: [{ category: "merges", reason: "r" }] };
+    await runNotify(w.deps);
+    w.state.input = {
+      ...NO_JOB_LOG,
+      ceilings: [{ name: "Reader", used: 1, ceiling: 1, unit: "tokens" }],
+    };
+    expect(await runNotify(w.deps)).toMatchObject({ alertsSent: 1, resolvedSent: 1 });
+    expect(w.bodies[1]!.text).toContain("Resolved: Loop paused: merges");
+    expect(w.bodies[1]!.text).not.toContain("Job failing");
+  });
+
+  it("is named in the digest, which does not say that no alert stands", async () => {
+    const w = world({ hour: 6 });
+    w.state.input = NO_JOB_LOG;
+    await runNotify(w.deps);
+    expect(w.bodies[0]!.text).not.toContain("No alerts standing");
+    expect(w.bodies[0]!.text).toContain("No alert stands among what could be read.");
+    expect(w.bodies[0]!.text).toContain("Could not be read: the job log.");
+  });
+
+  it("leaves the digest as it was when all was read", async () => {
+    const w = world({ hour: 6, jobs: [] });
+    await runNotify(w.deps);
+    expect(w.bodies[0]!.text).toMatch(/No alerts standing\.$/);
+  });
+
+  it("does not take a provider's quota for restored when its budget cannot be read", async () => {
+    const at = "2026-12-12T04:02:00Z";
+    const spent = (key: string): SentRecord => ({ key, kind: "alert", at, title: key });
+    const w = world({
+      jobs: [],
+      sent: [
+        spent("alert:ai-budget:account:acc:output"),
+        spent("alert:ai-budget:provider:deep:input"),
+        spent("alert:ai-budget:provider:other:input"),
+      ],
+    });
+    w.state.input = {
+      budgets: [{ account: "acc", provider: "deep", error: "Budget storage unavailable" }],
+    };
+    expect(await runNotify(w.deps)).toMatchObject({ alertsSent: 1, resolvedSent: 1 });
+    expect(w.bodies[0]!.text).toContain("Resolved: alert:ai-budget:provider:other:input");
+  });
+
+  it("resolves nothing at all when no store answers", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sent = Object.values(ALERTS_FROM)
+      .flat()
+      .map((key): SentRecord => ({ key, kind: "alert", at: "2026-12-12T04:02:00Z" }));
+    const w = world({ hour: 6, sent });
+    w.deps.readInput = readNotableInput;
+    const r = await runNotify(w.deps);
+    log.mockRestore();
+    expect(r).toMatchObject({ alertsSent: 0, resolvedSent: 0, digestSent: true });
+    for (const what of ["the ledger's decisions", "the ceilings", "the backup runs"])
+      expect(w.bodies[0]!.text).toContain(what);
   });
 });
 
