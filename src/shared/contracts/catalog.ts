@@ -38,6 +38,13 @@ export interface RemoveDroneReport {
  * implementation in `src/shared/infra/catalog-operations.ts` decides that, and the
  * composition root binds them to the live repositories.
  */
+/** What a change to an attribute over the whole catalogue came to, in stored entries. */
+export interface SpecKeyChange {
+  changed: number;
+  /** Entries the change could not be stored on. Doing it again tries only these. */
+  failed: number;
+}
+
 export interface CatalogMutations {
   /**
    * Merge `mergeId` into `keepId` as a redirect: the merged entry keeps its own document and
@@ -202,6 +209,13 @@ export interface CatalogMutations {
    * the system's. Returns how many entries were restored.
    */
   withdrawSpecKey(key: string): { restored: number };
+  /** Show an attribute under another label on every entry that holds the key. */
+  renameSpecKey(key: string, label: string): Promise<SpecKeyChange>;
+  /**
+   * Take an attribute and its claims off every entry that holds the key. Nothing keeps a copy, so it
+   * cannot be undone.
+   */
+  dropSpecKey(key: string): Promise<SpecKeyChange>;
   /** Take an alias move back out: the filed copy leaves the target, the source verdict clears. */
   undoMoveAlias(sourceDroneId: string, claimId: string): Drone | undefined;
   /**

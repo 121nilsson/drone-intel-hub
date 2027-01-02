@@ -212,9 +212,7 @@ export function SpecsPage() {
             rowKey={(m) => m.semantic}
             tableFrom="5xl"
             cardLayout="grid"
-            below={(m) =>
-              open === m.semantic ? <MeasureKeys keys={m.keys} drones={drones} /> : null
-            }
+            below={(m) => (open === m.semantic ? <MeasureKeys keys={m.keys} /> : null)}
           />
         )}
       </Panel>
