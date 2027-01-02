@@ -2,6 +2,7 @@ import { budgetSummary } from "../ai-budget.server";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import { WITHDRAWAL_OF, type AutonomyEventKind } from "@/shared/contracts/verification";
 import {
+  ALERTS_FROM,
   notableAlerts,
   notableItems,
   recordKinds,
@@ -10,6 +11,7 @@ import {
   type NotableInput,
   type NotableItem,
   type PausedLoop,
+  type UnreadSource,
 } from "@/entities/ops/notable";
 import { cronPeriodMs } from "@/shared/contracts/catch-up";
 import { readCeilings } from "@/shared/infra/autonomy/cost-report.server";
@@ -31,8 +33,8 @@ import { isSpent } from "@/shared/infra/loop-budget.server";
 
 /**
  * Reads what `entities/ops/notable.ts` needs from the stores. Each reader fails on its own: a store
- * that cannot be read leaves its alerts out (the Operations page says what is unreadable), it never
- * hides the others and never raises an alert of its own.
+ * that cannot be read leaves its alerts out and is named in `unread`, so the notifier does not take
+ * them for cleared. It never hides the others and never raises an alert of its own.
  */
 
 const RECORD_READ = 500;
@@ -157,6 +159,8 @@ async function readTokenCeilings(): Promise<CeilingUse[]> {
   const sql = serverServices().backend.capabilities.sql;
   const out: CeilingUse[] = [];
   for (const c of await readCeilings(sql)) {
+    // The Operations page shows the reason in place of the numbers; without a database there are none.
+    if (sql && c.id === "output" && "unavailable" in c) throw new Error(c.unavailable);
     if (!c.output) continue;
     const { used, ceiling, kind, resets } = c.output;
     // The last call is refused some thousand tokens short of the ceiling, never exactly at it.
@@ -171,21 +175,28 @@ async function readTokenCeilings(): Promise<CeilingUse[]> {
   return out;
 }
 
-async function tolerate<T>(what: string, read: () => Promise<T>, empty: T): Promise<T> {
-  try {
-    return await read();
-  } catch (e) {
-    console.error(`[notify] could not read ${what}`, e);
-    return empty;
-  }
-}
-
 export async function readNotableInput(now: Date): Promise<NotableInput> {
   const services = serverServices();
+  const unread: UnreadSource[] = [];
+  async function tolerate<T>(
+    what: string,
+    alerts: readonly string[],
+    read: () => Promise<T>,
+    empty: T,
+  ): Promise<T> {
+    try {
+      return await read();
+    } catch (e) {
+      console.error(`[notify] could not read ${what}`, e);
+      unread.push({ what, alerts });
+      return empty;
+    }
+  }
   const [events, jobs, paused, ceilings, cooldown, backups, budgets, rereadHold, stall] =
     await Promise.all([
       tolerate(
-        "the ledger",
+        "the ledger's decisions",
+        [],
         () =>
           services.ledger.byActions(
             recordKinds(WITHDRAWAL_TABLE) as AutonomyEventKind[],
@@ -193,19 +204,31 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
           ),
         [],
       ),
-      tolerate("the job log", readJobs, []),
-      tolerate("the loop caps", () => readPaused(now), []),
-      tolerate("the ceilings", readTokenCeilings, []),
+      tolerate("the job log", ALERTS_FROM.jobs, readJobs, []),
+      tolerate("the loop caps", ALERTS_FROM.paused, () => readPaused(now), []),
+      tolerate("the ceilings", ALERTS_FROM.ceilings, readTokenCeilings, []),
       tolerate(
         "the sync cooldown",
+        ALERTS_FROM.providerOutage,
         async () => parseSyncCooldown(await services.sourceSync.readCooldown()),
         null,
       ),
-      tolerate("the backup runs", () => services.ops.backupRuns(BACKUP_RUNS_READ), null),
-      tolerate("provider budgets", budgetSummary, []),
-      tolerate("the archive re-read hold", () => rereadHoldInForce(now), undefined),
+      tolerate(
+        "the backup runs",
+        ALERTS_FROM.backups,
+        () => services.ops.backupRuns(BACKUP_RUNS_READ),
+        null,
+      ),
+      tolerate("the provider budgets", ALERTS_FROM.budgets, budgetSummary, []),
+      tolerate(
+        "the archive re-read hold",
+        ALERTS_FROM.rereadHold,
+        () => rereadHoldInForce(now),
+        undefined,
+      ),
       tolerate(
         "the source sync runs",
+        ALERTS_FROM.collectionStall,
         async () => stallFrom(await services.taskRuns.recent()),
         undefined,
       ),
@@ -221,6 +244,7 @@ export async function readNotableInput(now: Date): Promise<NotableInput> {
     ...(backups ? { backups } : {}),
     ...(rereadHold ? { rereadHold } : {}),
     ...(stall ? { collectionStall: stall } : {}),
+    ...(unread.length ? { unread } : {}),
   };
 }
 

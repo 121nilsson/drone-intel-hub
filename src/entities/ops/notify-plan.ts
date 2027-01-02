@@ -2,7 +2,7 @@
  * What the notifier owes a person at this moment, from what it has already sent. Pure: the sends
  * are read back from the ledger (`notification_sent` events), so a restart forgets nothing.
  */
-import type { NotableEvent, NotableItem } from "./notable";
+import type { NotableEvent, NotableItem, UnreadSource } from "./notable";
 
 export type SentKind = "alert" | "resolved" | "digest";
 
@@ -23,7 +23,10 @@ export const digestKey = (now: Date) => `digest:${now.toISOString().slice(0, 10)
 export interface NotifyPlan {
   /** Alerts to send: new ones, and ones that still stand and were last sent over a day ago. */
   alerts: NotableItem[];
-  /** Alerts that were sent and have cleared since: title and key kept from the send. */
+  /**
+   * Alerts that were sent and have cleared since: title and key kept from the send. One whose source
+   * could not be read is left out: it stays sent, and is told about when the source reads again.
+   */
   resolved: { key: string; title: string }[];
   /** Whether the daily digest is due. */
   digest: boolean;
@@ -33,6 +36,7 @@ export function planNotifications(
   standing: readonly NotableItem[],
   sent: readonly SentRecord[],
   now: Date,
+  unread: readonly UnreadSource[] = [],
 ): NotifyPlan {
   // The newest of alert/resolved per key says whether it is open from the reader's side.
   const latest = new Map<string, SentRecord>();
@@ -49,8 +53,9 @@ export function planNotifications(
     if (!last || last.kind === "resolved") return true;
     return now.getTime() - Date.parse(last.at) >= REPEAT_AFTER_MS;
   });
+  const unknown = (key: string) => unread.some((u) => u.alerts.some((a) => key.startsWith(a)));
   const resolved = [...latest.values()]
-    .filter((s) => s.kind === "alert" && !stands.has(s.key))
+    .filter((s) => s.kind === "alert" && !stands.has(s.key) && !unknown(s.key))
     .map((s) => ({ key: s.key, title: s.title ?? s.key }));
   const key = digestKey(now);
   const digest =
@@ -67,7 +72,8 @@ export interface Digest {
 
 /**
  * The last 24 hours in plain text: how many decisions of each kind, every withdrawal listed, and
- * the alerts that stand. `label` names a kind; `isWithdrawal` says whether an item is one.
+ * the alerts that stand, and what could not be read. `label` names a kind; `withdrawalKinds` says
+ * which are withdrawals.
  */
 export function buildDigest(
   events: readonly NotableEvent[],
@@ -76,6 +82,7 @@ export function buildDigest(
   now: Date,
   label: (kind: string) => string,
   withdrawalKinds: ReadonlySet<string>,
+  unread: readonly UnreadSource[] = [],
 ): Digest {
   const since = now.getTime() - DIGEST_WINDOW_MS;
   const counts: Record<string, number> = {};
@@ -101,7 +108,14 @@ export function buildDigest(
   lines.push(
     standing.length
       ? "Alerts standing: " + standing.map((a) => a.title).join("; ")
-      : "No alerts standing.",
+      : unread.some((u) => u.alerts.length)
+        ? "No alert stands among what could be read."
+        : "No alerts standing.",
   );
+  if (unread.length) {
+    lines.push(
+      `Could not be read: ${unread.map((u) => u.what).join(", ")}. What they would show is missing here.`,
+    );
+  }
   return { text: lines.join("\n"), counts, withdrawals };
 }

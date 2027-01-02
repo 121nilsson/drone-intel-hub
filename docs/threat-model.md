@@ -175,11 +175,13 @@ index page, a host cited in a post (source discovery), and a link an analyst pas
 the manual fetch. The guard takes a public dotted host name that resolves only to public addresses,
 follows redirects by hand (three at most) and checks every hop the same way. Gap collection is
 stricter: https on the default port only, a body cap of 2 MB and a list of hosts that are never a
-source. A monitored source's own URL goes through the guard when its host is public, so a site
-cannot redirect the collector inward.
+source. A monitored source's own URL goes through the guard when its host has a public name, so a
+site cannot lead the collector inward, by a redirect or by the addresses it publishes. A name with any
+private address is refused, and one that cannot be looked up is not fetched and counts as out of reach.
 
-Trusted on purpose, because they are often internal: a source URL whose host is not public (a feed
-container on the compose network), `X_BRIDGE_BASE`, `SEARXNG_URL` and the provider base URLs.
+Trusted on purpose, because they are often internal: a source URL whose host name is not a public one
+(a feed container on the compose network, an address, a name under `.local` or `.lan`),
+`X_BRIDGE_BASE`, `SEARXNG_URL` and the provider base URLs.
 Whoever can edit sources or the environment can point the server anywhere; see the last section.
 The SearXNG container is other people's code that reads the open web. It gets none of our keys,
 publishes no port and is not on the database's network, and every URL in its answers goes through the

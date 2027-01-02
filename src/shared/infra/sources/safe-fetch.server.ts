@@ -1,4 +1,4 @@
-import { blockedHost, publicHost } from "@/entities/source/discovery";
+import { blockedHost, privateName, publicHost } from "@/entities/source/discovery";
 import { FETCH_TIMEOUT_MS } from "./fetch-posts";
 
 /**
@@ -8,8 +8,8 @@ import { FETCH_TIMEOUT_MS } from "./fetch-posts";
  * requested: a dotted public host name that resolves only to public addresses. Redirects are
  * followed by hand, at most three.
  *
- * Not for operator-configured endpoints (a source's own handle URL, X_BRIDGE_BASE, SEARXNG_URL, the
- * AI providers): those are often internal hosts on purpose.
+ * Not for operator-configured endpoints (a source URL whose host name is not a public one,
+ * X_BRIDGE_BASE, SEARXNG_URL, the AI providers): those are often internal hosts on purpose.
  *
  * Residual risk: the name is resolved here and again by `fetch`, so a DNS answer that changes
  * between the two (rebinding) is not caught.
@@ -26,6 +26,11 @@ export interface CheckOptions {
   httpsOnly?: boolean;
   /** Refuse the not-a-source hosts (social, video, shorteners): meaningful only for a search. */
   blocklist?: boolean;
+  /**
+   * Take any name that is not a private one, an underscore in it too, and leave it to the address
+   * check. For a monitored source, which must not stop for the spelling of its name.
+   */
+  anyName?: boolean;
 }
 
 /** A public dotted host, no credentials; with `httpsOnly`, https on the default port. */
@@ -47,7 +52,8 @@ export function checkFetchUrl(
   }
   const host = url.hostname.toLowerCase();
   if (url.username || url.password) return { ok: false, reason: "private_host" };
-  if (!publicHost(host)) return { ok: false, reason: "private_host" };
+  if (opts.anyName ? privateName(host) : !publicHost(host))
+    return { ok: false, reason: "private_host" };
   if (opts.blocklist && blockedHost(host)) return { ok: false, reason: "blocked_host" };
   return { ok: true, url };
 }
@@ -74,25 +80,58 @@ export function isPrivateAddress(ip: string): boolean {
       (a === 198 && (b === 18 || b === 19))
     );
   }
-  // A v4 address written inside a v6 one in hex (mapped, compatible, NAT64) is refused outright:
-  // it is never how a public site is published, and decoding it is one more thing to get wrong.
-  if (addr.includes(":"))
-    return (
-      addr === "::" ||
-      addr === "::1" ||
-      /^::ffff:/.test(addr) ||
-      /^64:ff9b:/.test(addr) ||
-      /^f[cd]/.test(addr) ||
-      /^fe[89ab]/.test(addr)
-    );
-  return true;
+  const g = v6Groups(addr);
+  if (!g) return true;
+  const [first, second, third] = [g[0]!, g[1]!, g[2]!];
+  // A v4 address written inside a v6 one (compatible, mapped in hex, NAT64) is refused outright: it
+  // is never how a public site is published, and decoding it is one more thing to get wrong.
+  return (
+    // 0::/16 holds ::, ::1 and every v4-compatible and mapped address, and no public site.
+    first === 0 ||
+    (first === 0x64 && second === 0xff9b) ||
+    (first & 0xfe00) === 0xfc00 ||
+    // fe80::/10 is link-local and fec0::/10 site-local; ff00::/8 is multicast.
+    first >= 0xfe80 ||
+    // 6to4 routes to the v4 address in its second and third group.
+    (first === 0x2002 &&
+      isPrivateAddress([second >> 8, second & 255, third >> 8, third & 255].join(".")))
+  );
 }
 
+/** The eight groups of a v6 address however it is written; undefined for what is not one. */
+function v6Groups(addr: string): number[] | undefined {
+  if (!addr.includes(":") || !URL.canParse(`http://[${addr}]/`)) return undefined;
+  // The URL parser writes every spelling the same way: hex groups, no leading zeros, one "::".
+  const [head = "", tail] = new URL(`http://[${addr}]/`).hostname.slice(1, -1).split("::");
+  const groups = (part: string | undefined) =>
+    part ? part.split(":").map((x) => parseInt(x, 16)) : [];
+  const [before, after] = [groups(head), groups(tail)];
+  return [...before, ...Array<number>(8 - before.length - after.length).fill(0), ...after];
+}
+
+/**
+ * Whether every address of a name is public. A lookup that fails throws: it says nothing about the
+ * host, and is as often this server's own network. The message starts like the one `fetch` gives for
+ * the same fault, which is what the source health rule reads (isUnreachable).
+ */
+async function lookupPublic(host: string): Promise<boolean> {
+  const { lookup } = await import("node:dns/promises");
+  let addrs: { address: string }[];
+  try {
+    addrs = await lookup(host, { all: true });
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    throw new Error(`fetch failed: no address found for ${host}${code ? ` (${code})` : ""}`, {
+      cause: e,
+    });
+  }
+  return addrs.length > 0 && addrs.every((a) => !isPrivateAddress(a.address));
+}
+
+/** The same with a failed lookup read as "not public", for callers that only drop the URL. */
 export async function resolvePublic(host: string): Promise<boolean> {
   try {
-    const { lookup } = await import("node:dns/promises");
-    const addrs = await lookup(host, { all: true });
-    return addrs.length > 0 && addrs.every((a) => !isPrivateAddress(a.address));
+    return await lookupPublic(host);
   } catch {
     return false;
   }
@@ -162,15 +201,15 @@ export const fetchThirdParty: HttpFetch = async (url, init) =>
 
 /**
  * For a monitored source's own handle URL, which the operator or the discovery loop chose. A public
- * host is fetched through the guard, so where it redirects (the target is the site's choice, not
- * the operator's) is checked on every hop. A host that is not public (a feed container on the
- * compose network, say) is the operator's deliberate choice and is fetched as before.
+ * host name goes through the guard, so neither its addresses nor where it redirects (the site's
+ * choice, not the operator's) can lead inward. Only a private name (`privateName`: a feed container on
+ * the compose network, say) is the operator's deliberate choice and is fetched as it is. How any other
+ * name is spelled, what it resolves to, or that it does not resolve, never turns the guard off.
  */
 export const fetchSourceHandle: HttpFetch = async (url, init) => {
-  const check = checkFetchUrl(url, { httpsOnly: false });
-  const isPublic = hostCheckOverride ?? resolvePublic;
-  if (!check.ok || !(await isPublic(check.url.hostname.toLowerCase()))) return fetch(url, init);
-  return fetchThirdParty(url, init);
+  if (URL.canParse(url) && privateName(new URL(url).hostname)) return fetch(url, init);
+  const isPublic = hostCheckOverride ?? lookupPublic;
+  return (await guardedFetch(url, init, { httpsOnly: false, anyName: true, isPublic })).res;
 };
 
 export type Page = { ok: true; html: string; url: string } | { ok: false; reason: string };

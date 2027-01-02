@@ -228,16 +228,21 @@ export function blockedHost(host: string): boolean {
   return BLOCKED_HOSTS.some((b) => host === b || host.endsWith(`.${b}`));
 }
 
+/** A host that no public name can be: one without a dot, an address, or a private suffix. */
+export const privateName = (host: string): boolean =>
+  !host.includes(".") ||
+  /^[\d.]+$/.test(host) ||
+  /[:[]/.test(host) ||
+  /\.(local|localhost|internal|lan|home|corp|intranet|test|invalid|onion)$/.test(host);
+
 /**
  * A host worth fetching: a dotted name, not an address and not a private suffix. The loop fetches
  * what a post says, so this is also where it refuses to be pointed at the server's own network.
+ * Not the opposite of `privateName`: one with an underscore, which a name server may well know, is
+ * neither.
  */
 export function publicHost(host: string): boolean {
-  if (!host.includes(".") || host.length > 253) return false;
-  if (/^[\d.]+$/.test(host) || host.includes(":") || host.includes("[")) return false;
-  if (/\.(local|localhost|internal|lan|home|corp|intranet|test|invalid|onion)$/.test(host))
-    return false;
-  return /^[a-z0-9.-]+$/.test(host);
+  return host.length <= 253 && !privateName(host) && /^[a-z0-9.-]+$/.test(host);
 }
 
 export const telegramKey = (handle: string) => `tg:${handle.replace(/^@/, "").toLowerCase()}`;

@@ -136,44 +136,104 @@ compare_counts() {
   echo "$problems"
 }
 
+# list_files DIR OUT: "<size> ./<path>" for every file under DIR, a NUL after each, so that a name may
+# hold anything. Half-written files of the app (*.tmp) are left out. Fails when a part was unreadable.
+list_files() {
+  (cd "$1" && find . -ignore_readdir_race -type f ! -name '*.tmp' -printf '%s %p\0') >"$2"
+}
+
+# Whether FILE may take the place of an older copy called NAME. An image is named by its SHA-256, so
+# its name says; a thumbnail's does not, and it only has to hold something.
+may_replace() {
+  local file="$1" name="${2##*/}"
+  if [[ "$name" =~ ^[0-9a-f]{64}$ ]]; then
+    [ "$(sha256sum <"$file" | cut -c1-64)" = "$name" ]
+  else
+    [ -s "$file" ]
+  fi
+}
+
+# What the last mirror_media could not do, for the run's detail; empty when it did everything.
+MEDIA_NOTE=""
+
 mirror_media() {
-  MEDIA_FILES="" MEDIA_BYTES=""
+  MEDIA_FILES="" MEDIA_BYTES="" MEDIA_NOTE=""
   [ -d "$MEDIA_SRC" ] || return 0
   mkdir -p "$MEDIA_MIRROR"
-  local copied=0 removed=0 present=0 mirrored=0 f day
-  # Files are named by their SHA-256 and never change, so a file already in the mirror is current.
-  # Half-written temp files (*.tmp) are skipped.
+  # A copy is written here and renamed into the mirror when it is whole, so a full disk or a stopped
+  # run leaves no half image there. Beside the mirror, so it is never counted or restored as one, and
+  # under a name of this run's own: a lock older than 6 h is taken over, so two runs can meet.
+  local partial="$BACKUP_DIR/.media.partial.${HOSTNAME:-}.$$.$RANDOM"
+  local copied=0 removed=0 failed=0 refused=0 present=0 files=0 bytes=0 unread="" counted=1 f size day list
+  local -A original=() copy=()
+  # What a stopped run left. By the time of the last change to the file itself (-cmin): cp -p gives it
+  # the image's own date, and one that another run is writing now must stay.
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name '.media.partial*' -cmin +360 -delete 2>/dev/null
+  list="$(mktemp)"
+  # One listing per side with the sizes, and no process per file that is already there.
+  list_files "$MEDIA_MIRROR" "$list" || { unread="the mirror" counted=0; }
   while IFS= read -r -d '' f; do
+    copy["${f#* }"]="${f%% *}"
+  done <"$list"
+  list_files "$MEDIA_SRC" "$list" || unread="${unread:+$unread and }the media volume"
+  # Files never change, so a copy of the same size is current. One of another size is a broken copy
+  # and is made again, unless it is the original that broke: then the copy is what is left of it.
+  while IFS= read -r -d '' f; do
+    size="${f%% *}" f="${f#* }"
     present=$((present + 1))
-    if [ ! -e "$MEDIA_MIRROR/$f" ]; then
-      mkdir -p "$MEDIA_MIRROR/$(dirname "$f")"
-      cp -p "$MEDIA_SRC/$f" "$MEDIA_MIRROR/$f" && copied=$((copied + 1))
+    original["$f"]=1
+    [ "${copy[$f]-}" = "$size" ] && continue
+    [ -d "$MEDIA_MIRROR/${f%/*}" ] || mkdir -p "$MEDIA_MIRROR/${f%/*}"
+    # Without -p when that fails: some disks refuse the owner and the time, and the bytes count most.
+    if ! cp -p "$MEDIA_SRC/$f" "$partial" && ! cp "$MEDIA_SRC/$f" "$partial"; then
+      # Gone means that the app deleted it after the listing.
+      [ -e "$MEDIA_SRC/$f" ] && failed=$((failed + 1))
+    # The file is asked, not the listing, which may have missed it.
+    elif [ -e "$MEDIA_MIRROR/$f" ] && ! may_replace "$partial" "$f"; then
+      refused=$((refused + 1))
+    elif mv -f "$partial" "$MEDIA_MIRROR/$f"; then
+      copied=$((copied + 1))
+      copy["$f"]="$size"
+    else
+      failed=$((failed + 1))
     fi
-  done < <(cd "$MEDIA_SRC" && find . -type f ! -name '*.tmp' -print0)
-  mirrored="$(cd "$MEDIA_MIRROR" && find . -type f | wc -l | tr -d ' ')"
+  done <"$list"
+  rm -f "$partial" "$list"
   # An image the app deleted (an analyst's removal, the daily sweep) leaves the mirror too - but
   # never all at once. An empty or mostly empty media volume is what the mirror exists for (a
-  # `docker compose down -v`, a lost disk), so then nothing is taken out of it. What does leave
+  # `docker compose down -v`, a lost disk), so then nothing is taken out of it. Nor when a part could
+  # not be read: what is missing from the listing may still be there. What does leave
   # is moved aside into media-removed/<day> and kept MEDIA_REMOVED_DAYS before it is deleted.
-  if [ "$mirrored" -gt 0 ] && { [ "$present" -eq 0 ] || [ $((present * 2)) -lt "$mirrored" ]; }; then
-    log "images: the media volume holds ${present} files against ${mirrored} in the mirror; nothing is removed from the mirror"
+  if [ -n "$unread" ]; then
+    log "images: ${unread} could not be read in full; nothing is removed from the mirror"
+  elif [ "${#copy[@]}" -gt 0 ] && { [ "$present" -eq 0 ] || [ $((present * 2)) -lt "${#copy[@]}" ]; }; then
+    log "images: the media volume holds ${present} files against ${#copy[@]} in the mirror; nothing is removed from the mirror"
   else
     day="$(date -u +%Y%m%d)"
-    while IFS= read -r -d '' f; do
-      if [ ! -e "$MEDIA_SRC/$f" ]; then
-        mkdir -p "$MEDIA_REMOVED/$day/$(dirname "$f")"
-        mv "$MEDIA_MIRROR/$f" "$MEDIA_REMOVED/$day/$f" && removed=$((removed + 1))
+    for f in "${!copy[@]}"; do
+      if [ -z "${original[$f]-}" ] && [ ! -e "$MEDIA_SRC/$f" ]; then
+        mkdir -p "$MEDIA_REMOVED/$day/${f%/*}"
+        mv "$MEDIA_MIRROR/$f" "$MEDIA_REMOVED/$day/$f" && removed=$((removed + 1)) && copy["$f"]=""
       fi
-    done < <(cd "$MEDIA_MIRROR" && find . -type f -print0)
+    done
   fi
   find "$MEDIA_MIRROR" -mindepth 1 -type d -empty -delete 2>/dev/null
   if [ -d "$MEDIA_REMOVED" ]; then
     find "$MEDIA_REMOVED" -mindepth 1 -maxdepth 1 -type d -mtime "+${MEDIA_REMOVED_DAYS}" \
       -exec rm -rf {} + 2>/dev/null
   fi
-  MEDIA_FILES="$(find "$MEDIA_MIRROR" -type f | wc -l | tr -d ' ')"
-  MEDIA_BYTES="$(du -sb "$MEDIA_MIRROR" | cut -f1)"
-  log "images: ${copied} copied, ${removed} moved aside, ${MEDIA_FILES} in the mirror"
+  for size in "${copy[@]}"; do
+    [ -n "$size" ] && files=$((files + 1)) bytes=$((bytes + size))
+  done
+  # A mirror that was listed in part has no count: too low a number would look like lost images.
+  [ "$counted" = 1 ] && MEDIA_FILES="$files" MEDIA_BYTES="$bytes"
+  [ "$failed" -gt 0 ] && MEDIA_NOTE="${failed} could not be copied (tried again in the next run)"
+  [ "$refused" -gt 0 ] &&
+    MEDIA_NOTE+="${MEDIA_NOTE:+; }${refused} damaged in the media volume (the copy was left as it is)"
+  [ -n "$unread" ] && MEDIA_NOTE+="${MEDIA_NOTE:+; }${unread} could not be read in full"
+  MEDIA_NOTE="${MEDIA_NOTE:+images: $MEDIA_NOTE}"
+  log "images: ${copied} copied, ${removed} moved aside, ${MEDIA_FILES:-an unknown number} in the mirror"
+  [ -z "$MEDIA_NOTE" ] || log "$MEDIA_NOTE"
 }
 
 # Keep the newest BACKUP_KEEP dumps, and the newest one that passed its restore check wherever it is.
@@ -212,7 +272,7 @@ run_backup() {
     DUMP_FILE=""
     mirror_media
     prune_dumps
-    record_finish failed "" "pg_dump failed: ${err}"
+    record_finish failed "$MEDIA_NOTE" "pg_dump failed: ${err}"
     rm -f "$live_counts" "$restored_counts"
     return 1
   fi
@@ -246,7 +306,7 @@ run_backup() {
 
   mirror_media
   prune_dumps
-  record_finish "$status" "$detail" "$err"
+  record_finish "$status" "${detail}${MEDIA_NOTE:+; $MEDIA_NOTE}" "$err"
   rm -f "$live_counts" "$restored_counts"
   [ "$status" = "ok" ]
 }
@@ -266,6 +326,9 @@ due() {
 wait_for_db() {
   until pg_isready -q; do sleep 5; done
 }
+
+# Sourced, by its test: the functions only.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-loop}" in
   loop)
@@ -303,7 +366,7 @@ case "${1:-loop}" in
     ls -lh "$BACKUP_DIR"/droneint-*.dump 2>/dev/null || echo "no dumps in ${BACKUP_DIR}"
     if has_runs_table; then
       q -c "select to_char(started_at, 'YYYY-MM-DD HH24:MI') || ' UTC  ' || status || '  ' ||
-                   coalesce(dump_file, '-') || '  ' || coalesce(detail, error, '')
+                   coalesce(dump_file, '-') || '  ' || concat_ws('; ', error, detail)
               from backup_runs order by started_at desc limit 20"
     fi
     ;;

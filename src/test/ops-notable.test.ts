@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
+  ALERTS_FROM,
   notableAlerts,
   notableItems,
   notableRecords,
@@ -8,6 +9,7 @@ import {
   type NotableEvent,
   type NotableInput,
 } from "@/entities/ops/notable";
+import type { BudgetStatus } from "@/entities/ops/ai-budget";
 import { atomFeed, xmlText } from "@/entities/ops/atom";
 import { SCHEDULED_TASKS } from "@/shared/contracts/scheduled-tasks";
 import {
@@ -154,6 +156,52 @@ describe("alerts", () => {
       setServerServices(null);
       vi.unstubAllEnvs();
     }
+  });
+
+  it("says of each field of the input which alerts are raised from it", () => {
+    const spent = {
+      daily: { remaining: 0, weeklyRemaining: 0 },
+      rawRemaining: 0,
+    } as unknown as BudgetStatus["limits"]["input"];
+    const old = new Date(NOW.getTime() - 20 * 24 * HOUR).toISOString();
+    const run = { id: "1", trigger: "schedule", startedAt: old, finishedAt: old };
+    const all = input({
+      jobs: [
+        job({ name: "a", failedStreak: 2 }),
+        job({ name: "b", lastStartedAt: old }),
+        job({ name: "c", output: { firstAt: old } }),
+      ],
+      paused: [{ category: "merges", reason: "r" }],
+      ceilings: [{ name: "Reader", used: 1, ceiling: 1, unit: "tokens" }],
+      providerOutage: { until: new Date(NOW.getTime() + HOUR).toISOString(), level: 1 },
+      backups: [{ ...run, status: "failed" }],
+      budgets: [
+        { account: "x", provider: "p", error: "Budget storage unavailable" },
+        {
+          account: "y",
+          provider: "q",
+          estimated: false,
+          incomplete: 0,
+          nextDay: "d",
+          nextWeek: "w",
+          limits: { input: spent, output: spent },
+        },
+      ],
+      rereadHold: { pipeline: "v2", since: old, until: old },
+      collectionStall: { since: old, summary: "s" },
+    });
+    const keys = (i: NotableInput) => notableAlerts(i).map((a) => a.key);
+    for (const [field, begins] of Object.entries(ALERTS_FROM)) {
+      const without = { ...all, [field]: Array.isArray(all[field as "jobs"]) ? [] : undefined };
+      const lost = keys(all).filter((k) => !keys(without).includes(k));
+      expect(lost.length, field).toBeGreaterThan(0);
+      expect(
+        keys(all).filter((k) => begins.some((b) => k.startsWith(b))),
+        field,
+      ).toEqual(lost);
+    }
+    const known = Object.values(ALERTS_FROM).flat();
+    expect(keys(all).filter((k) => !known.some((b) => k.startsWith(b)))).toEqual([]);
   });
 
   it("raises one for a loop paused by its reversal rate", () => {

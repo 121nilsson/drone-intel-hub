@@ -48,6 +48,14 @@ const uptime = (s: number) =>
 
 const count = (n: number | undefined) => (n === undefined ? "—" : n.toLocaleString("en-US"));
 
+/** What a run said: its error, and the rest beside it, such as images it could not copy. */
+const said = (r: BackupRun) => (
+  <>
+    {r.error && <span className="block text-destructive">{r.error}</span>}
+    {r.detail && <span className="block text-muted-foreground">{r.detail}</span>}
+  </>
+);
+
 function columns(now: Date): readonly Column<BackupRun>[] {
   return [
     {
@@ -80,17 +88,8 @@ function columns(now: Date): readonly Column<BackupRun>[] {
       className: "text-xs",
       inCard: "line",
       cell: (r) =>
-        r.error ? (
-          <span className="text-destructive">{r.error}</span>
-        ) : (
-          <span className="text-muted-foreground">{r.detail ?? "—"}</span>
-        ),
-      cardCell: (r) =>
-        r.error || r.detail ? (
-          <span className={r.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-            {r.error ?? r.detail}
-          </span>
-        ) : null,
+        r.error || r.detail ? said(r) : <span className="text-muted-foreground">—</span>,
+      cardCell: (r) => (r.error || r.detail ? <div className="text-xs">{said(r)}</div> : null),
     },
   ];
 }
@@ -214,7 +213,7 @@ export function BackupPanel({ id }: { id?: string }) {
                   hint={
                     s.lastFinished?.mediaBytes !== undefined
                       ? `${bytes(s.lastFinished.mediaBytes)} in the media folder of the backups`
-                      : "no media folder"
+                      : "no count from the last run"
                   }
                 />
               </Figures>
