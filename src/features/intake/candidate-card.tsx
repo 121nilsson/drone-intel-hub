@@ -4,6 +4,7 @@ import { ConfidenceMeter } from "@/shared/ui/confidence";
 import { Btn, ChipButton, Tag, Eyebrow } from "@/shared/ui/primitives";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { TranslateButton } from "@/shared/ui/translate-button";
+import { analysisOfCandidate, relinked } from "@/shared/infra/ingest/analysis-context";
 import { runTwoTier } from "@/shared/infra/ingest/pipeline";
 import { extractedFigure } from "@/entities/drone/claim-reading";
 import type { Candidate } from "@/entities/drone/types";
@@ -56,15 +57,26 @@ export function CandidateCard({
     try {
       // The reading is checked against every name ever discarded, and the page holds only the queue.
       await svc.candidates.load();
-      const result = await runTwoTier(c.raw, c.source, {
-        ...svc,
-        escalationThreshold: svc.settings.escalationThreshold,
-        autoMergeThreshold: svc.settings.autoMergeThreshold,
-        autoPromoteThreshold: svc.settings.autoPromoteThreshold,
-        autoDiscardThreshold: svc.settings.autoDiscardThreshold,
-        heuristicFirst: svc.settings.heuristicFirst,
-        forceDeepAnalysis: true,
-      });
+      const { text, source, context, post } = await analysisOfCandidate(c, svc.dispatches);
+      const result = await runTwoTier(
+        text,
+        source,
+        {
+          ...svc,
+          escalationThreshold: svc.settings.escalationThreshold,
+          autoMergeThreshold: svc.settings.autoMergeThreshold,
+          autoPromoteThreshold: svc.settings.autoPromoteThreshold,
+          autoDiscardThreshold: svc.settings.autoDiscardThreshold,
+          heuristicFirst: svc.settings.heuristicFirst,
+          forceDeepAnalysis: true,
+        },
+        context,
+      );
+      if (post) {
+        // As it is now: another of its candidates may have been read again meanwhile.
+        const current = svc.dispatches.list().find((d) => d.id === post.id) ?? post;
+        svc.dispatches.update(post.id, relinked(current, c.id, result));
+      }
       svc.candidates.update(c.id, {
         status: "discarded",
         resolvedBy: "analyst",

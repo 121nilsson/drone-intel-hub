@@ -25,10 +25,9 @@ import {
   providerErrorKind,
 } from "@/shared/infra/ingest/provider-outage";
 import { PIPELINE_VERSION } from "@/shared/infra/ingest/pipeline-version";
-import { attributedOrigins } from "@/entities/dispatch/attribution";
-import { imageTextOf, postText } from "@/entities/dispatch/post-text";
+import { analysisOf } from "@/shared/infra/ingest/analysis-context";
+import { postText } from "@/entities/dispatch/post-text";
 import { BANDS_READER, statedFrequencies } from "@/entities/normalization/frequency-text";
-import { evidencePhotos, MAX_MEDIA_PER_POST } from "@/entities/media/types";
 import { injectionStamp, isSuspectPost } from "@/entities/dispatch/injection-scan";
 import { catalogueOf, storedEntry } from "@/shared/infra/catalog-view";
 import { beginProcessingLineage, finishProcessingLineage } from "./processing-lineage";
@@ -53,18 +52,6 @@ const statedByOthers =
           ({ range }) => range[0] === mhz && range[1] === mhz,
         ),
     );
-
-/** The outlets a post attributes its content to, for each claim's lineage (independence reads it). */
-const originsField = (d: RawDispatch): { origins?: string[] } => {
-  const origins = attributedOrigins(d.text, d.sourceName);
-  return origins.length ? { origins } : {};
-};
-
-/** The post's evidence photos, for each claim's lineage (independence reads them). */
-const photosField = (d: RawDispatch): { photos?: string[] } => {
-  const photos = evidencePhotos(d.media).slice(0, MAX_MEDIA_PER_POST);
-  return photos.length ? { photos } : {};
-};
 
 /**
  * Stage 2 — AI work on stored dispatches, bounded per run. Non-drone posts are reduced to a
@@ -200,35 +187,14 @@ export async function processPending(
           continue;
         }
         const outputs = reanalysis && stageReanalysisCandidates(deps.candidates);
-        const images = imageTextOf(d);
+        const post = analysisOf(d, suspect);
         const r = await runTwoTier(
-          postText(d),
-          `${d.sourceName} · ${d.url}`,
+          post.text,
+          post.source,
           reanalysis && outputs
             ? { ...deps, drones: reanalysis.drones, candidates: outputs.candidates }
             : deps,
-          {
-            dispatchId: d.id,
-            ...(processingAttempt ? { processingAttempt } : {}),
-            url: d.url,
-            ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
-            ...(d.contentHash ? { contentHash: d.contentHash } : {}),
-            // The candidate and the verifier keep the post's own words apart from the image text.
-            ...(images ? { ownText: d.text, imageText: images } : {}),
-            ...originsField(d),
-            ...photosField(d),
-            ...(suspect ? { injectionSuspect: true } : {}),
-            ...(d.contentHash !== undefined && d.provenance?.hash !== undefined
-              ? {
-                  hashProvenance: {
-                    copiedFrom: "dispatch.contentHash" as const,
-                    algorithmId: d.provenance.hash.algorithmId,
-                    implementationVersion: d.provenance.hash.implementationVersion,
-                    evidence: d.provenance.hash.evidence,
-                  },
-                }
-              : {}),
-          },
+          { ...post.context, ...(processingAttempt ? { processingAttempt } : {}) },
         );
         await reanalysis?.commit(outputs?.outputs());
         outputs?.commit();
