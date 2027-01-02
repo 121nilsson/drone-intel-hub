@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { healthAfterRun } from "@/entities/source/health";
 import { fetchOne } from "@/shared/infra/sources/fetch-posts";
 import { fetchIntakeText } from "@/shared/infra/sources/intake-fetch.server";
 import {
@@ -7,7 +8,11 @@ import {
   setHostCheck,
 } from "@/shared/infra/sources/safe-fetch.server";
 
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock("node:dns/promises", () => ({ lookup, default: { lookup } }));
+
 afterEach(() => {
+  lookup.mockReset();
   vi.unstubAllGlobals();
   setHostCheck(null);
 });
@@ -161,5 +166,87 @@ describe("links found inside feeds", () => {
     );
     expect(r.ok).toBe(true);
     expect(calls[0]).toBe("https://bridge.internal:8080/rss/someone");
+  });
+});
+
+/** The real address check, with only the name server's answer made up. */
+describe("a source with a public host name", () => {
+  const FEED = "<rss><channel><item><title>T</title><guid>g</guid></item></channel></rss>";
+  const collect = (url: string) =>
+    fetchOne({ platform: "RSS", handle: url }, { fetchHandle: fetchSourceHandle });
+  const answers = (...ips: string[]) =>
+    lookup.mockResolvedValue(ips.map((address) => ({ address, family: 4 })));
+  const lookupFails = (code: string) =>
+    lookup.mockImplementation(async (host: string) => {
+      throw Object.assign(new Error(`getaddrinfo ${code} ${host}`), { code });
+    });
+
+  it("is fetched when all its addresses are public", async () => {
+    answers("93.184.215.14");
+    const calls = stubFetch(() => html(FEED));
+    expect((await collect("https://maker.example.org/rss")).ok).toBe(true);
+    expect(calls).toEqual(["https://maker.example.org/rss"]);
+  });
+
+  it.each([[["10.0.0.5"]], [["93.184.215.14", "172.18.0.3"]]])(
+    "is not requested when it publishes %j",
+    async (ips) => {
+      answers(...ips);
+      const calls = stubFetch(() => html(FEED));
+      const r = await collect("https://maker.example.org/rss");
+      expect(r).toEqual({ ok: false, error: "blocked: private_host" });
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it("is not requested when its name cannot be looked up", async () => {
+    lookupFails("ENOTFOUND");
+    const calls = stubFetch(() => html(FEED));
+    const r = await collect("https://maker.example.org/rss");
+    expect(r.ok).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  // EAI_FAIL and ESERVFAIL are in none of the health rule's words: the message must not rest on them.
+  it.each(["ENOTFOUND", "EAI_AGAIN", "EAI_FAIL", "ESERVFAIL"])(
+    "is not blamed when this server's name lookups fail (%s), and is when its address is private",
+    async (code) => {
+      const run = async () =>
+        healthAfterRun(
+          await Promise.all(
+            ["a", "b", "c"].map(async (id) => {
+              const r = await collect(`https://${id}.example.org/rss`);
+              return {
+                s: {
+                  id,
+                  name: id,
+                  platform: "RSS" as const,
+                  handle: `https://${id}.example.org/rss`,
+                  domain: "Air" as const,
+                  notes: "",
+                  failStreak: 2,
+                },
+                host: `${id}.example.org`,
+                error: r.ok ? undefined : r.error,
+                fetched: 0,
+              };
+            }),
+          ),
+        );
+      stubFetch(() => html(FEED));
+      lookupFails(code);
+      expect(await run()).toEqual({ offline: true, spared: 3, patches: [] });
+      answers("10.0.0.5");
+      const refused = await run();
+      expect(refused).toMatchObject({ offline: false, spared: 0 });
+      expect(refused.patches.every((p) => p.patch.pausedUntil)).toBe(true);
+    },
+  );
+
+  it("still reaches a container on the compose network without a lookup", async () => {
+    const calls = stubFetch(() => html(FEED));
+    expect((await collect("https://rsshub:1200/twitter/user/x")).ok).toBe(true);
+    expect(calls).toEqual(["https://rsshub:1200/twitter/user/x"]);
+    expect(lookup).not.toHaveBeenCalled();
   });
 });

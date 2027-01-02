@@ -8,8 +8,8 @@ import { FETCH_TIMEOUT_MS } from "./fetch-posts";
  * requested: a dotted public host name that resolves only to public addresses. Redirects are
  * followed by hand, at most three.
  *
- * Not for operator-configured endpoints (a source's own handle URL, X_BRIDGE_BASE, SEARXNG_URL, the
- * AI providers): those are often internal hosts on purpose.
+ * Not for operator-configured endpoints (a source URL whose host name is not a public one,
+ * X_BRIDGE_BASE, SEARXNG_URL, the AI providers): those are often internal hosts on purpose.
  *
  * Residual risk: the name is resolved here and again by `fetch`, so a DNS answer that changes
  * between the two (rebinding) is not caught.
@@ -88,11 +88,29 @@ export function isPrivateAddress(ip: string): boolean {
   return true;
 }
 
+/**
+ * Whether every address of a name is public. A lookup that fails throws: it says nothing about the
+ * host, and is as often this server's own network. The message starts like the one `fetch` gives for
+ * the same fault, which is what the source health rule reads (isUnreachable).
+ */
+async function lookupPublic(host: string): Promise<boolean> {
+  const { lookup } = await import("node:dns/promises");
+  let addrs: { address: string }[];
+  try {
+    addrs = await lookup(host, { all: true });
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    throw new Error(`fetch failed: no address found for ${host}${code ? ` (${code})` : ""}`, {
+      cause: e,
+    });
+  }
+  return addrs.length > 0 && addrs.every((a) => !isPrivateAddress(a.address));
+}
+
+/** The same with a failed lookup read as "not public", for callers that only drop the URL. */
 export async function resolvePublic(host: string): Promise<boolean> {
   try {
-    const { lookup } = await import("node:dns/promises");
-    const addrs = await lookup(host, { all: true });
-    return addrs.length > 0 && addrs.every((a) => !isPrivateAddress(a.address));
+    return await lookupPublic(host);
   } catch {
     return false;
   }
@@ -162,15 +180,16 @@ export const fetchThirdParty: HttpFetch = async (url, init) =>
 
 /**
  * For a monitored source's own handle URL, which the operator or the discovery loop chose. A public
- * host is fetched through the guard, so where it redirects (the target is the site's choice, not
- * the operator's) is checked on every hop. A host that is not public (a feed container on the
- * compose network, say) is the operator's deliberate choice and is fetched as before.
+ * host name goes through the guard, so neither its addresses nor where it redirects (the site's
+ * choice, not the operator's) can lead inward. Only a name that is not public to begin with (a feed
+ * container on the compose network, say) is the operator's deliberate choice and is fetched as it
+ * is: what a public name resolves to, or that it does not resolve, never turns the guard off.
  */
 export const fetchSourceHandle: HttpFetch = async (url, init) => {
-  const check = checkFetchUrl(url, { httpsOnly: false });
-  const isPublic = hostCheckOverride ?? resolvePublic;
-  if (!check.ok || !(await isPublic(check.url.hostname.toLowerCase()))) return fetch(url, init);
-  return fetchThirdParty(url, init);
+  const opts = { httpsOnly: false };
+  if (!checkFetchUrl(url, opts).ok) return fetch(url, init);
+  const isPublic = hostCheckOverride ?? lookupPublic;
+  return (await guardedFetch(url, init, { ...opts, isPublic })).res;
 };
 
 export type Page = { ok: true; html: string; url: string } | { ok: false; reason: string };
