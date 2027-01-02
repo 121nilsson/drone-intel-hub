@@ -7,6 +7,7 @@ import {
   shadowStep,
   type ShadowMetrics,
 } from "@/shared/infra/evaluation/autonomy";
+import { BaselineReader } from "@/shared/infra/evaluation/baseline-reader";
 import { activateRule } from "@/shared/infra/evaluation/rule-sandbox-activation.server";
 import { candidatesSince } from "@/shared/infra/evaluation/rule-sandbox-candidates.server";
 import {
@@ -46,17 +47,22 @@ export async function runShadow(): Promise<ShadowRunResult> {
     const candidates = await candidatesSince(since, 1000);
     let standing = await decisionsAndTrust();
     let active = await activeRows();
+    // Every rule is compared with the same reading of a report. Making it anew for each rule, and a
+    // second one where the rule could change nothing, held the server for hours on 2026-12-31.
+    let baseline = new BaselineReader(active, drones);
     const promoted: string[] = [];
     let evaluated = 0;
     for (const rule of rows) {
       const before =
         (rule.shadowMetrics as ShadowMetrics | null) ?? newShadowMetrics(new Date().toISOString());
+      const own = compileRuleSnapshot([rule]);
       const metrics = await shadowStep(
         before,
         candidates,
         drones,
-        new HeuristicExtractor(1, compileRuleSnapshot(active)),
+        baseline,
         new HeuristicExtractor(1, compileRuleSnapshot([...active, rule])),
+        (raw) => baseline.mayDiffer(raw, own),
       );
       evaluated += metrics.evaluated - before.evaluated;
       const category = ruleCategory(rule.kind, rule.targetKey);
@@ -89,6 +95,7 @@ export async function runShadow(): Promise<ShadowRunResult> {
       // Later shadows compare against the rule set that is now live, and count the cap anew. Also
       // after a refusal: an overlapping run may have activated this rule, or others.
       active = await activeRows();
+      baseline = new BaselineReader(active, drones);
       standing = await decisionsAndTrust();
     }
     return { ran: true, reason: "ok", rules: rows.length, evaluated, promoted };

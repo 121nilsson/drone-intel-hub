@@ -70,7 +70,8 @@ export function agreementScore(
 /**
  * Score a shadow rule on candidates it has not seen. `candidates` may be in any order; only
  * those created after the watermark count, oldest first, at most `max` per step, so a large
- * backlog drains over several runs.
+ * backlog drains over several runs. `mayDiffer`, asked once the active rules have read a text, says
+ * whether the shadow rule can read it another way: if not, it is scored as unchanged without a reading.
  */
 export async function shadowStep(
   metrics: ShadowMetrics,
@@ -78,6 +79,7 @@ export async function shadowStep(
   catalog: Drone[],
   active: IntelExtractor,
   shadow: IntelExtractor,
+  mayDiffer: (raw: string) => boolean = () => true,
   max = 200,
 ): Promise<ShadowMetrics> {
   const fresh = candidates
@@ -93,12 +95,16 @@ export async function shadowStep(
   const verdicts = verifiedVerdicts(catalog);
   for (const c of fresh) {
     await yieldToEventLoop();
-    const a = normalizeExtraction(await active.extract(c.raw, catalog)).extraction;
-    const s = normalizeExtraction(await shadow.extract(c.raw, catalog)).extraction;
+    const read = await active.extract(c.raw, catalog);
     next.evaluated++;
     next.watermark = c.createdAt;
     const ref = verifiedReference(c, verdicts);
     next.reference = mergeCoverage(next.reference ?? coverageOf([]), coverageOf(ref));
+    if (!mayDiffer(c.raw)) continue;
+    // One reading can take half a second, so the two do not share a turn.
+    await yieldToEventLoop();
+    const a = normalizeExtraction(read).extraction;
+    const s = normalizeExtraction(await shadow.extract(c.raw, catalog)).extraction;
     const before = agreementScore(a, c.extraction, ref);
     const after = agreementScore(s, c.extraction, ref);
     const changed =

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Candidate } from "@/entities/drone/types";
 import type { DecisionKind } from "@/shared/contracts/rules-repo";
 import { emptySnapshot, setActiveRuleSnapshot } from "@/shared/contracts/rules";
 import { setServerServices } from "@/shared/infra/server-services.server";
@@ -74,13 +75,15 @@ const provenRule = (id: string, targetKey: string) => {
   };
 };
 
-function world(rules: ReturnType<typeof provenRule>[]) {
+function world(rules: ReturnType<typeof provenRule>[], reports: Candidate[] = []) {
   for (const r of rules) store.status.set(r.id, "shadow");
   const decisions: { ruleId: string; decision: DecisionKind; actor: string }[] = [];
   const target = new Map(rules.map((r) => [r.id, r.targetKey]));
   let queue: Promise<unknown> = Promise.resolve();
   const fake = fakeRulesRepo({
     shadowRules: () => rules.filter((r) => store.status.get(r.id) === "shadow"),
+    activeRules: () => rules.filter((r) => store.status.get(r.id) === "active"),
+    candidatesSince: () => reports,
     activate: createPostgresRuleTransitions().activate,
     recordDecision: (ruleId: string, decision: DecisionKind, actor: string) => {
       decisions.push({ ruleId, decision, actor });
@@ -168,6 +171,53 @@ describe("a shadow run and a rule someone else moved", () => {
     expect(await runShadow()).toMatchObject({ ran: true, promoted: [] });
     expect(store.status.get("r2")).toBe("shadow");
     expect(w.decisions).toHaveLength(2);
+  });
+});
+
+describe("what a shadow run scores a rule on", () => {
+  const report = (id: string, raw: string) =>
+    ({
+      id,
+      source: `tg:test/${id}`,
+      raw: `${raw} Reported by the regional desk after a field demonstration this week.`,
+      createdAt: new Date(Date.now() - HOUR).toISOString(),
+      status: "queued",
+      extraction: { name: "ZALA", aliases: [], specs: [], rfBands: [], operators: [] },
+    }) as unknown as Candidate;
+  const stopping = (id: string, key: string, word: string) => ({
+    ...provenRule(id, key),
+    payload: { word },
+  });
+  const scored = (w: ReturnType<typeof world>) =>
+    Object.fromEntries(
+      w
+        .callsOf("saveShadowMetrics")
+        .map(({ args }) => [args[0], args[1] as { evaluated: number; concordant: number }]),
+    );
+
+  it("counts a report where the rule takes a wrong name away, and one it cannot change", async () => {
+    vi.stubEnv("RULES_AUTOPROMOTE", "off");
+    const w = world(
+      [stopping("r1", "range", "sparta"), stopping("r2", "speed", "nowhere")],
+      [report("a", "ZALA reported SPARTA deployment near the front.")],
+    );
+    await runShadow();
+    expect(scored(w)).toMatchObject({
+      r1: { evaluated: 41, hits: 11, concordant: 11, conflicts: 0 },
+      r2: { evaluated: 41, hits: 10, concordant: 10, conflicts: 0 },
+    });
+  });
+
+  it("gives no credit for what a rule activated earlier in the same run already does", async () => {
+    const w = world(
+      [stopping("r1", "range", "sparta"), stopping("r2", "speed", "sparta")],
+      [report("a", "ZALA reported SPARTA deployment near the front.")],
+    );
+    expect((await runShadow()).promoted[0]).toBe("r1");
+    expect(scored(w)).toMatchObject({
+      r1: { evaluated: 41, concordant: 11 },
+      r2: { evaluated: 41, concordant: 10 },
+    });
   });
 });
 
