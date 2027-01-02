@@ -161,14 +161,17 @@ mirror_media() {
   [ -d "$MEDIA_SRC" ] || return 0
   mkdir -p "$MEDIA_MIRROR"
   # A copy is written here and renamed into the mirror when it is whole, so a full disk or a stopped
-  # run leaves no half image there. Beside the mirror, so it is never counted or restored as one.
-  local partial="$BACKUP_DIR/.media.partial"
-  local copied=0 removed=0 failed=0 refused=0 present=0 files=0 bytes=0 unread="" f size day list
+  # run leaves no half image there. Beside the mirror, so it is never counted or restored as one, and
+  # under a name of this run's own: a lock older than 6 h is taken over, so two runs can meet.
+  local partial="$BACKUP_DIR/.media.partial.${HOSTNAME:-}.$$.$RANDOM"
+  local copied=0 removed=0 failed=0 refused=0 present=0 files=0 bytes=0 unread="" counted=1 f size day list
   local -A original=() copy=()
-  rm -f "$partial"
+  # What a stopped run left. By the time of the last change to the file itself (-cmin): cp -p gives it
+  # the image's own date, and one that another run is writing now must stay.
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name '.media.partial*' -cmin +360 -delete 2>/dev/null
   list="$(mktemp)"
   # One listing per side with the sizes, and no process per file that is already there.
-  list_files "$MEDIA_MIRROR" "$list" || unread="the mirror"
+  list_files "$MEDIA_MIRROR" "$list" || { unread="the mirror" counted=0; }
   while IFS= read -r -d '' f; do
     copy["${f#* }"]="${f%% *}"
   done <"$list"
@@ -185,7 +188,8 @@ mirror_media() {
     if ! cp -p "$MEDIA_SRC/$f" "$partial" && ! cp "$MEDIA_SRC/$f" "$partial"; then
       # Gone means that the app deleted it after the listing.
       [ -e "$MEDIA_SRC/$f" ] && failed=$((failed + 1))
-    elif [ -n "${copy[$f]-}" ] && ! may_replace "$partial" "$f"; then
+    # The file is asked, not the listing, which may have missed it.
+    elif [ -e "$MEDIA_MIRROR/$f" ] && ! may_replace "$partial" "$f"; then
       refused=$((refused + 1))
     elif mv -f "$partial" "$MEDIA_MIRROR/$f"; then
       copied=$((copied + 1))
@@ -221,13 +225,14 @@ mirror_media() {
   for size in "${copy[@]}"; do
     [ -n "$size" ] && files=$((files + 1)) bytes=$((bytes + size))
   done
-  MEDIA_FILES="$files" MEDIA_BYTES="$bytes"
+  # A mirror that was listed in part has no count: too low a number would look like lost images.
+  [ "$counted" = 1 ] && MEDIA_FILES="$files" MEDIA_BYTES="$bytes"
   [ "$failed" -gt 0 ] && MEDIA_NOTE="${failed} could not be copied (tried again in the next run)"
   [ "$refused" -gt 0 ] &&
     MEDIA_NOTE+="${MEDIA_NOTE:+; }${refused} damaged in the media volume (the copy was left as it is)"
   [ -n "$unread" ] && MEDIA_NOTE+="${MEDIA_NOTE:+; }${unread} could not be read in full"
   MEDIA_NOTE="${MEDIA_NOTE:+images: $MEDIA_NOTE}"
-  log "images: ${copied} copied, ${removed} moved aside, ${MEDIA_FILES} in the mirror"
+  log "images: ${copied} copied, ${removed} moved aside, ${MEDIA_FILES:-an unknown number} in the mirror"
   [ -z "$MEDIA_NOTE" ] || log "$MEDIA_NOTE"
 }
 
@@ -361,7 +366,7 @@ case "${1:-loop}" in
     ls -lh "$BACKUP_DIR"/droneint-*.dump 2>/dev/null || echo "no dumps in ${BACKUP_DIR}"
     if has_runs_table; then
       q -c "select to_char(started_at, 'YYYY-MM-DD HH24:MI') || ' UTC  ' || status || '  ' ||
-                   coalesce(dump_file, '-') || '  ' || coalesce(detail, error, '')
+                   coalesce(dump_file, '-') || '  ' || concat_ws('; ', error, detail)
               from backup_runs order by started_at desc limit 20"
     fi
     ;;

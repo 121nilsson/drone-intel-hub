@@ -66,13 +66,17 @@ function bash(then: string, first = "") {
   expect(r.status, r.stderr).toBe(0);
   return r.stdout;
 }
+/** The file a copy is written to first, whatever its name. */
+const partials = () =>
+  readdirSync(join(root, "backups")).filter((n) => n.startsWith(".media.partial"));
 function mirror(first = "") {
   const out = bash(
     `mirror_media; printf '\\n=%s=%s=%s' "$MEDIA_FILES" "$MEDIA_BYTES" "$MEDIA_NOTE"`,
     first,
   );
   const [, files, bytes, note] = /\n=(\d*)=(\d*)=(.*)$/.exec(out)!;
-  return { files: Number(files), bytes: Number(bytes), note, copied: /(\d+) copied/.exec(out)![1] };
+  const number = (n: string | undefined) => (n ? Number(n) : undefined);
+  return { files: number(files), bytes: number(bytes), note, copied: /(\d+) copied/.exec(out)![1] };
 }
 /** A disk that fills up half-way through a file. */
 const FULL_DISK = `cp() { head -c 5 "\${@: -2:1}" > "\${@: -1}"; return 1; }`;
@@ -108,11 +112,27 @@ describe.skipIf(!usable)("the image mirror of the nightly backup", { timeout: 60
     expect(copied("aa/one")).toBe("0123456789");
   });
 
-  it("removes what a stopped run left, and never counts it", () => {
+  it("removes what a stopped run left hours ago, not what another run is writing", () => {
     original("aa/one", "0123456789");
-    write("backups/.media.partial", "012");
+    write("backups/.media.partial.host.1.1", "012");
     expect(mirror()).toMatchObject({ files: 1, bytes: 10 });
-    expect(readdirSync(join(root, "backups"))).toEqual(["media"]);
+    expect(partials()).toEqual([".media.partial.host.1.1"]);
+    // A file's change time cannot be set back, so the script is given a shorter patience.
+    mirror(`find() { command find "\${@/#+360/-360}"; }`);
+    expect(partials()).toEqual([]);
+  });
+
+  it("gives each of two runs that meet whole images", () => {
+    const names = ["one", "two", "three"];
+    for (const n of names) original(`aa/${n}`, `the bytes of ${n}`);
+    // Another run comes and goes between this one's copy and its rename.
+    const r = mirror(`cp() {
+      command cp "$@" || return 1
+      [ -n "\${NESTED:-}" ] || NESTED=1 "$BASH" -c 'source "$1"; mirror_media' other "${SCRIPT}" >/dev/null
+    }`);
+    expect(r).toMatchObject({ files: 3, note: "" });
+    for (const n of names) expect(copied(`aa/${n}`)).toBe(`the bytes of ${n}`);
+    expect(partials()).toEqual([]);
   });
 
   it.each(["", "cut off"])("keeps the good copy when the original broke (%j)", (broken) => {
@@ -144,6 +164,16 @@ describe.skipIf(!usable)("the image mirror of the nightly backup", { timeout: 60
       note: "images: the media volume could not be read in full",
     });
     expect(inMirror()).toEqual(["one", "three", "two"]);
+  });
+
+  it("keeps a good copy that the listing of the mirror missed, and gives no count", () => {
+    const whole = "an image of some length";
+    original(image(whole), "cut off");
+    copy(image(whole), whole);
+    const r = mirror(`find() { [ "\${PWD##*/}" != media ] && command find "$@"; }`);
+    expect(copied(image(whole))).toBe(whole);
+    expect(r).toMatchObject({ files: undefined, bytes: undefined });
+    expect(r.note).toContain("the mirror could not be read in full");
   });
 
   it("moves an image the app deleted aside, but nothing when most are gone", () => {
@@ -196,5 +226,17 @@ describe.skipIf(!usable)("the image mirror of the nightly backup", { timeout: 60
       `${fine}; images: 1 could not be copied (tried again in the next run)`,
     );
     expect(detail("")).toBe(fine);
+  });
+
+  it("asks for both the error and the detail of a run when it lists them", () => {
+    // There is no database here, so psql prints the question: this reads the query, not its answer.
+    const psql = `psql() { case "$*" in *to_regclass*) echo t ;; *) echo "\${!#}" ;; esac; }`;
+    const r = spawnSync(
+      BASH,
+      ["-c", `${psql}; export -f psql; "$BASH" "$1" list`, "test", SCRIPT],
+      { encoding: "utf8", env: { ...process.env, BACKUP_DIR: root.replaceAll("\\", "/") } },
+    );
+    expect(r.stdout).toContain("from backup_runs");
+    expect(r.stdout).toContain("concat_ws('; ', error, detail)");
   });
 });
