@@ -32,7 +32,7 @@ describe("the backup runs on the Operations page", () => {
       },
     ];
     render(<BackupPanel />);
-    expect(screen.getByText(/the last run did not count them/)).toBeInTheDocument();
+    expect(screen.getByText("no count from the last run")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Backup runs"));
     expect(screen.getAllByText("pg_dump failed: No space left on device").length).toBeGreaterThan(
       0,

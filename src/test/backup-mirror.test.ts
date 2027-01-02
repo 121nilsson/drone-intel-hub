@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,6 +116,9 @@ describe.skipIf(!usable)("the image mirror of the nightly backup", { timeout: 60
   it("removes what a stopped run left hours ago, not what another run is writing", () => {
     original("aa/one", "0123456789");
     write("backups/.media.partial.host.1.1", "012");
+    // As `cp -p` leaves it: written now, with the date of an old image.
+    const old = new Date("2026-01-01T00:00:00Z");
+    utimesSync(join(root, "backups/.media.partial.host.1.1"), old, old);
     expect(mirror()).toMatchObject({ files: 1, bytes: 10 });
     expect(partials()).toEqual([".media.partial.host.1.1"]);
     // A file's change time cannot be set back, so the script is given a shorter patience.

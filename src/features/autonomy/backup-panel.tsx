@@ -213,7 +213,7 @@ export function BackupPanel({ id }: { id?: string }) {
                   hint={
                     s.lastFinished?.mediaBytes !== undefined
                       ? `${bytes(s.lastFinished.mediaBytes)} in the media folder of the backups`
-                      : "the last run did not count them; see what it said below"
+                      : "no count from the last run"
                   }
                 />
               </Figures>
