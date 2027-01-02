@@ -82,6 +82,12 @@ export function JunkFilterPanel({ id }: { id?: string }) {
             {n(r.marks.all)} in all, {n(r.marks.fresh)} since the last training; {n(r.marks.needed)}{" "}
             start another
           </Row>
+          <Row label="Over time">
+            <Link to="/images" search={{ tab: "charts" }} className="text-primary hover:underline">
+              Charts
+            </Link>{" "}
+            of what it set aside, its mistakes and the image model's speed
+          </Row>
           <Row label="Second image model">
             {r.service
               ? `set; ${n(r.service.waiting)} pictures wait for it`

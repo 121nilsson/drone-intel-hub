@@ -143,6 +143,14 @@ export function TimePlot({
                 opacity=".14"
               />
             )}
+            {band.length === 1 && (
+              <path
+                stroke={col}
+                strokeWidth={2}
+                opacity=".35"
+                d={"M" + band[0]!.x + " " + y(band[0]!.p.low!) + "V" + y(band[0]!.p.high!)}
+              />
+            )}
             {!bars && !scatter && (
               <path
                 fill="none"

@@ -22,6 +22,7 @@ import type { ImageReading, JunkScreen, MediaAsset } from "@/entities/media/type
 import type { StorageBackend } from "@/shared/contracts/backend";
 import type { JunkFilterRepo, JunkRow } from "@/shared/contracts/junk-filter-repo";
 import type { MediaStore } from "@/shared/contracts/media-store";
+import type { ServiceRun } from "@/shared/contracts/picture-history-repo";
 import type { FilterVersionWithWeights } from "@/shared/contracts/people-filter-repo";
 import { imageFeatures } from "@/shared/infra/media/image-features.server";
 import {
@@ -34,6 +35,7 @@ import { screensInForce } from "@/shared/infra/media/people-filter.server";
 import { setMediaStore } from "@/shared/infra/media/select.server";
 import { nullJunkFilterRepo } from "@/shared/infra/null-repos/junkFilter";
 import { nullLedgerRepo } from "@/shared/infra/null-repos/ledger";
+import { nullPictureHistoryRepo } from "@/shared/infra/null-repos/pictureHistory";
 import { nullPeopleFilterRepo } from "@/shared/infra/null-repos/peopleFilter";
 import { serverServices, setServerServices } from "@/shared/infra/server-services.server";
 import { junkFilterOutcome } from "@/shared/infra/task-runs.server";
@@ -497,8 +499,14 @@ describe("the second image model", () => {
     vi.stubEnv("IMAGE_FEATURES_URL", "http://npu:8092");
     const ask = answer(good);
     vi.stubGlobal("fetch", ask);
-    expect(await imageFeatures(new Uint8Array(1))).toHaveLength(EXTRA_VECTOR_LENGTH);
+    const got = await imageFeatures(new Uint8Array(1));
+    expect(got!.vector).toHaveLength(EXTRA_VECTOR_LENGTH);
+    expect(got!.modelMs).toBeNull();
     expect(String((ask.mock.calls as unknown[][])[0]![0])).toBe("http://npu:8092/embed");
+    vi.stubGlobal("fetch", answer({ ...good, inference_ms: 19.7 }));
+    expect((await imageFeatures(new Uint8Array(1)))!.modelMs).toBe(19.7);
+    vi.stubGlobal("fetch", answer({ ...good, inference_ms: "fast" }));
+    expect((await imageFeatures(new Uint8Array(1)))!.modelMs).toBeNull();
     vi.stubGlobal("fetch", answer({ ...good, model: "other" }));
     await expect(imageFeatures(new Uint8Array(1))).rejects.toThrow("runs other");
     vi.stubGlobal("fetch", answer({ ...good, features: [1, 2] }));
@@ -555,6 +563,65 @@ describe("the second image model", () => {
     vi.stubGlobal("fetch", answer({}, 500));
     expect(await run()).toMatchObject({ seen: 0, cutShort: true });
     expect(noted).toHaveLength(1);
+  });
+
+  it("keeps what each run took, and nothing of a run that asked about no picture", async () => {
+    vi.stubEnv("IMAGE_FEATURES_URL", "http://npu:8092");
+    const runs: ServiceRun[] = [];
+    setServerServices({
+      ...serverServices(),
+      pictureHistory: { ...nullPictureHistoryRepo, saveServiceRun: async (r) => void runs.push(r) },
+    });
+    await run();
+    expect(runs).toEqual([]);
+    add(1, true);
+    add(2, true);
+    const took = [10, 30];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL) =>
+        url.pathname === "/health"
+          ? new Response(JSON.stringify({ device: "NPU" }))
+          : new Response(JSON.stringify({ ...good, inference_ms: took.shift() })),
+      ),
+    );
+    await run();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      task: "media:junk",
+      at: new Date(NOW).toISOString(),
+      device: "NPU",
+      pictures: 2,
+      failed: 0,
+      modelMedianMs: 20,
+      failure: null,
+    });
+    expect(runs[0]!.answerMedianMs).toBeGreaterThanOrEqual(0);
+    add(3, true);
+    vi.stubGlobal("fetch", answer({}, 503));
+    clock += 1000;
+    await run();
+    expect(runs[1]).toMatchObject({ pictures: 0, modelMedianMs: null, device: null });
+    expect(runs[1]!.failure).toContain("503");
+  });
+
+  it("sets pictures aside also when a run's times cannot be saved", async () => {
+    vi.stubEnv("IMAGE_FEATURES_URL", "http://npu:8092");
+    vi.stubGlobal("fetch", answer(good));
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    setServerServices({
+      ...serverServices(),
+      pictureHistory: {
+        ...nullPictureHistoryRepo,
+        saveServiceRun: async () => {
+          throw new Error("no such table");
+        },
+      },
+    });
+    add(1, true);
+    expect(await run()).toMatchObject({ ran: true, seen: 1 });
+    expect(said).toHaveBeenCalled();
+    said.mockRestore();
   });
 
   it("does not get around a stop by another set of models", async () => {

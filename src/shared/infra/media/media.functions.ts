@@ -1,4 +1,5 @@
 import type { JunkFilterReport } from "@/shared/contracts/junk-filter-report";
+import type { PictureHistoryReport } from "@/shared/contracts/picture-history-report";
 import type { KindCheckReport } from "@/shared/contracts/kind-check-report";
 import { createServerFn } from "@tanstack/react-start";
 import {
@@ -190,6 +191,14 @@ export const fetchKindCheck = createServerFn({ method: "GET" }).handler(
   async (): Promise<KindCheckReport> => {
     const { kindCheckReport } = await import("./kind-check.server");
     return await kindCheckReport();
+  },
+);
+
+/** What the picture filters and the second image model did over time. */
+export const fetchPictureHistory = createServerFn({ method: "GET" }).handler(
+  async (): Promise<PictureHistoryReport> => {
+    const { pictureHistoryReport } = await import("./picture-history.server");
+    return await pictureHistoryReport();
   },
 );
 

@@ -16,6 +16,7 @@ import { FilterChip } from "@/shared/ui/filters";
 import { ImageBlurToggle, MediaLightbox, useImageBlur } from "@/shared/ui/media";
 import { Btn, EmptyState, Loading, PageTitle, Panel, Segmented } from "@/shared/ui/primitives";
 import { SystemPicker } from "@/shared/ui/system-picker";
+import { FilterCharts } from "./filter-charts";
 import { FilterReport } from "./filter-report";
 import { IN_VIEW } from "./in-view";
 import { ImageTile } from "./image-tile";
@@ -76,7 +77,7 @@ function unlinked(
   ).length;
 }
 
-/** Every stored picture, what is known about it and what can be done to it, and the people filter. */
+/** Every stored picture, what is known about it and what can be done to it, and how the filters do. */
 export function ImagesPage({
   search,
   onSearch,
@@ -86,7 +87,7 @@ export function ImagesPage({
 }) {
   return (
     <div className="space-y-4">
-      <PageTitle subtitle="Sort the stored pictures, and see how well the people filter does it on its own.">
+      <PageTitle subtitle="Sort the stored pictures, and see how well the filters do it on their own.">
         Images
       </PageTitle>
       <Segmented
@@ -95,14 +96,17 @@ export function ImagesPage({
         options={[
           { value: "pictures", label: "Pictures" },
           { value: "filter", label: "People filter" },
+          { value: "charts", label: "Charts" },
         ]}
         onChange={(tab) => {
           const { tab: _was, ...rest } = search;
-          onSearch(tab === "filter" ? { ...rest, tab } : rest);
+          onSearch(tab === "pictures" ? rest : { ...rest, tab });
         }}
       />
       {search.tab === "filter" ? (
         <FilterReport />
+      ) : search.tab === "charts" ? (
+        <FilterCharts />
       ) : (
         <Pictures search={search} onSearch={onSearch} />
       )}

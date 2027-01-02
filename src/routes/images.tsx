@@ -4,7 +4,7 @@ import { parseImagesSearch } from "@/features/images/search";
 
 const title = "Images — DRONE//INT";
 const description =
-  "Every stored picture: sort it, link it to the system it shows or delete it, and see how the people filter does.";
+  "Every stored picture: sort it, link it to the system it shows or delete it, and see how the picture filters do.";
 
 export const Route = createFileRoute("/images")({
   // The chosen pictures and the page are shareable state.

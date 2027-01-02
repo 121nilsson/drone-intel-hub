@@ -34,12 +34,13 @@ export const paint = (i: number) =>
 export const tone = (s: string, i: number) =>
   /^(failed|interrupted|rejected|timeout|wrong)$/i.test(s)
     ? "var(--destructive)"
-    : /^(pending|alert|uncertain|unverified)$/i.test(s)
+    : /^(pending|alert|uncertain|unverified|limit .*)$/i.test(s)
       ? "var(--warning)"
       : /^(ok|verified|success|processed)$/i.test(s)
         ? "var(--success)"
         : paint(i);
-export const isDashedSeries = (name: string) => name.includes("Previous") || name === "Projection";
+export const isDashedSeries = (name: string) =>
+  name.includes("Previous") || name === "Projection" || name.startsWith("Limit");
 export const describe = (p: Point) =>
   [
     p.label,

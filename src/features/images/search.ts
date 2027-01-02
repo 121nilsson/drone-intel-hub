@@ -2,7 +2,7 @@ import { IMAGE_VIEWS, type ImageView } from "@/shared/contracts/image-library";
 
 /** What the Images page shows, as its address. All pictures, from the newest, is the default. */
 export interface ImagesSearch {
-  tab?: "filter";
+  tab?: "filter" | "charts";
   view?: ImageView;
   /** A system's id. */
   system?: string;
@@ -16,7 +16,7 @@ export function parseImagesSearch(s: Record<string, unknown>): ImagesSearch {
   const system = typeof s["system"] === "string" ? s["system"].trim() : "";
   const from = Number(s["from"]);
   return {
-    ...(s["tab"] === "filter" ? { tab: "filter" as const } : {}),
+    ...(s["tab"] === "filter" || s["tab"] === "charts" ? { tab: s["tab"] } : {}),
     ...(view && view !== "all" ? { view } : {}),
     ...(system && system.length <= 200 ? { system } : {}),
     ...(Number.isInteger(from) && from > 0 && from <= 10_000_000 ? { from } : {}),
