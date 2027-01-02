@@ -458,6 +458,30 @@ export interface FieldRecord {
 
 export type FilterStanding = "too few to tell" | "within budget" | "over budget" | "not decided";
 
+type Screened = Known & { id: string; screen?: PeopleScreen | undefined };
+
+/** A picture somebody has decided since a filter took it, and whether the filter was wrong. */
+export interface DecidedPicture {
+  at: string;
+  wrong: boolean;
+}
+
+/** What is known since of a picture of the sample, or undefined while nothing decides it. */
+function answeredSince(p: Screened): { at: string; people: boolean | undefined } | undefined {
+  if (!isSample(p.id) || !p.screen || !p.reading || p.reading.at <= p.screen.at) return undefined;
+  const people = peopleLabel(p);
+  return people === undefined && p.reading.kind !== "people"
+    ? undefined
+    : { at: p.reading.at, people };
+}
+
+/** The flagged pictures of the sample that have been decided since, of every version. */
+export const peopleDecided = (pictures: readonly Screened[]): DecidedPicture[] =>
+  pictures.flatMap((p) => {
+    const known = p.screen?.people ? answeredSince(p) : undefined;
+    return known ? [{ at: known.at, wrong: !known.people }] : [];
+  });
+
 /**
  * Counts only the sample (`isSample`), and there only pictures the reader has answered for: those
  * are read at their ordinary place whatever the filter or an analyst said of them. Among the rest a
@@ -465,17 +489,16 @@ export type FilterStanding = "too few to tell" | "within budget" | "over budget"
  * would be counted as wrong. Where both have answered, the analyst's answer holds.
  */
 export function fieldRecord(
-  pictures: readonly (Known & { id: string; screen?: PeopleScreen | undefined })[],
+  pictures: readonly Screened[],
   version: number,
   /** When the version began to act: a version put back in use is not judged on what it did before. */
   since = "",
 ): FieldRecord {
   const r: FieldRecord = { flagged: 0, wrong: 0, hardwareWrong: 0, passed: 0, missed: 0 };
   for (const p of pictures) {
-    if (!isSample(p.id) || p.screen?.version !== version || !p.reading) continue;
-    if (p.reading.at <= p.screen.at || p.reading.at <= since) continue;
-    const people = peopleLabel(p);
-    if (people === undefined && p.reading.kind !== "people") continue;
+    const known = answeredSince(p);
+    if (!known || p.screen?.version !== version || known.at <= since) continue;
+    const { people } = known;
     if (!p.screen.people) {
       r.passed++;
       if (people) r.missed++;

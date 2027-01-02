@@ -18,6 +18,7 @@ export function TimePlot({
   log,
   cursor,
   events,
+  until,
   plotWidth,
 }: PlotProps & { plotWidth: number }) {
   const ps = c.points,
@@ -34,7 +35,7 @@ export function TimePlot({
     scatter || survival ? p.x! : c.time && !bars ? stamp(p.label) : index.get(p.label)!;
   const xs = ps.map(xVal),
     xmin = scatter || survival ? 0 : Math.min(...xs),
-    xmax = Math.max(...xs);
+    xmax = Math.max(...xs, ...(until !== undefined && c.time && !bars ? [until] : []));
   const span = plotWidth - 74;
   const x = (v: number) =>
     54 +
@@ -141,6 +142,14 @@ export function TimePlot({
                 ].join(" ")}
                 fill={col}
                 opacity=".14"
+              />
+            )}
+            {band.length === 1 && (
+              <path
+                stroke={col}
+                strokeWidth={2}
+                opacity=".35"
+                d={"M" + band[0]!.x + " " + y(band[0]!.p.low!) + "V" + y(band[0]!.p.high!)}
               />
             )}
             {!bars && !scatter && (

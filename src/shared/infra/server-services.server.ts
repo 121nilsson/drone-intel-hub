@@ -66,6 +66,9 @@ import { createPostgresJunkFilterRepo } from "@/shared/infra/postgres/junk-filte
 import { nullJunkFilterRepo } from "@/shared/infra/null-repos/junkFilter";
 import type { KindCheckRepo } from "@/shared/contracts/kind-check-repo";
 import { createPostgresKindCheckRepo } from "@/shared/infra/postgres/kind-check-repo.server";
+import type { PictureHistoryRepo } from "@/shared/contracts/picture-history-repo";
+import { nullPictureHistoryRepo } from "@/shared/infra/null-repos/pictureHistory";
+import { createPostgresPictureHistoryRepo } from "@/shared/infra/postgres/picture-history-repo.server";
 import { nullKindCheckRepo } from "@/shared/infra/null-repos/kindCheck";
 import type { OpsRepo } from "@/shared/contracts/ops-repo";
 import type { ProbeRepo } from "@/shared/contracts/probe-repo";
@@ -116,6 +119,8 @@ export interface ServerServices {
   peopleFilter: PeopleFilterRepo;
   junkFilter: JunkFilterRepo;
   kindCheck: KindCheckRepo;
+  /** What the picture filters set aside per day, and what the second image model took. */
+  pictureHistory: PictureHistoryRepo;
   /** Database ping and the backup service's run log. */
   ops: OpsRepo;
   /** Known-answer probe results (evaluation:probes). */
@@ -152,6 +157,7 @@ function build(kind: BackendKind): ServerServices {
         peopleFilter: createPostgresPeopleFilterRepo(),
         junkFilter: createPostgresJunkFilterRepo(),
         kindCheck: createPostgresKindCheckRepo(),
+        pictureHistory: createPostgresPictureHistoryRepo(),
         ops: createPostgresOpsRepo(),
         probes: createPostgresProbeRepo(),
         webSearch: createWebSearch(),
@@ -181,6 +187,7 @@ function build(kind: BackendKind): ServerServices {
         peopleFilter: nullPeopleFilterRepo,
         junkFilter: nullJunkFilterRepo,
         kindCheck: nullKindCheckRepo,
+        pictureHistory: nullPictureHistoryRepo,
         ops: nullOpsRepo,
         probes: nullProbeRepo,
         webSearch: createWebSearch(),

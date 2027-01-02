@@ -110,7 +110,7 @@ async function checkRun(opts: RunOptions): Promise<KindCheckRun> {
   if (!(await switchOn("picture_kind"))) return skipped("the kind check is off");
   if (!serverServices().backend.capabilities.sql) return skipped("no database configured");
   const at = new Date(opts.now ?? Date.now()).toISOString();
-  const extra = await giveExtraNumbers(opts.budgetMs ?? BUDGET_MS);
+  const extra = await giveExtraNumbers(opts.budgetMs ?? BUDGET_MS, { task: KIND_ACTOR, at });
   const pictures = await filedPictures();
   const stopped = await brake(pictures);
   const trained = await trainIfDue(pictures, opts.rest);

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { eyesOf } from "@/entities/media/junk-filter";
 import { KIND_STOP_RATE } from "@/entities/media/kind-check";
 import type { KindCheckReport } from "@/shared/contracts/kind-check-report";
@@ -82,6 +83,12 @@ export function KindCheckPanel({ id }: { id?: string }) {
               version {r.last.version}, {r.last.state.replace("_", " ")}: {r.last.reason}
             </Row>
           )}
+          <Row label="Over time">
+            <Link to="/images" search={{ tab: "charts" }} className="text-primary hover:underline">
+              Charts
+            </Link>{" "}
+            of what it set aside, its mistakes and the image model's speed
+          </Row>
           <Row label="Second image model">
             {r.service
               ? `set; ${n(r.service.waiting)} pictures wait for it`

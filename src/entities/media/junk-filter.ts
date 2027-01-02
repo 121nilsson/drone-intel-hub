@@ -5,6 +5,7 @@ import {
   isSample,
   SET_ASIDE_ERROR_BUDGET,
   standingFor,
+  type DecidedPicture,
   type FilterStanding,
 } from "./people-filter";
 import type { ImageKind, JunkScreen, MediaAsset } from "./types";
@@ -105,6 +106,28 @@ export interface JunkRecord {
 /** The newest decided pictures the filter is judged on. */
 export const RECORD_LENGTH = 100;
 
+type Judged = Known & { id: string; junk?: JunkScreen | undefined };
+
+/** The pictures of the sample set aside by the versions in `line`, or by any, and decided since. */
+export const junkDecided = (
+  pictures: readonly Judged[],
+  line?: ReadonlySet<number>,
+): DecidedPicture[] =>
+  pictures.flatMap((p) => {
+    const { junk, reading } = p;
+    if (!isSample(p.id) || !junk?.junk || !reading) return [];
+    if ((line && !line.has(junk.version)) || reading.at <= junk.at) return [];
+    const said = junkLabel(p);
+    if (said === undefined && SAYS_LITTLE.includes(reading.kind)) return [];
+    return [{ at: reading.at, wrong: said === undefined ? readAsUseful(p) : !said }];
+  });
+
+/** The newest `RECORD_LENGTH` of them, counted. */
+export function recordOf(decided: readonly DecidedPicture[]): JunkRecord {
+  const newest = [...decided].sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECORD_LENGTH);
+  return { flagged: newest.length, wrong: newest.filter((p) => p.wrong).length };
+}
+
 /**
  * Judges the filter, not one version: a new version comes with every 50 marks, which is sooner than
  * twenty pictures are decided, and a record that began again with each could never stop anything. So
@@ -115,21 +138,8 @@ export const RECORD_LENGTH = 100;
  * and only readings that came after the answer. An analyst's answer outranks the reader's: a model
  * reads an ambulance as a photograph of a system. A kind that says little decides nothing by itself.
  */
-export function junkRecord(
-  pictures: readonly (Known & { id: string; junk?: JunkScreen | undefined })[],
-  line?: ReadonlySet<number>,
-): JunkRecord {
-  const decided = pictures.flatMap((p) => {
-    const { junk, reading } = p;
-    if (!isSample(p.id) || !junk?.junk || !reading) return [];
-    if ((line && !line.has(junk.version)) || reading.at <= junk.at) return [];
-    const said = junkLabel(p);
-    if (said === undefined && SAYS_LITTLE.includes(reading.kind)) return [];
-    return [{ at: reading.at, useful: said === undefined ? readAsUseful(p) : !said }];
-  });
-  const newest = decided.sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECORD_LENGTH);
-  return { flagged: newest.length, wrong: newest.filter((p) => p.useful).length };
-}
+export const junkRecord = (pictures: readonly Judged[], line?: ReadonlySet<number>): JunkRecord =>
+  recordOf(junkDecided(pictures, line));
 
 /**
  * How often the reader sees a system in what analysts hide: 58 of 937 pictures (2027-01-01). Of

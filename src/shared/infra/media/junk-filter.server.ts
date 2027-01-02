@@ -95,7 +95,7 @@ async function filterRun(opts: RunOptions): Promise<JunkFilterRun> {
   if (!serverServices().backend.capabilities.sql) return skipped("no database configured");
   const at = new Date(opts.now ?? Date.now()).toISOString();
   const stopped = await brake();
-  const extra = await giveExtraNumbers(opts.budgetMs ?? BUDGET_MS);
+  const extra = await giveExtraNumbers(opts.budgetMs ?? BUDGET_MS, { task: JUNK_ACTOR, at });
   const trained = await trainIfDue(opts.rest);
   const v = await junkVersionInForce();
   const setAside = v ? await answerOpen(v, `junk:${at}`, new Date().toISOString()) : 0;

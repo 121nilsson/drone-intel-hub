@@ -3,12 +3,13 @@ import { errorRateUpperBound } from "@/entities/drone/audit";
 import {
   standingFor,
   type Breathe,
+  type DecidedPicture,
   type FilterLimits,
   type FilterStanding,
   type HeldOutResult,
   type PeopleClassifier,
 } from "./people-filter";
-import { JUNK_STOP_RATE, RECORD_LENGTH } from "./junk-filter";
+import { JUNK_STOP_RATE, recordOf } from "./junk-filter";
 import type { ImageKind, KindCheck, MediaAsset, NotOnPage, PictureKind } from "./types";
 
 /**
@@ -471,11 +472,19 @@ export function saidOf(
  * read before the check gets to them. One picture counts once, and as wrong when it belongs on any
  * page it was taken off.
  */
-export function kindRecord(
-  pictures: readonly (Known & Pick<MediaAsset, "kindCheck"> & { named?: string | undefined })[],
+export const kindRecord = (
+  pictures: readonly Judged[],
   trained?: ReadonlySet<string>,
-): KindRecord {
-  const decided = pictures.flatMap((p) => {
+): KindRecord => recordOf(kindDecided(pictures, trained));
+
+type Judged = Known & Pick<MediaAsset, "kindCheck"> & { named?: string | undefined };
+
+/** The pictures `kindRecord` counts the newest of. */
+export const kindDecided = (
+  pictures: readonly Judged[],
+  trained?: ReadonlySet<string>,
+): DecidedPicture[] =>
+  pictures.flatMap((p) => {
     const says = Object.entries(p.kindCheck?.not ?? {}).flatMap(([id, s]) => {
       if (trained && !trained.has(s.since)) return [];
       const said = saidOf(p, id, s.as, p.named ?? namedIn(p));
@@ -487,9 +496,6 @@ export function kindRecord(
       .at(-1);
     return at ? [{ at, wrong: says.some((s) => s.wrong) }] : [];
   });
-  const newest = decided.sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECORD_LENGTH);
-  return { flagged: newest.length, wrong: newest.filter((p) => p.wrong).length };
-}
 
 /**
  * The junk filter's: the budget of one in ten and the reader's own mistakes on top. In a replay of
