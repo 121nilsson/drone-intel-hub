@@ -128,6 +128,11 @@ describe("manual specification entry", () => {
       expect(await enter(range, value, unit)).toMatch(/^refused: .*km/);
   });
 
+  it("says how to write a unit it does not know by its short form", async () => {
+    expect(await enter(range, "37", "t")).toMatch(/in full, for example tonnes or inches/);
+    expect(await enter(range, "60000", "inches")).toMatch(/km$/);
+  });
+
   it("keeps what was typed where nothing is measured, and a unit known by its stored name", async () => {
     expect(await enter(role, "reconnaissance", "")).toBe("reconnaissance");
     expect(await enter(lot, "35", "systems")).toMatch(/^35\b/);

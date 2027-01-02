@@ -31,7 +31,7 @@ export function typedFigure(
     const own = !known && given.toLowerCase() === measuredIn?.toLowerCase();
     if (measuredIn && !twice && !own)
       throw new Error(
-        `“${together}” could not be read as a figure in ${measuredIn}. Check the value and the unit.`,
+        `“${together}” could not be read as a figure in ${measuredIn}. Check the value, and write the unit in full, for example tonnes or inches.`,
       );
     text = typed;
     normalized = alone;
