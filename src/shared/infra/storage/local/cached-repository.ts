@@ -35,6 +35,8 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
    * the one before, so when one meets a conflict the later ones carry the same outdated copy.
    */
   private unsaved = new Map<string, UnsavedWrite<CollectionMap[C]>[]>();
+  /** The documents of each `saveAll` under way: what happens to them is told when it is done. */
+  private together = new Set<ReadonlySet<string>>();
   /** Deletes the store has not answered, per document. */
   private dropping = new Map<string, number>();
   protected store: DocumentStore | null = null;
@@ -116,6 +118,7 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     else if (shown) this.items = this.items.map((x) => (x.id === id ? doc : x));
     // A delete that did not happen: the document is still there.
     else this.items = [...this.items, doc];
+    for (const ids of this.together) if (ids.has(id)) return;
     this.emit();
   }
 
@@ -423,6 +426,22 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     const store = this.store;
     if (!store) return;
     this.track(store, doc, replay);
+  }
+
+  /**
+   * `save` for documents changed together and already placed in `items`: subscribers hear of them
+   * once now and once when the store has answered all of them, also when it took none.
+   */
+  protected async saveAll(docs: readonly CollectionMap[C][], replay: Replay<CollectionMap[C]>) {
+    this.emit();
+    const store = this.store;
+    if (!store) return;
+    const ids = new Set(docs.map((doc) => doc.id));
+    this.together.add(ids);
+    for (const doc of docs) this.track(store, doc, replay);
+    await Promise.all([...ids].map((id) => this.confirmedTask(id, async () => {})));
+    this.together.delete(ids);
+    this.emit();
   }
 
   private track(store: DocumentStore, doc: CollectionMap[C], replay?: Replay<CollectionMap[C]>) {

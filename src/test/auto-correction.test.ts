@@ -318,6 +318,7 @@ describe("reviewCorrection", () => {
         if (next !== fresh) drones.upsert(next);
         return next;
       },
+      editAll: async () => {},
       create: async (doc) => doc,
     };
     const candidates = { list: () => [] as Candidate[] } as unknown as CandidateRepository;

@@ -303,15 +303,19 @@ describe("an analyst's undo", () => {
         auto,
       )!,
     ];
-    const upserts: Drone[] = [];
+    const edited: Drone[] = [];
     const repo = {
       list: () => store,
-      upsert: (d: Drone) => void upserts.push(d),
+      confirmed: {
+        editAll: async (ids: string[], apply: (d: Drone) => Drone) =>
+          void edited.push(...store.filter((d) => ids.includes(d.id)).map(apply)),
+      },
     };
     expect(withdrawSpecKey("gross_weight", { drones: repo as never }, "now")).toEqual({
       restored: 2,
     });
-    expect(upserts.every((d) => d.specs[0]!.keyVeto)).toBe(true);
+    expect(edited).toHaveLength(2);
+    expect(edited.every((d) => d.specs[0]!.keyVeto)).toBe(true);
     expect(withdrawSpecKey("other", { drones: repo as never })).toEqual({ restored: 0 });
   });
 });

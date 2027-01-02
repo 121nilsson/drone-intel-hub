@@ -67,6 +67,7 @@ function repo(initial: Drone[]) {
       if (next !== fresh) drones.upsert(next);
       return next;
     },
+    editAll: async () => {},
     create: async (doc) => doc,
     guarded: async ({ current, prerequisite, replacement }) => {
       if (

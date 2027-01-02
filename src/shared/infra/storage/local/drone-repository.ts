@@ -70,6 +70,7 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
     return {
       read: (id) => this.readConfirmed(id),
       edit: (id, apply) => this.editConfirmed(id, apply),
+      editAll: (ids, apply) => this.editAll(ids, apply),
       create: (drone) => this.createConfirmed(drone),
       guarded: this.store?.guardedDroneChange ? (change) => this.changeGuarded(change) : undefined,
     };
@@ -119,6 +120,18 @@ export class LocalDroneRepository extends CachedRepository<"drones"> implements 
     this.items =
       i >= 0 ? this.items.map((d) => (d.id === drone.id ? drone : d)) : [...this.items, drone];
     this.save(drone, replay);
+  }
+  private async editAll(ids: readonly string[], apply: (drone: Drone) => Drone) {
+    const wanted = new Set(ids);
+    const docs: Drone[] = [];
+    this.items = this.items.map((drone) => {
+      if (!wanted.has(drone.id)) return drone;
+      const next = apply(drone);
+      this.assertWritable(next);
+      docs.push(next);
+      return next;
+    });
+    if (docs.length) await this.saveAll(docs, apply);
   }
   remove(id: string) {
     this.items = this.items.filter((d) => d.id !== id);

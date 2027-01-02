@@ -61,6 +61,14 @@ export interface DroneRepository {
 export interface ConfirmedDroneEdits {
   read(id: string): Promise<VersionedDoc<Drone> | undefined>;
   edit(id: string, apply: (fresh: Drone) => Drone): Promise<Drone>;
+  /**
+   * The same edit on many stored entries, shown at once and saved one by one as `upsert` with a
+   * replay saves them. Every subscriber reads the whole catalogue again when told of a change, so
+   * they are told once when the edits are made and once when the store has answered them all, which
+   * is when this resolves. An entry that could not be saved does not reject: it is reported as a
+   * storage problem, and `read` says what the store has.
+   */
+  editAll(ids: readonly string[], apply: (fresh: Drone) => Drone): Promise<void>;
   create(drone: Drone): Promise<Drone>;
   readonly guarded?: ((change: GuardedDroneChange) => Promise<void>) | undefined;
 }
