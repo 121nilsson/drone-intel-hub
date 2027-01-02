@@ -5,6 +5,7 @@ import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { Btn, Panel, Segmented } from "@/shared/ui/primitives";
 import { evaluateHeuristic, type EvalReport } from "@/shared/infra/evaluation/evaluation";
 import { triggerEvaluation } from "@/shared/infra/evaluation/evaluation.functions";
+import { ranOrThrow } from "./job-answer";
 
 const SIZES = [50, 100, 250, 500];
 
@@ -80,7 +81,7 @@ export function RunEvaluationPanel({ onReport }: { onReport: (report: EvalReport
           onClick={async () => {
             setRunning(true);
             try {
-              const r = await triggerEvaluation();
+              const r = ranOrThrow(await triggerEvaluation());
               toast.success(`Server evaluation done: ${r.totalItems ?? 0} candidates`);
             } catch (e) {
               toast.error(`Server evaluation failed: ${(e as Error).message}`);

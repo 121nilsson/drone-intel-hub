@@ -7,6 +7,7 @@ import {
   triggerHarvest,
 } from "@/shared/infra/evaluation/evaluation.functions";
 import { ActionList } from "./action-list";
+import { ranOrThrow } from "./job-answer";
 
 export function TestCorpusPanel() {
   const [autoBusy, setAutoBusy] = useState<string | null>(null);
@@ -71,7 +72,7 @@ export function TestCorpusPanel() {
                   setAutoBusy("harvest");
                   setAutoStartedAt(Date.now());
                   try {
-                    const r = await triggerHarvest();
+                    const r = ranOrThrow(await triggerHarvest());
                     toast.success(`Harvest: ${r.inserted} new, ${r.skipped} skipped`);
                   } catch (e) {
                     toast.error(`Harvest failed: ${(e as Error).message}`);
@@ -97,7 +98,7 @@ export function TestCorpusPanel() {
                   setAutoBusy("adjudication");
                   setAutoStartedAt(Date.now());
                   try {
-                    const r = await triggerAdjudication();
+                    const r = ranOrThrow(await triggerAdjudication());
                     toast.success(`Adjudication: ${r.adjudicated} verdicts, ${r.inserted} new`);
                   } catch (e) {
                     toast.error(`Adjudication failed: ${(e as Error).message}`);

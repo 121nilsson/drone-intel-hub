@@ -480,7 +480,9 @@ export function RulesPanel() {
                       disabled={!!busy}
                       onClick={() =>
                         act("Reject", async () => {
-                          await triggerRejectRule({ data: { id: r.id } });
+                          const s = await triggerRejectRule({ data: { id: r.id } });
+                          if (!s.ok)
+                            throw new Error("the rule was not changed. See its status now");
                           return r.status === "active" ? "Moved to quarantine" : "Rejected";
                         })
                       }
