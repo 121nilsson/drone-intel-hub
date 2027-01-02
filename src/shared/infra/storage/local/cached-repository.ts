@@ -14,6 +14,14 @@ import { canonicalJsonStringify } from "@/entities/drone/claim-fingerprint";
 
 export type Replay<T> = (fresh: T) => T;
 
+/** A write on its way to the store. `doc` is what it will store, rebuilt when the stored copy moved. */
+interface UnsavedWrite<T> {
+  doc: T;
+  replay: Replay<T> | undefined;
+  /** It could not be made on the copy another writer left, so it is not sent. Already reported. */
+  lost?: boolean;
+}
+
 /**
  * Write-through cache: synchronous reads for the UI, async persistence to any DocumentStore.
  * Swapping storage = attaching a different store; features never change.
@@ -22,6 +30,13 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   private fns = new Set<() => void>();
   private problems = new StorageProblems();
   private queue = new WriteQueue();
+  /**
+   * The saves of each document that the store has not answered, oldest first. Each was made on top of
+   * the one before, so when one meets a conflict the later ones carry the same outdated copy.
+   */
+  private unsaved = new Map<string, UnsavedWrite<CollectionMap[C]>[]>();
+  /** Deletes the store has not answered, per document. */
+  private dropping = new Map<string, number>();
   protected store: DocumentStore | null = null;
   /** Revision of each document in `items`, as last read from or written to the store. */
   protected revs = new Map<string, number>();
@@ -62,17 +77,53 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   }
 
   /**
-   * A failed write may have advanced a revision or may have landed despite the error. Reload the
-   * stored truth so the cache does not keep showing an edit that was not saved; if even the
-   * reload fails, the warning above is all the UI can trust.
+   * A failed write may have advanced a revision or may have landed despite the error. Read the stored
+   * copy again so the cache does not keep showing an edit that was not saved; if even that fails, the
+   * warning above is all the UI can trust.
    */
-  private async recoverAfterFailure(message: string, cause: unknown) {
-    this.problems.report(message, cause);
+  private async recoverAfterFailure(store: DocumentStore, id: string, message: string, e: unknown) {
+    this.problems.report(message, e);
     try {
-      await this.reload();
-    } catch (e) {
-      this.problems.report(`could not reload ${this.collection}`, e);
+      const fresh = await this.stored(id, store);
+      // Nobody else wrote it: the edits waiting behind were made on this copy and can go as they are.
+      if (this.unsaved.has(id) && fresh?.rev === this.revs.get(id)) return;
+      this.rebase(id, fresh);
+    } catch (again) {
+      this.problems.report(`could not reload ${this.collection}/${id}`, again);
     }
+  }
+
+  /**
+   * Put a document on the copy the store has: the writes still waiting are made again on top of it,
+   * and the cache shows the outcome. Only this document is touched. Reading the whole collection again
+   * took back what other documents had been given and not yet stored, and dropped the posts older than
+   * the window a load gives.
+   */
+  protected rebase(id: string, fresh: VersionedDoc<CollectionMap[C]> | undefined) {
+    let doc = fresh?.doc;
+    for (const write of this.unsaved.get(id) ?? []) {
+      if (write.lost) continue;
+      if (doc && write.replay) doc = write.doc = write.replay(doc);
+      else {
+        write.lost = true;
+        this.reportLost(id);
+      }
+    }
+    if (fresh) this.revs.set(id, fresh.rev);
+    else this.revs.delete(id);
+    const shown = this.items.some((x) => x.id === id);
+    if (!doc) this.items = this.items.filter((x) => x.id !== id);
+    else if (shown) this.items = this.items.map((x) => (x.id === id ? doc : x));
+    // A delete that did not happen: the document is still there.
+    else this.items = [...this.items, doc];
+    this.emit();
+  }
+
+  protected reportLost(id: string, cause?: unknown) {
+    this.problems.report(
+      `${this.collection}/${id} changed in another session; your edit was reloaded, not saved`,
+      cause,
+    );
   }
 
   /**
@@ -102,10 +153,26 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     }
   }
 
-  /** Replace the cache with a store snapshot, revisions included. */
+  /**
+   * Replace the cache with a store snapshot, revisions included. A document with a save on its way
+   * keeps its edit and the revision that was made on: with the snapshot's revision the save would pass
+   * over what another writer stored meanwhile.
+   */
   protected adopt(loaded: VersionedDoc<CollectionMap[C]>[]) {
-    this.items = loaded.map((entry) => entry.doc);
+    const edited = new Map(
+      [...this.unsaved].flatMap(([id, writes]) => {
+        const doc = writes.filter((w) => !w.lost).at(-1)?.doc;
+        return doc ? [[id, { doc, rev: this.revs.get(id) }] as const] : [];
+      }),
+    );
+    this.items = loaded.map((entry) => edited.get(entry.doc.id)?.doc ?? entry.doc);
     this.revs = new Map(loaded.map((entry) => [entry.doc.id, entry.rev]));
+    const listed = new Set(loaded.map((entry) => entry.doc.id));
+    const left = [...edited].flatMap(([id, { doc }]) => (listed.has(id) ? [] : [doc]));
+    if (left.length) this.items = [...left, ...this.items];
+    for (const [id, { rev }] of edited)
+      if (rev === undefined) this.revs.delete(id);
+      else this.revs.set(id, rev);
   }
 
   protected take(loaded: VersionedDoc<CollectionMap[C]>[]) {
@@ -118,6 +185,8 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     // Load and seed before switching the pointer: a failed attach must leave the repository on
     // its previous store, never half-attached to one that cannot read or write it.
     const loaded = await store.load(this.collection);
+    // What is on its way to another store is not an edit of this one's documents.
+    if (store !== this.store) this.unsaved.clear();
     if (loaded === null) {
       await store.seed(this.collection, this.items);
       this.store = store;
@@ -204,8 +273,10 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     });
   }
 
-  private async stored(id: string): Promise<VersionedDoc<CollectionMap[C]> | undefined> {
-    const store = this.store;
+  private async stored(
+    id: string,
+    store = this.store,
+  ): Promise<VersionedDoc<CollectionMap[C]> | undefined> {
     if (!store) {
       const doc = this.items.find((item) => item.id === id);
       return doc && { doc, rev: this.revs.get(id) ?? 0 };
@@ -226,12 +297,21 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
     previous: CollectionMap[C] | undefined,
     row?: VersionedDoc<CollectionMap[C]>,
   ) {
-    // A newer optimistic edit already queued for this ID must still conflict and replay against
-    // the stored revision. Advancing its base revision here would let it overwrite this edit.
-    if (this.items.find((item) => item.id === id) !== previous) return;
+    // Deleted meanwhile: what the cache shows, and what waits behind the delete, no longer stand on
+    // this edit.
+    if (this.dropping.has(id)) return;
+    // Edits made meanwhile wait behind this one. They are made again on what it stored: with only its
+    // revision they would overwrite it.
+    if (this.unsaved.has(id)) return this.rebase(id, row);
+    const shown = this.items.find((item) => item.id === id);
+    if (shown !== previous) {
+      // Read in, or read again, while this was under way: the copy from before it gives way to it.
+      const older = shown && row && this.store && (this.revs.get(id) ?? 0) < row.rev;
+      if (!older) return;
+    }
     if (row) {
-      this.items = previous
-        ? this.items.map((item) => (item === previous ? row.doc : item))
+      this.items = shown
+        ? this.items.map((item) => (item === shown ? row.doc : item))
         : [...this.items, row.doc];
       this.revs.set(id, row.rev);
     } else {
@@ -334,8 +414,8 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
    *
    * `replay` is what makes a conflict recoverable: after another writer changes the stored
    * copy, it receives the fresh document and returns the change applied to it. Callers that
-   * cannot reapply their edit should omit it - the cache is then reloaded, so the user sees
-   * the stored truth rather than an edit that was silently thrown away.
+   * cannot reapply their edit should omit it - the cache then gets the stored copy, so the user
+   * sees the truth rather than an edit that was silently thrown away.
    */
   protected save(doc: CollectionMap[C], replay?: Replay<CollectionMap[C]>) {
     this.assertWritable(doc);
@@ -346,82 +426,105 @@ export abstract class CachedRepository<C extends Collection> implements Subscrib
   }
 
   private track(store: DocumentStore, doc: CollectionMap[C], replay?: Replay<CollectionMap[C]>) {
+    const { id } = doc;
+    const write: UnsavedWrite<CollectionMap[C]> = { doc, replay };
+    const writes = this.unsaved.get(id) ?? [];
+    writes.push(write);
+    this.unsaved.set(id, writes);
+    // A delete made since has taken the earlier saves off: they are only on their way out, and what the
+    // cache shows is no longer theirs to say.
+    const current = () => this.unsaved.get(id) === writes;
+    const settle = () => {
+      const at = writes.indexOf(write);
+      if (at >= 0) writes.splice(at, 1);
+      if (!writes.length && this.unsaved.get(id) === writes) this.unsaved.delete(id);
+    };
     this.queue.enqueue(
-      doc.id,
-      () => this.persist(store, doc, replay),
-      (e) => this.problems.report(`could not save ${this.collection}`, e),
+      id,
+      () => this.persist(store, id, write, settle, current),
+      (e) => {
+        settle();
+        this.problems.report(`could not save ${this.collection}`, e);
+      },
     );
   }
 
   /**
    * Conflict loop for one write: the revision this cache last saw is sent as `expectedRev`. On a
-   * conflict the cache is reloaded and `replay` reapplies the edit to the fresh copy, up to three
-   * attempts; without a replay (or without the document after reload) the edit is reported as
-   * lost and the stored copy stays.
+   * conflict the stored copy is read and this write and those waiting behind it are made again on it
+   * (`rebase`), up to three attempts. A write that cannot be made again is reported as lost and the
+   * stored copy stays. `settle` takes the write off the waiting ones, `current` says whether it is
+   * still among them.
    */
   private async persist(
     store: DocumentStore,
-    doc: CollectionMap[C],
-    replay?: Replay<CollectionMap[C]>,
+    id: string,
+    write: UnsavedWrite<CollectionMap[C]>,
+    settle: () => void,
+    current: () => boolean,
   ) {
-    let candidate = doc;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 3 && !write.lost; attempt++) {
+      const sent = write.doc;
       try {
-        // The revision is read per call: a retry after a dropped connection must not reuse one the
-        // first attempt's reload has since replaced.
+        // The revision is read per call: a retry after a dropped connection must not reuse one that
+        // has since been replaced.
         const rev = await this.withRetry(() =>
-          store.put(this.collection, candidate, this.revs.get(candidate.id) ?? null),
+          store.put(this.collection, sent, this.revs.get(id) ?? null),
         );
-        this.revs.set(candidate.id, rev);
+        this.revs.set(id, rev);
+        settle();
         return;
       } catch (e) {
+        if (!current()) return;
         if (!(e instanceof DocumentConflictError)) {
-          await this.recoverAfterFailure(`could not save ${this.collection}/${candidate.id}`, e);
+          settle();
+          await this.recoverAfterFailure(store, id, `could not save ${this.collection}/${id}`, e);
           return;
         }
-        await this.reload();
-        const fresh = this.items.find((x) => x.id === candidate.id);
+        const fresh = await this.stored(id, store);
         // A retry whose first attempt had landed (the reply was lost) conflicts with its own write.
         // The stored copy is then the edit: nothing was lost, so nothing is reported.
-        if (fresh && JSON.stringify(fresh) === JSON.stringify(candidate)) return;
-        if (!replay || !fresh) {
-          this.problems.report(
-            `${this.collection}/${candidate.id} changed in another session; your edit was reloaded, not saved`,
-          );
+        if (fresh && canonicalJsonStringify(fresh.doc) === canonicalJsonStringify(sent)) {
+          this.revs.set(id, fresh.rev);
+          settle();
           return;
         }
-        candidate = replay(fresh);
-        // Only replace the optimistic copy if it is still the one this write was based on; a
-        // newer local edit belongs to the next write in the chain.
-        const current = this.items.find((x) => x.id === candidate.id);
-        if (current === doc || current === fresh) {
-          this.items = this.items.map((x) => (x.id === candidate.id ? candidate : x));
-          this.emit();
-        }
+        if (!current()) return;
+        this.rebase(id, fresh);
       }
     }
+    settle();
+    if (write.lost) return;
     this.problems.report(
-      `${this.collection}/${doc.id} kept changing in other sessions; the stored copy was reloaded`,
+      `${this.collection}/${id} kept changing in other sessions; the stored copy was reloaded`,
     );
-    await this.reload();
+    this.rebase(id, await this.stored(id, store));
   }
 
   protected drop(id: string) {
     this.emit();
     const store = this.store;
+    // A save made after this inserts anew: it does not stand on the ones before.
+    this.unsaved.delete(id);
     if (!store) {
       this.revs.delete(id);
       return;
     }
+    this.dropping.set(id, (this.dropping.get(id) ?? 0) + 1);
+    const answered = () => {
+      const left = this.dropping.get(id)! - 1;
+      if (left) this.dropping.set(id, left);
+      else this.dropping.delete(id);
+    };
     this.queue.enqueue(
       id,
       async () => {
-        await this.withRetry(() => store.remove(this.collection, id));
+        await this.withRetry(() => store.remove(this.collection, id)).finally(answered);
         // Keep the revision until the delete has actually run: a save queued before this drop
         // still has to update the existing document, and a save queued after it must insert.
         this.revs.delete(id);
       },
-      (e) => this.recoverAfterFailure(`could not delete ${this.collection}/${id}`, e),
+      (e) => this.recoverAfterFailure(store, id, `could not delete ${this.collection}/${id}`, e),
     );
   }
 

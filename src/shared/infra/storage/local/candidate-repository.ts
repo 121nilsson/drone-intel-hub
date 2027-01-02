@@ -158,8 +158,7 @@ export class LocalCandidateRepository
   }
   /**
    * With `apply`, a refresh: an answer that an edit overtook is dropped, also when the edit has
-   * reached the store by now, since the answer may be from before it. Without, a write that met a
-   * conflict asks for the stored copy.
+   * reached the store by now, since the answer may be from before it.
    */
   override async reload(apply?: () => boolean) {
     const before = this.items;

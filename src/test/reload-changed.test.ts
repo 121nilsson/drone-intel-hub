@@ -82,6 +82,8 @@ describe("reload with a store that knows what changed", () => {
     expect(repo.list()[0]?.company).toBe("edited");
     await repo.flush();
 
+    expect(repo.list()[0]?.company).toBe("A");
+    await repo.reload();
     expect(s.loadUpdated).toHaveBeenCalled();
     expect(repo.list()[0]?.company).toBe("A");
   });

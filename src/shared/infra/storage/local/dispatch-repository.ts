@@ -35,7 +35,15 @@ export class LocalDispatchRepository
   update(id: string, patch: Partial<RawDispatch>) {
     this.items = this.items.map((x) => (x.id === id ? { ...x, ...patch } : x));
     const doc = this.items.find((x) => x.id === id);
-    if (!doc) return;
+    if (!doc) {
+      // Older than the window and dropped from the cache since it was read: a leased post whose result
+      // went nowhere was leased, and paid for, again.
+      if (this.store)
+        void this.editConfirmed(id, (fresh) => ({ ...fresh, ...patch })).catch((e: unknown) =>
+          this.reportLost(id, e),
+        );
+      return;
+    }
     // dropped first, re-registered below if the document still has text.
     this.index.forget(id);
     this.index.fingerprint(doc);

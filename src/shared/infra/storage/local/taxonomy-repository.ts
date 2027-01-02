@@ -29,6 +29,13 @@ export class LocalTaxonomyRepository
     this.items = lexiconOf(this.items);
   }
 
+  /** The one term a conflict read again gets its built-in names back too. */
+  protected override rebase(id: string, fresh: VersionedDoc<StoredTaxonomyTerm> | undefined) {
+    super.rebase(id, fresh);
+    this.items = lexiconOf(this.items);
+    this.emit();
+  }
+
   terms(taxonomy?: string) {
     return taxonomy ? this.items.filter((t) => t.taxonomy === taxonomy) : this.items;
   }
