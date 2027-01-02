@@ -77,8 +77,9 @@ export function standingOf(
     return {
       status: "broken",
       reason: s.lastError,
-      // The record keeps the time of the last fetch only: with one failure that is the first too.
-      ...(n <= 1 && s.lastFetched ? { since: s.lastFetched } : {}),
+      // The record keeps the time of the last fetch only: with one failure that is the first too. With
+      // 0 counted (healthAfterRun took it for a fault of ours) it may have failed before that.
+      ...(n <= 1 && s.failStreak !== 0 && s.lastFetched ? { since: s.lastFetched } : {}),
       next: `${n > 1 ? `${n} fetches in a row failed` : "The last fetch failed"}, tried again on the next run`,
     };
   }

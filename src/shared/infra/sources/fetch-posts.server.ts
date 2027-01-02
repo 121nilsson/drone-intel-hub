@@ -127,6 +127,8 @@ export async function fetchAllSources(
   stopReason?: string;
   /** Why collection has stopped (collectionStall); the task run is then an alert, not ok. */
   stall?: string;
+  /** Sources out of reach through a fault of this host; none of them was counted as failing. */
+  spared?: number;
 }> {
   const { backend } = serverServices();
   if (!backend.capabilities.sql) throw new Error("Auto-sync needs DATABASE_URL (PostgreSQL)");
@@ -223,9 +225,9 @@ export async function fetchAllSources(
       });
       if (!c.error) fetchedById.set(s.id, c.fetched);
       // The health streak is written after the pass (below): whether a failure counts against the
-      // source depends on whether any other source answered.
+      // source depends on how the others fared.
       sources.update(s.id, { lastFetched: new Date().toISOString(), lastError: c.error });
-      outcomes.push({ s, error: c.error, fetched: c.fetched });
+      outcomes.push({ s, host: sourceHost(s), error: c.error, fetched: c.fetched });
       // Not awaited: the history row is bookkeeping, and recordSourceFetch never rejects, so the
       // worker's result and the sync's pace are the same with or without it. Relevance is not
       // known here (stage 2 counts it per batch, not per source), so the row carries 0 for it.
@@ -247,12 +249,16 @@ export async function fetchAllSources(
     },
   );
 
-  // No source answered and several could not be reached: this host's network is down, which says
-  // nothing about any source, so no streak moves and nothing is paused (see healthAfterRun).
+  // No source answered, or many that work could not be reached at once: this host is offline or too slow,
+  // which says nothing about a source, so those streaks stay and nothing is paused (see healthAfterRun).
   const health = healthAfterRun(outcomes);
   if (health.offline)
     console.warn(
       `[sources:sync] none of ${outcomes.length} source(s) could be reached — treated as an outage here, no source is counted as failing`,
+    );
+  else if (health.spared)
+    console.warn(
+      `[sources:sync] ${health.spared} of ${outcomes.length} sources could not be reached at once — treated as a fault here, none of them is counted as failing`,
     );
   for (const h of health.patches) sources.update(h.id, h.patch);
   // Read from the list as it now stands, so a run that polled nothing cannot report "ok".
@@ -297,10 +303,10 @@ export async function fetchAllSources(
   }
   // Weekly probes of system-disabled sources, after the normal collection and kept out of its
   // reports. runSourceProbes never throws; the catch is for a bug in it, not an expected path.
-  // Not while this host is offline: a probe that cannot leave here would spend one of the
+  // Not while this host is offline or too slow: a probe that cannot leave here would spend one of the
   // source's MAX_PROBES and put the next a week away.
   try {
-    if (!health.offline)
+    if (!health.spared)
       await runSourceProbes({
         sources,
         dispatches,
@@ -323,7 +329,11 @@ export async function fetchAllSources(
       queued: 0,
       error: `${current}, ${pending} pending`,
     });
-    return { reports, ...(stall ? { stall } : {}) };
+    return {
+      reports,
+      ...(stall ? { stall } : {}),
+      ...(health.spared ? { spared: health.spared } : {}),
+    };
   }
 
   // Stage 2: drain the queue for a fixed window; the rest waits for the next tick. Leased, so a
@@ -732,5 +742,6 @@ export async function fetchAllSources(
     reports,
     ...(p.stopReason ? { stopReason: p.stopReason } : {}),
     ...(stall ? { stall } : {}),
+    ...(health.spared ? { spared: health.spared } : {}),
   };
 }

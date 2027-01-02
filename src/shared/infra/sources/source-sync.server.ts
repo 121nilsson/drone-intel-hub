@@ -109,7 +109,7 @@ async function runSync(
     const cooling = cooldown && Date.parse(cooldown.until) > Date.now() ? cooldown : null;
     const { fetchAllSources } = await import("./fetch-posts.server");
     const prepareCapture = scheduled ? scheduledDispatchCapture() : undefined;
-    const { reports, stopReason, stall } = await fetchAllSources(report, {
+    const { reports, stopReason, stall, spared } = await fetchAllSources(report, {
       ...(prepareCapture ? { prepareCapture } : {}),
       ...(cooling ? { cooldownUntil: cooling.until } : {}),
       // Forcing the throttle (a manual run) also polls sources the cadence deferred: the
@@ -137,7 +137,10 @@ async function runSync(
     const queue = reports.find((r) => r.source === QUEUE_ROW);
     const unreachable = sources.filter((r) => r.error).length;
     const parts = [`Collected ${sources.length} sources`];
-    if (unreachable) parts.push(`${unreachable} unreachable`);
+    if (unreachable)
+      parts.push(
+        `${unreachable} unreachable${spared ? ` (${spared} at once: a fault here, not counted against them)` : ""}`,
+      );
     if (queue?.error) parts.push(queue.error);
     if (queue?.triage) parts.push(queue.triage);
     if (queue?.media) parts.push(queue.media);

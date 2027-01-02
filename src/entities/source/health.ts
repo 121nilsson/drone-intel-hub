@@ -121,25 +121,64 @@ export function fleetUnreachable(errors: (string | undefined)[]): boolean {
   return errors.length >= OUTAGE_MIN_SOURCES && errors.every(isUnreachable);
 }
 
+/**
+ * How much must be out of reach in one run to blame this host though others answered. Only sources that
+ * gave posts within PROVEN_MS count, so sites that are gone cannot add up to an outage of ours, and they
+ * must sit on as many hosts: every Telegram channel is on t.me, and that one being down is not our fault.
+ * PROVEN_MS is longer than a pause, so a source just back from one still counts.
+ *
+ * Of 3,819 runs from 2026-11-11 to 2027-01-02 with up to 86 sources each, 3,796 had three
+ * unreachable at most. All the others fell on three days this server was slow or offline: on 2026-12-31
+ * it was so slow that 51 to 55 of 86 timed out three runs in a row while the rest answered, and 46 were
+ * paused for a week.
+ */
+export const OURS_MIN_HOSTS = 5;
+export const OURS_MIN_SHARE = 0.05;
+const PROVEN_MS = 2 * PAUSE_MS;
+
+/** This host was too slow, or lost its network part of the way: many working sources at once. */
+export function manyUnreachable(outcomes: readonly FetchOutcome[], now = Date.now()): boolean {
+  const lost = outcomes.filter(
+    (o) =>
+      isUnreachable(o.error) && !!o.s.lastPostAt && now - Date.parse(o.s.lastPostAt) <= PROVEN_MS,
+  );
+  return (
+    new Set(lost.map((o) => o.host)).size >= OURS_MIN_HOSTS &&
+    lost.length >= outcomes.length * OURS_MIN_SHARE
+  );
+}
+
 export interface FetchOutcome {
   /** The source as it was before this run's fetch. */
   s: MonitoredSource;
+  /** The host its requests go to (sourceHost). */
+  host: string;
   error: string | undefined;
   fetched: number;
 }
 
 /**
- * The health patch per source after one collection run; empty when the run was an outage on this
- * host, so every streak stays where it was.
+ * The health patch per source after one collection run. A failure that is this host's own moves no
+ * streak: all of them when no source answered (`offline`), and those out of reach when many were at
+ * once. `spared` counts them. What a host answered, an error status too, always counts.
  */
 export function healthAfterRun(
   outcomes: FetchOutcome[],
   now = Date.now(),
-): { offline: boolean; patches: { id: string; patch: Partial<MonitoredSource> }[] } {
-  if (fleetUnreachable(outcomes.map((o) => o.error))) return { offline: true, patches: [] };
+): {
+  offline: boolean;
+  spared: number;
+  patches: { id: string; patch: Partial<MonitoredSource> }[];
+} {
+  if (fleetUnreachable(outcomes.map((o) => o.error)))
+    return { offline: true, spared: outcomes.length, patches: [] };
+  const counted = manyUnreachable(outcomes, now)
+    ? outcomes.filter((o) => !isUnreachable(o.error))
+    : outcomes;
   return {
     offline: false,
-    patches: outcomes.map((o) => ({
+    spared: outcomes.length - counted.length,
+    patches: counted.map((o) => ({
       id: o.s.id,
       patch: healthAfterFetch(o.s, o.error, now, o.fetched),
     })),
@@ -155,9 +194,10 @@ export const STALL_MS = 3 * 3_600_000;
  * nothing: on 2026-12-17 every source was paused and the sync ran green for 36 hours.
  *
  * Two readings, either is enough:
- *  - at least half of the sources meant to be collected are paused or were switched off by the
- *    system for failing (and at least OUTAGE_MIN_SOURCES of them): both are per source, so that
- *    many at once is a fleet event;
+ *  - at least half of the sources meant to be collected (and at least OUTAGE_MIN_SOURCES of them) are
+ *    paused, were switched off by the system for failing, or could not be reached when last asked. All
+ *    are per source, so that many at once is a fleet event; the last are not paused when the fault is
+ *    ours (healthAfterRun), so the pauses alone would not tell of it;
  *  - no source has answered for STALL_MS (`lastFetched` without `lastError` is an answer).
  *
  * Sources an analyst switched off and X (collected only by hand) are not counted. A list where nothing was
@@ -176,12 +216,17 @@ export function collectionStall(
   const paused = on.filter((s) => !systemOff(s) && isPaused(s, now));
   const off = on.filter(systemOff);
   const stopped = paused.length + off.length;
-  if (stopped >= OUTAGE_MIN_SOURCES && stopped * 2 >= on.length) {
+  const lost = on.filter((s) => !systemOff(s) && !isPaused(s, now) && isUnreachable(s.lastError));
+  const missing = stopped + lost.length;
+  const fleet = missing >= OUTAGE_MIN_SOURCES && missing * 2 >= on.length;
+  if (fleet && stopped) {
     const first = paused.map((s) => s.pausedUntil!).sort()[0];
     parts.push(
       `${stopped} of ${on.length} sources are stopped after failing (${paused.length} paused${first ? `, the first until ${first.slice(0, 16).replace("T", " ")} UTC` : ""}; ${off.length} switched off by the system)`,
     );
   }
+  if (fleet && lost.length)
+    parts.push(`${lost.length} of ${on.length} sources could not be reached when last asked`);
   const answered = on
     .filter((s) => s.lastFetched && !s.lastError)
     .map((s) => Date.parse(s.lastFetched!))

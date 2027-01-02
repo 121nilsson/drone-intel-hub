@@ -74,6 +74,7 @@ describe("source health", () => {
   describe("a run in which this host's network is down", () => {
     const outcome = (id: string, error?: string, failStreak = 2) => ({
       s: source({ id, failStreak }),
+      host: id,
       error,
       fetched: error ? 0 : 1,
     });
@@ -84,7 +85,7 @@ describe("source health", () => {
         [outcome("a", "fetch failed"), outcome("b", "Fetch timeout"), outcome("c", "fetch failed")],
         NOW,
       );
-      expect(r).toEqual({ offline: true, patches: [] });
+      expect(r).toEqual({ offline: true, spared: 3, patches: [] });
     });
 
     it("counts the failures when one source answered, also with an error status", () => {
@@ -102,6 +103,62 @@ describe("source health", () => {
       const r = healthAfterRun([outcome("a", "fetch failed"), outcome("b", "fetch failed")], NOW);
       expect(r.offline).toBe(false);
       expect(r.patches).toHaveLength(2);
+    });
+  });
+
+  describe("a run in which this host is too slow for many sources, and some still answer", () => {
+    const outcome = (id: string, error?: string, over: Partial<MonitoredSource> = {}) => ({
+      s: source({ id, failStreak: 2, lastPostAt: iso(NOW - DAY), ...over }),
+      host: id,
+      error,
+      fetched: error ? 0 : 1,
+    });
+    const many = (n: number, error?: string, over: Partial<MonitoredSource> = {}) =>
+      Array.from({ length: n }, (_, i) => outcome(`${error ?? "ok"}-${i}`, error, over));
+
+    it("pauses none of the 51 that timed out on 2026-12-31 while 35 others answered", () => {
+      const r = healthAfterRun([...many(51, "Fetch timeout"), ...many(35)], NOW);
+      expect(r).toMatchObject({ offline: false, spared: 51 });
+      expect(r.patches).toHaveLength(35);
+      expect(r.patches.every((p) => p.patch.failStreak === 0)).toBe(true);
+    });
+
+    it("still counts an error the host itself sent in such a run", () => {
+      const r = healthAfterRun([...many(10, "Fetch timeout"), outcome("gone", "HTTP 404")], NOW);
+      expect(r.spared).toBe(10);
+      expect(r.patches).toEqual([
+        { id: "gone", patch: expect.objectContaining({ pausedUntil: iso(NOW + PAUSE_MS) }) },
+      ]);
+    });
+
+    it("counts a handful of timeouts against the sources, as before", () => {
+      const r = healthAfterRun([...many(4, "Fetch timeout"), ...many(80)], NOW);
+      expect(r.spared).toBe(0);
+      expect(r.patches.filter((p) => p.patch.pausedUntil)).toHaveLength(4);
+      // The fifth is the limit, and five of 200 is under the share.
+      expect(healthAfterRun([...many(5, "Fetch timeout"), ...many(80)], NOW).spared).toBe(5);
+      expect(healthAfterRun([...many(5, "fetch failed"), ...many(195)], NOW).spared).toBe(0);
+    });
+
+    it("does not take one platform being down for a fault of ours", () => {
+      const telegram = many(18, "Fetch timeout").map((o) => ({ ...o, host: "t.me" }));
+      const r = healthAfterRun([...telegram, ...many(68)], NOW);
+      expect(r.spared).toBe(0);
+      expect(r.patches.filter((p) => p.patch.pausedUntil)).toHaveLength(18);
+    });
+
+    it("counts a source just back from its week's pause as a working one", () => {
+      const back = { lastPostAt: iso(NOW - PAUSE_MS - DAY), pausedOnce: true };
+      expect(healthAfterRun([...many(18, "Fetch timeout", back), ...many(68)], NOW).spared).toBe(
+        18,
+      );
+    });
+
+    it("does not let sites that have been gone for long add up to a fault of ours", () => {
+      for (const over of [{ lastPostAt: iso(NOW - 15 * DAY) }, { lastPostAt: undefined }])
+        expect(healthAfterRun([...many(10, "fetch failed", over), ...many(50)], NOW).spared).toBe(
+          0,
+        );
     });
   });
 
@@ -150,6 +207,26 @@ describe("source health", () => {
       const stall = collectionStall([off("a"), off("b"), off("c"), answered("d", 0.2)], NOW);
       expect(stall).toContain("3 of 4 sources are stopped after failing");
       expect(stall).toContain("3 switched off by the system");
+    });
+
+    it("names it when half of the sources were out of reach, though none is paused", () => {
+      const lost = (id: string, lastError = "Fetch timeout") => answered(id, 0.1, { lastError });
+      const list = [lost("a"), lost("b"), lost("c"), answered("d", 0.1), answered("e", 0.1)];
+      expect(collectionStall(list, NOW)).toBe(
+        "Collection stalled: 3 of 5 sources could not be reached when last asked",
+      );
+      expect(collectionStall([...list, answered("f", 0.1), answered("g", 0.1)], NOW)).toBeNull();
+      // Paused and out of reach are added up, and both are named.
+      const mixed = collectionStall(
+        [paused("a"), paused("b"), lost("c"), answered("d", 0.1), answered("e", 0.1)],
+        NOW,
+      );
+      expect(mixed).toContain("2 of 5 sources are stopped after failing");
+      expect(mixed).toContain("1 of 5 sources could not be reached when last asked");
+      // An error status is an answer.
+      expect(
+        collectionStall([lost("a", "HTTP 500"), lost("b", "HTTP 500"), ...list.slice(2)], NOW),
+      ).toBeNull();
     });
 
     it("names the silence when no source has answered for three hours", () => {

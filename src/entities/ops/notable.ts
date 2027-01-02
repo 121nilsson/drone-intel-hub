@@ -328,9 +328,9 @@ export function notableAlerts(input: NotableInput): NotableItem[] {
       key: "alert:collection-stalled",
       class: "alert",
       at: input.collectionStall.since,
-      title: "No new reports are collected",
+      title: "Few or no new reports are collected",
       summary: clip(
-        `${input.collectionStall.summary} Every recent sync found it, at least since ${input.collectionStall.since.slice(0, 16).replace("T", " ")} UTC. A source resumes when its pause ends or when it is switched on again on the Sources page.`,
+        `${input.collectionStall.summary} Found by every sync since ${input.collectionStall.since.slice(0, 16).replace("T", " ")} UTC. A stopped source resumes when its pause ends or when it is switched on again on the Sources page; one out of reach is asked again on its next turn.`,
       ),
       link: "/sources",
     });
