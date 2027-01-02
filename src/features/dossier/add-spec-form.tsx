@@ -16,7 +16,7 @@ import type { SpecAttribute, SpecClaim } from "@/entities/drone/types";
 import { ANALYST_SOURCE, specIdentity } from "@/entities/drone/claim-review";
 import { attributeSemantic } from "@/entities/drone/spec-engine";
 import { canonicalUnitForSemantic } from "@/entities/normalization/semantic";
-import { normalizeQuantity } from "@/entities/normalization/units";
+import { typedFigure } from "./typed-figure";
 
 interface AddSpecFormProps {
   droneId: string;
@@ -82,16 +82,22 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
         // mass, turning "9 g" of load into 9 grams.
         const semantic = attributeSemantic(existing ?? { key, label });
 
-        // A bare number plus a unit is read as the figure in that unit ("150" + "km/h"), so the
-        // unit field takes part in normalisation for an existing attribute as well as a new one.
-        const typed = value.trim();
-        const numeric = Number(typed);
-        const text = unit.trim() && Number.isFinite(numeric) ? `${typed} ${unit.trim()}` : typed;
+        // A new attribute gets the derived unit and a known one keeps its stored unit, so the claim
+        // and the spec never disagree.
+        const canonicalUnit = existing?.canonicalUnit ?? canonicalUnitForSemantic(semantic);
 
         // Parse the value like addAnalystClaim does: quantity first, then bare number, then text.
-        const normalized = normalizeQuantity(text, { semantic });
-        const claimValue =
-          normalized?.canonicalValue ?? (Number.isFinite(numeric) ? numeric : typed);
+        const typed = value.trim();
+        const numeric = Number(typed);
+        const { text, normalized } = typedFigure(typed, unit, {
+          semantic,
+          measuredIn: canonicalUnit,
+        });
+        const claimValue = normalized
+          ? (normalized.canonicalValue ?? text)
+          : Number.isFinite(numeric)
+            ? numeric
+            : typed;
 
         const input = JSON.stringify([mode, key, label, activeKey, text, evidence, source]);
         const claim: SpecClaim =
@@ -116,10 +122,6 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
                 review: { verdict: "confirmed", at, by: "analyst" },
               };
         pendingClaim.current = { input, claim };
-
-        // The semantic above is the one normalisation used; a new attribute keeps the derived one
-        // and a known one keeps its stored unit, so the claim and the spec never disagree.
-        const canonicalUnit = existing?.canonicalUnit ?? canonicalUnitForSemantic(semantic);
 
         const spec: SpecAttribute = existing
           ? { ...existing, claims: [claim] }
@@ -251,7 +253,7 @@ export function AddSpecForm({ droneId, droneName, specs }: AddSpecFormProps) {
           </Field>
           <Field
             label="Unit (optional)"
-            hint="Read together with a bare number: 150 with km/h is 150 km/h."
+            hint="Read together with the value: 1,500 with mi is 1,500 miles."
           >
             {(id) => (
               <Input

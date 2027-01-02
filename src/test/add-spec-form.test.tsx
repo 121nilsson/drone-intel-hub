@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { consensus } from "@/entities/drone/consensus";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
 import { AddSpecForm } from "@/features/dossier/add-spec-form";
 
@@ -72,5 +73,65 @@ describe("manual specification entry", () => {
     await waitFor(() => expect(state.addSpecClaim).toHaveBeenCalledTimes(2));
     const calls = state.addSpecClaim.mock.calls;
     expect(calls[0]![1].claims).toEqual(calls[1]![1].claims);
+  });
+
+  const range: SpecAttribute = {
+    key: "range",
+    label: "Range",
+    unit: "km",
+    canonicalUnit: "km",
+    semantic: "range.max",
+    claims: [],
+    discoveredBy: "seed",
+  };
+  const role: SpecAttribute = { key: "role", label: "Role", claims: [], discoveredBy: "ai" };
+  const lot: SpecAttribute = {
+    key: "contract_quantity",
+    label: "Lot",
+    claims: [],
+    discoveredBy: "ai",
+  };
+  /** What the dossier shows for the figure once saved, or the error shown instead of saving. */
+  const enter = async (spec: SpecAttribute, value: string, unit: string) => {
+    state.addSpecClaim.mockReset();
+    render(<AddSpecForm droneId="d1" droneName="Test drone" specs={[spec]} />);
+    fireEvent.change(screen.getByLabelText("Value"), { target: { value } });
+    fireEvent.change(screen.getByLabelText("Unit (optional)"), { target: { value: unit } });
+    fireEvent.submit(screen.getByRole("button", { name: "Add claim" }).closest("form")!);
+    const done = () => state.addSpecClaim.mock.calls.length || screen.queryByRole("alert");
+    await waitFor(() => expect(done()).toBeTruthy());
+    const error = screen.queryByRole("alert")?.textContent;
+    cleanup();
+    if (error) {
+      expect(state.addSpecClaim).not.toHaveBeenCalled();
+      return `refused: ${error}`;
+    }
+    return consensus(state.addSpecClaim.mock.calls[0]![1] as SpecAttribute).display;
+  };
+
+  it("reads the unit with the value, however the number is written", async () => {
+    expect(await enter(range, "1500", "mi")).toBe("2414.02 km");
+    expect(await enter(range, "1,500", "mi")).toBe("2414.02 km");
+    expect(await enter(range, "100-150", "mi")).toMatch(/^160\.\d+–241\.\d+ km$/);
+    expect(await enter(range, "up to 150", "mi")).toBe("241.4 km");
+    expect(await enter(range, "150 km", "km")).toBe("150 km");
+  });
+
+  it("saves nothing when the unit cannot be read with the value, or measures something else", async () => {
+    for (const [value, unit] of [
+      ["150", "banana"],
+      ["far", "km"],
+      ["150 km", "mi"],
+      ["150", "kg"],
+      ["150 kg", ""],
+    ] as const)
+      expect(await enter(range, value, unit)).toMatch(/^refused: .*km/);
+  });
+
+  it("keeps what was typed where nothing is measured, and a unit known by its stored name", async () => {
+    expect(await enter(role, "reconnaissance", "")).toBe("reconnaissance");
+    expect(await enter(lot, "35", "systems")).toMatch(/^35\b/);
+    expect(await enter(loadFactor, "9", "g_load")).toMatch(/^9 /);
+    expect(await enter(range, "150", "")).toBe("150 km");
   });
 });
