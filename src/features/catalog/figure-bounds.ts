@@ -2,7 +2,11 @@ import type { FigureFilter, FigureMeasure } from "@/entities/drone/figure-filter
 
 /** What was typed as a bound: a number, undefined for an empty field, null for anything else. */
 export function typedBound(text: string): number | undefined | null {
-  const t = text.replace(/[\s\u00a0]/g, "").replace(",", ".");
+  const typed = text.replace(/[\s\u00a0]/g, "");
+  // "1,500" is how every page writes fifteen hundred; any other comma is a decimal one.
+  const t = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(typed)
+    ? typed.replaceAll(",", "")
+    : typed.replace(",", ".");
   if (!t) return undefined;
   return /^\d{1,9}(?:\.\d{1,4})?$/.test(t) ? Number(t) : null;
 }

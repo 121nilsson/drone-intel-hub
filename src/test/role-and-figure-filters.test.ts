@@ -251,9 +251,18 @@ describe("typing a bound", () => {
   const range = FIGURE_MEASURES[0]!;
   it("reads a decimal comma and spaces, and refuses other text", () => {
     expect(typedBound("1 000,5")).toBe(1000.5);
+    expect(typedBound("1,5")).toBe(1.5);
+    expect(typedBound("0,125")).toBe(0.125);
     expect(typedBound(" ")).toBeUndefined();
     expect(typedBound("far")).toBeNull();
     expect(typedBound("-5")).toBeNull();
+  });
+  it("reads thousands written as the pages write them", () => {
+    expect(typedBound("1,500")).toBe(1500);
+    expect(typedBound("25,000")).toBe(25_000);
+    expect(typedBound("1,500,000")).toBe(1_500_000);
+    expect(typedBound("1,500.5")).toBe(1500.5);
+    expect(typedBound("1,50,000")).toBeNull();
   });
   it("raises both bounds one after the other, and drops an emptied filter", () => {
     const on = withBound([], range, "min", 500);
