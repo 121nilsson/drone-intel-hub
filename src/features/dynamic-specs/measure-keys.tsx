@@ -1,13 +1,63 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import type { MeasureKey } from "@/entities/drone/measure-summary";
-import type { SpecKeyChange } from "@/shared/contracts/catalog";
+import type { DroppedSpecs, SpecKeyChange, SpecKeyClaims } from "@/shared/contracts/catalog";
 import { useServices } from "@/shared/infra/use-services";
 import { Input } from "@/shared/ui/fields";
 import { Btn, Tag } from "@/shared/ui/primitives";
+import { whileOpen } from "./keep-open";
 
 const entriesText = (n: number) => `${n} entr${n === 1 ? "y" : "ies"}`;
 const systemsText = (n: number) => `${n} system${n === 1 ? "" : "s"}`;
+const claimsText = ({ claims, reviewed }: SpecKeyClaims) =>
+  `${claims} claim${claims === 1 ? "" : "s"}${
+    reviewed ? `, ${reviewed} of them reviewed by an analyst,` : ""
+  }`;
+
+/** A message with a button that stays until it is used or closed: nothing else holds what went. */
+const staying = (label: string, onClick: () => void) => ({
+  duration: Infinity,
+  closeButton: true,
+  action: { label, onClick },
+});
+
+/**
+ * Runs a change of a key over the catalogue and tells how it went. In a message and not in the row:
+ * a dropped key's row is gone at once, and the message outlives the page. `again` is offered when
+ * not every entry was saved.
+ */
+async function told<T extends SpecKeyChange>(
+  key: string,
+  change: () => Promise<T>,
+  done: (result: T) => { title: string; description?: string; undo?: () => void },
+  again?: () => void,
+) {
+  const id = toast.loading("Saving… Keep this page open", { description: key });
+  const retry = again && staying("Try again", again);
+  try {
+    const result = await whileOpen(async () => {
+      // The page works out every attribute again as soon as it changes; the message is drawn first.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return change();
+    });
+    const { changed, failed } = result;
+    const { title, description = key, undo } = done(result);
+    const back = undo && staying("Undo", undo);
+    if (failed)
+      toast.error(`${title} on ${changed} of ${entriesText(changed + failed)}`, {
+        id,
+        description: `${key}: ${failed} could not be saved. Do it again to finish.`,
+        ...(back ?? retry),
+      });
+    else toast(title, { id, description, ...back });
+  } catch (e) {
+    toast.error(`${key} could not be changed`, {
+      id,
+      description: e instanceof Error ? e.message : String(e),
+      ...retry,
+    });
+  }
+}
 
 const ORIGIN_TITLE: Record<string, string> = {
   seed: "Seeded from the reference catalog",
@@ -23,43 +73,44 @@ export function MeasureKeys({ keys }: { keys: readonly MeasureKey[] }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   // Drop rewrites every system carrying the key, so it is a two-step action per key.
-  const [dropping, setDropping] = useState<string | null>(null);
-  /** The key being rewritten: hundreds of entries take some seconds to store. */
-  const [busy, setBusy] = useState<string | null>(null);
+  const [dropping, setDropping] = useState<({ key: string } & SpecKeyClaims) | null>(null);
+  /** A key is being rewritten: hundreds of entries take some seconds to store. */
+  const [busy, setBusy] = useState(false);
 
-  const rewrite = async (
-    key: string,
-    done: string,
-    description: string,
-    change: () => Promise<SpecKeyChange>,
-  ) => {
-    setBusy(key);
-    try {
-      const { changed, failed } = await change();
-      if (failed)
-        toast.error(`${done} on ${changed} of ${entriesText(changed + failed)}`, {
-          description: `${key}: ${failed} could not be saved. Do it again to finish.`,
-        });
-      else toast(done, { description });
-    } catch (e) {
-      toast.error(`${key} could not be changed`, {
-        description: e instanceof Error ? e.message : String(e),
-      });
-    } finally {
-      setBusy(null);
-    }
-  };
   const rename = (key: string) => {
     const next = label.trim();
     if (!next || busy) return;
     setEditing(null);
-    void rewrite(key, "Attribute renamed", `${key} → ${next}`, () =>
-      catalog.renameSpecKey(key, next),
-    );
+    setBusy(true);
+    void told(
+      key,
+      () => catalog.renameSpecKey(key, next),
+      () => ({ title: "Attribute renamed", description: `${key} → ${next}` }),
+    ).finally(() => setBusy(false));
   };
+  const restore = (key: string, dropped: DroppedSpecs) =>
+    void told(
+      key,
+      () => catalog.restoreSpecKey(dropped),
+      ({ changed, failed }) => {
+        const left = dropped.size - changed - failed;
+        return {
+          title: "Attribute put back",
+          description: `${key} on ${entriesText(changed)}${
+            left ? `. ${left} left as now: they have it, or are gone` : ""
+          }`,
+        };
+      },
+      () => restore(key, dropped),
+    );
   const drop = (key: string) => {
     setDropping(null);
-    void rewrite(key, "Attribute dropped", key, () => catalog.dropSpecKey(key));
+    setBusy(true);
+    void told(
+      key,
+      () => catalog.dropSpecKey(key),
+      ({ dropped }) => ({ title: "Attribute dropped", undo: () => restore(key, dropped) }),
+    ).finally(() => setBusy(false));
   };
   const undo = (key: string) => {
     const { restored } = catalog.withdrawSpecKey(key);
@@ -69,30 +120,25 @@ export function MeasureKeys({ keys }: { keys: readonly MeasureKey[] }) {
   };
 
   const actions = (k: MeasureKey) => {
-    if (busy === k.key)
-      return (
-        <span role="status" className="text-xs text-muted-foreground">
-          Saving…
-        </span>
-      );
     if (editing === k.key)
       return (
         <>
           <Btn size="sm" variant="quiet" onClick={() => setEditing(null)}>
             Cancel
           </Btn>
-          <Btn size="sm" disabled={!label.trim() || !!busy} onClick={() => rename(k.key)}>
+          <Btn size="sm" disabled={!label.trim() || busy} onClick={() => rename(k.key)}>
             Save
           </Btn>
         </>
       );
-    if (dropping === k.key)
+    if (dropping?.key === k.key)
       return (
         <>
           <span className="text-xs text-muted-foreground">
-            Take it and its claims from {systemsText(k.everywhere)}? This cannot be undone.
+            Take it and its {claimsText(dropping)} from {systemsText(k.everywhere)}? It can be
+            undone from the message that follows, until you close it or reload the page.
           </span>
-          <Btn size="sm" variant="danger" disabled={!!busy} onClick={() => drop(k.key)}>
+          <Btn size="sm" variant="danger" disabled={busy} onClick={() => drop(k.key)}>
             Yes
           </Btn>
           <Btn size="sm" variant="ghost" onClick={() => setDropping(null)}>
@@ -117,8 +163,8 @@ export function MeasureKeys({ keys }: { keys: readonly MeasureKey[] }) {
             size="sm"
             variant="quiet"
             className="hover:text-destructive"
-            title={`Removes the attribute from ${systemsText(k.everywhere)}. It cannot be undone`}
-            onClick={() => setDropping(k.key)}
+            title={`Removes the attribute from ${systemsText(k.everywhere)}`}
+            onClick={() => setDropping({ key: k.key, ...catalog.specKeyClaims(k.key) })}
           >
             Drop
           </Btn>

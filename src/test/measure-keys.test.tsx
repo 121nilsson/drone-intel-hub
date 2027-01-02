@@ -12,7 +12,7 @@ import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
 const page = vi.hoisted(() => ({
   catalog: undefined as unknown,
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), loading: vi.fn(() => "toast") }),
 }));
 vi.mock("sonner", () => ({ toast: page.toast }));
 vi.mock("@/shared/infra/use-services", () => ({
@@ -66,6 +66,8 @@ async function catalogue(refused?: string) {
   const keys = measures(catalogueView(drones.list())).flatMap((m) => m.keys);
   render(<MeasureKeys keys={keys} />);
   return {
+    drones,
+    stored,
     labels: () => [...stored.values()].map(({ doc }) => doc.specs[0]?.label ?? "dropped"),
   };
 }
@@ -79,6 +81,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   page.toast.mockReset();
   page.toast.error.mockReset();
+  page.toast.loading.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -94,15 +97,58 @@ describe("an attribute key changed over the whole catalogue", () => {
     expect(page.toast.error).not.toHaveBeenCalled();
   });
 
-  it("is dropped everywhere, after saying from how many and that there is no way back", async () => {
-    const { labels } = await catalogue();
+  it("is dropped everywhere, after saying what goes and how long it can be undone", async () => {
+    const { drones, labels } = await catalogue();
+    const [row] = drones.get("a")!.specs;
+    const review = { verdict: "confirmed", at: "2026-12-02", by: "analyst" } as const;
+    const ruled = { ...row!, claims: row!.claims.map((c) => ({ ...c, review })) };
+    drones.upsert({ ...drones.get("a")!, specs: [ruled] });
     fireEvent.click(screen.getByRole("button", { name: "Drop" }));
     // Three systems to a reader: the merged pair is one.
-    expect(screen.getByText(/from 3 systems\? This cannot be undone\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /its 4 claims, 1 of them reviewed by an analyst, from 3 systems\? It can be undone .* until you close it or reload the page/,
+      ),
+    ).toBeInTheDocument();
     expect(labels()).toEqual(["Crew", "Crew", "Crew", "Crew"]);
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     await waitFor(() => expect(page.toast).toHaveBeenCalled());
     expect(labels()).toEqual(["dropped", "dropped", "dropped", "dropped"]);
+  });
+
+  it("comes back when a drop is undone, and never over one that came meanwhile", async () => {
+    const { drones, stored } = await catalogue();
+    const before = drones.get("a")!.specs;
+    fireEvent.click(screen.getByRole("button", { name: "Drop" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(page.toast).toHaveBeenCalled());
+    const newer = spec("newer");
+    drones.upsert({ ...drones.get("c")!, specs: [newer] });
+    const { action, duration } = page.toast.mock.calls[0]![1];
+    expect([action.label, duration]).toEqual(["Undo", Infinity]);
+    action.onClick();
+    await waitFor(() => expect(page.toast).toHaveBeenCalledTimes(2));
+    const specs = (id: string) => stored.get(id)!.doc.specs;
+    expect(specs("a")).toEqual(before);
+    expect([specs("b").length, specs("b-2").length]).toEqual([1, 1]);
+    expect(specs("c")).toEqual([newer]);
+    expect(page.toast.mock.calls[1]![1].description).toMatch(/^crew on 3 entries\. 1 left as now/);
+  });
+
+  it("asks to keep the page open, and the browser asks too, only while it is saved", async () => {
+    const { drones } = await catalogue();
+    const leaves = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(leaves()).toBe(true);
+    rename("Crew size");
+    expect(page.toast.loading.mock.calls[0]).toEqual([
+      "Saving… Keep this page open",
+      { description: "crew" },
+    ]);
+    expect(leaves()).toBe(false);
+    // The message is drawn before the work starts.
+    expect(drones.get("a")!.specs[0]!.label).toBe("Crew");
+    await waitFor(() => expect(page.toast).toHaveBeenCalled());
+    expect(leaves()).toBe(true);
   });
 
   it("goes on past an entry that cannot be saved, and says how many were", async () => {

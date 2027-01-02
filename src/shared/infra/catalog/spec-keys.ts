@@ -1,6 +1,6 @@
 import { vetoKeyMapping } from "@/entities/drone/spec-key-healing";
 import type { Drone, SpecAttribute } from "@/entities/drone/types";
-import type { SpecKeyChange } from "@/shared/contracts/catalog";
+import type { DroppedSpecs, SpecKeyChange, SpecKeyClaims } from "@/shared/contracts/catalog";
 import { confirmedDrones, type CatalogDeps } from "./shared";
 
 type Drones = Pick<CatalogDeps, "drones">;
@@ -29,13 +29,49 @@ export function renameSpecKey(key: string, label: string, d: Drones) {
   );
 }
 
+/** See CatalogMutations.specKeyClaims. */
+export function specKeyClaims(key: string, { drones }: Drones): SpecKeyClaims {
+  const claims = drones
+    .list()
+    .flatMap((drone) => drone.specs.filter((s) => s.key === key).flatMap((s) => s.claims));
+  return { claims: claims.length, reviewed: claims.filter((c) => c.review).length };
+}
+
 /** See CatalogMutations.dropSpecKey. */
-export const dropSpecKey = (key: string, d: Drones) =>
-  changeEverywhere(
+export async function dropSpecKey(key: string, d: Drones) {
+  const dropped = new Map<string, { at: number; spec: SpecAttribute }[]>();
+  const change = await changeEverywhere(
     d,
     (drone) => drone.specs.some((s) => s.key === key),
-    (drone) => ({ ...drone, specs: drone.specs.filter((s) => s.key !== key) }),
+    (drone) => {
+      // Kept each time it is made: on a copy another writer changed, that copy is what is dropped.
+      dropped.set(
+        drone.id,
+        drone.specs.flatMap((spec, at) => (spec.key === key ? { at, spec } : [])),
+      );
+      return { ...drone, specs: drone.specs.filter((s) => s.key !== key) };
+    },
   );
+  return { ...change, dropped };
+}
+
+/** See CatalogMutations.restoreSpecKey. */
+export function restoreSpecKey(dropped: DroppedSpecs, d: Drones) {
+  const place = ({ key, scope }: SpecAttribute) => `${key}|${scope ?? ""}`;
+  const missing = (drone: Drone) => {
+    const held = new Set(drone.specs.map(place));
+    return (dropped.get(drone.id) ?? []).filter(({ spec }) => !held.has(place(spec)));
+  };
+  return changeEverywhere(
+    d,
+    (drone) => missing(drone).length > 0,
+    (drone) => {
+      const specs = [...drone.specs];
+      for (const { at, spec } of missing(drone)) specs.splice(at, 0, spec);
+      return { ...drone, specs };
+    },
+  );
+}
 
 /**
  * One change on every stored entry it is due on. It goes over the stored documents and not the

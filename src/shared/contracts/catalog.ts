@@ -30,6 +30,23 @@ export interface RemoveDroneReport {
   dispatches: number;
 }
 
+/** What a change to an attribute over the whole catalogue came to, in stored entries. */
+export interface SpecKeyChange {
+  changed: number;
+  /** Entries the change could not be stored on. Doing it again tries only these. */
+  failed: number;
+}
+
+/** What dropping an attribute took, per entry, with the place each row had. Only memory holds it. */
+export type DroppedSpecs = ReadonlyMap<string, readonly { at: number; spec: SpecAttribute }[]>;
+
+/** The claims filed under a key, over every stored entry that holds it. */
+export interface SpecKeyClaims {
+  claims: number;
+  /** Of those, the ones an analyst has ruled on or entered. */
+  reviewed: number;
+}
+
 /**
  * Catalog-level operations that span more than one collection.
  *
@@ -38,13 +55,6 @@ export interface RemoveDroneReport {
  * implementation in `src/shared/infra/catalog-operations.ts` decides that, and the
  * composition root binds them to the live repositories.
  */
-/** What a change to an attribute over the whole catalogue came to, in stored entries. */
-export interface SpecKeyChange {
-  changed: number;
-  /** Entries the change could not be stored on. Doing it again tries only these. */
-  failed: number;
-}
-
 export interface CatalogMutations {
   /**
    * Merge `mergeId` into `keepId` as a redirect: the merged entry keeps its own document and
@@ -211,11 +221,18 @@ export interface CatalogMutations {
   withdrawSpecKey(key: string): { restored: number };
   /** Show an attribute under another label on every entry that holds the key. */
   renameSpecKey(key: string, label: string): Promise<SpecKeyChange>;
+  /** What dropping the key would take, without changing anything. */
+  specKeyClaims(key: string): SpecKeyClaims;
   /**
-   * Take an attribute and its claims off every entry that holds the key. Nothing keeps a copy, so it
-   * cannot be undone.
+   * Take an attribute and its claims off every entry that holds the key. The answer is the only copy
+   * of what went: `restoreSpecKey` puts it back.
    */
-  dropSpecKey(key: string): Promise<SpecKeyChange>;
+  dropSpecKey(key: string): Promise<SpecKeyChange & { dropped: DroppedSpecs }>;
+  /**
+   * Put back what a drop took, where the entry still lacks the key for that scope: one that came
+   * meanwhile is never overwritten. Entries with nothing to put back are not counted.
+   */
+  restoreSpecKey(dropped: DroppedSpecs): Promise<SpecKeyChange>;
   /** Take an alias move back out: the filed copy leaves the target, the source verdict clears. */
   undoMoveAlias(sourceDroneId: string, claimId: string): Drone | undefined;
   /**

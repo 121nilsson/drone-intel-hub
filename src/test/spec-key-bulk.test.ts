@@ -5,7 +5,12 @@ import {
   PermanentStoreError,
   type DocumentStore,
 } from "@/shared/contracts/store";
-import { dropSpecKey, renameSpecKey, withdrawSpecKey } from "@/shared/infra/catalog/spec-keys";
+import {
+  dropSpecKey,
+  renameSpecKey,
+  restoreSpecKey,
+  withdrawSpecKey,
+} from "@/shared/infra/catalog/spec-keys";
 import { LocalDroneRepository } from "@/shared/infra/storage/local-repository";
 
 const role = (value: string): SpecAttribute => ({
@@ -69,11 +74,25 @@ describe("a key changed on many entries", () => {
     expect(c.drones.list().every((d) => d.specs[0]!.label === "Role")).toBe(true);
   });
 
-  it("keeps what another session wrote", async () => {
+  it("keeps what another session wrote, and puts that back when undone", async () => {
     const c = await catalogue(3);
     const other = { ...role("strike"), key: "crew" };
     c.elsewhere("d1", [other, role("bomber")]);
-    expect(await dropSpecKey("role", c)).toEqual({ changed: 3, failed: 0 });
+    const { dropped, ...change } = await dropSpecKey("role", c);
+    expect(change).toEqual({ changed: 3, failed: 0 });
     expect(c.rows.get("d1")!.doc.specs).toEqual([other]);
+    expect(await restoreSpecKey(dropped, c)).toEqual({ changed: 3, failed: 0 });
+    expect(c.rows.get("d1")!.doc.specs).toEqual([other, role("bomber")]);
+  });
+
+  it("puts a row back only for a scope the entry still lacks", async () => {
+    const c = await catalogue(1);
+    const wing: SpecAttribute = { ...role("carrier"), scope: "wing" } as SpecAttribute;
+    c.drones.upsert({ ...drone(0), specs: [role("scout"), wing] });
+    const { dropped } = await dropSpecKey("role", c);
+    c.drones.upsert({ ...drone(0), specs: [{ ...role("newer"), label: "Task" }] });
+    expect(await restoreSpecKey(dropped, c)).toEqual({ changed: 1, failed: 0 });
+    const values = c.rows.get("d0")!.doc.specs.map((s) => s.claims[0]!.value);
+    expect(values.sort()).toEqual(["carrier", "newer"]);
   });
 });

@@ -30,7 +30,13 @@ import {
   reviewSpecClaim,
   undoSpecClaimToSystem,
 } from "./claims";
-import { dropSpecKey, renameSpecKey, withdrawSpecKey } from "./spec-keys";
+import {
+  dropSpecKey,
+  renameSpecKey,
+  restoreSpecKey,
+  specKeyClaims,
+  withdrawSpecKey,
+} from "./spec-keys";
 import {
   addAnalystAlias,
   moveAliasToSystem,
@@ -83,7 +89,9 @@ export function createCatalogMutations(d: CatalogDeps): CatalogMutations {
     addAlias: (droneId, alias) => addAnalystAlias(droneId, alias, d),
     withdrawSpecKey: (key) => withdrawSpecKey(key, d),
     renameSpecKey: (key, label) => renameSpecKey(key, label, d),
+    specKeyClaims: (key) => specKeyClaims(key, d),
     dropSpecKey: (key) => dropSpecKey(key, d),
+    restoreSpecKey: (dropped) => restoreSpecKey(dropped, d),
     moveAlias: (sourceDroneId, claimId, targetDroneId) =>
       moveAliasToSystem(sourceDroneId, claimId, targetDroneId, d),
     undoMoveAlias: (sourceDroneId, claimId) => undoAliasMoveFromSystem(sourceDroneId, claimId, d),
