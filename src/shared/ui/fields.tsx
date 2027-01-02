@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +59,13 @@ export function Field({
   );
 }
 
-/** Search box with an icon and a clear button; the label is for screen readers only. */
+/**
+ * Search box with an icon and a clear button; the label is for screen readers only.
+ *
+ * What is typed shows at once, and the value takes over when it has caught up. Where the value is the
+ * page's address it comes back after the event: React then put the old text back first, and the caret
+ * went to the end, so the second letter typed into the middle of a search landed last.
+ */
 export function SearchInput({
   value,
   onChange,
@@ -74,6 +80,13 @@ export function SearchInput({
   className?: string;
 }) {
   const id = useId();
+  const [typed, setTyped] = useState<string>();
+  if (typed !== undefined && typed === value) setTyped(undefined);
+  const shown = typed ?? value;
+  const change = (next: string) => {
+    setTyped(next);
+    onChange(next);
+  };
   return (
     <div
       className={cn(
@@ -90,15 +103,17 @@ export function SearchInput({
       <input
         id={id}
         type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        value={shown}
+        onChange={(e) => change(e.target.value)}
+        // A value that never became what was typed is the truth again once the field is left.
+        onBlur={() => setTyped(undefined)}
         placeholder={placeholder}
         className="min-h-[calc(var(--control)-2px)] min-w-0 flex-1 bg-transparent py-1.5 outline-none placeholder:text-muted-foreground pointer-coarse:min-h-[42px] [&::-webkit-search-cancel-button]:hidden"
       />
-      {value && (
+      {shown && (
         <button
           type="button"
-          onClick={() => onChange("")}
+          onClick={() => change("")}
           className="-mr-1 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-card hover:text-foreground pointer-coarse:size-10"
           aria-label={`Clear ${label.toLowerCase()}`}
         >

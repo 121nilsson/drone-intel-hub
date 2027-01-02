@@ -45,7 +45,7 @@ import {
 import { sourceStance } from "@/features/dispatches/source-stance";
 import { DisclosureRow } from "@/shared/ui/disclosure-row";
 import { savedPostsLine, type ArchiveCounts } from "@/features/dispatches/saved-posts-line";
-import { Input, Select } from "@/shared/ui/fields";
+import { SearchInput, Select } from "@/shared/ui/fields";
 import { FilterChip } from "@/shared/ui/filters";
 import { ExpandableText } from "@/shared/ui/expandable-text";
 import { Btn, Loading, PageTitle, Panel, Tag, Card } from "@/shared/ui/primitives";
@@ -562,12 +562,12 @@ export function DispatchesPage({
           </p>
         )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Input
-            aria-label="Search feed text"
+          <SearchInput
+            label="Search feed text"
             placeholder="Search text…"
             className="col-span-2 sm:col-span-1"
             value={q}
-            onChange={(e) => show({ ...state, q: e.target.value })}
+            onChange={(next) => show({ ...state, q: next })}
           />
           <Select
             value={wanted ?? ""}
