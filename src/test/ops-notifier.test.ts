@@ -230,6 +230,36 @@ describe("a read that fails", () => {
     expect(w.bodies[0]!.text).toContain("Resolved: alert:ai-budget:provider:other:input");
   });
 
+  it("resolves an account's alert when another provider on the account was read", async () => {
+    const at = "2026-12-12T04:02:00Z";
+    const spent = (key: string): SentRecord => ({ key, kind: "alert", at, title: key });
+    const w = world({
+      jobs: [],
+      sent: [
+        spent("alert:ai-budget:account:acc:output"),
+        spent("alert:ai-budget:provider:deep:input"),
+      ],
+    });
+    const left = { daily: null, rawRemaining: 5 };
+    w.state.input = {
+      budgets: [
+        { account: "acc", provider: "deep", error: "Invalid budget configuration" },
+        {
+          account: "acc",
+          provider: "other",
+          estimated: false,
+          incomplete: 0,
+          nextDay: "d",
+          nextWeek: "w",
+          limits: { input: left, output: left },
+        },
+      ],
+    };
+    expect((await runNotify(w.deps)).resolvedSent).toBe(1);
+    expect(w.bodies[0]!.text).toContain("Resolved: alert:ai-budget:account:acc:output");
+    expect(w.bodies[0]!.text).not.toContain("provider:deep:input");
+  });
+
   it("resolves nothing at all when no store answers", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const sent = Object.values(ALERTS_FROM)

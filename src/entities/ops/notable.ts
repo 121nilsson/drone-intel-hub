@@ -111,16 +111,20 @@ export interface NotableInput {
 
 /**
  * Everything that could not be read, a single provider's budget too: that one comes back as a row with
- * an error, which is an alert of its own and hides whether its quota is still spent.
+ * an error, which is an alert of its own and hides whether its quota is still spent. Its account is
+ * known all the same when another provider on it was read.
  */
 export function unreadSources(input: NotableInput): UnreadSource[] {
+  const read = new Set(
+    (input.budgets ?? []).flatMap((row) => ("error" in row ? [] : [row.account])),
+  );
   const budgets = (input.budgets ?? []).flatMap((row): UnreadSource[] =>
     "error" in row
       ? [
           {
             what: `the budget of ${row.provider}`,
             alerts: [
-              `alert:ai-budget:account:${row.account}:`,
+              ...(read.has(row.account) ? [] : [`alert:ai-budget:account:${row.account}:`]),
               `alert:ai-budget:provider:${row.provider}:`,
             ],
           },
