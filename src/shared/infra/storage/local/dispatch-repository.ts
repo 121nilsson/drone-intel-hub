@@ -1,3 +1,4 @@
+import { addsNothingTo } from "@/entities/dispatch/copy";
 import { isNearDuplicate } from "@/entities/dispatch/simhash";
 import { canonicalUrl } from "@/entities/dispatch/url-key";
 import type { RawDispatch } from "@/entities/dispatch/types";
@@ -90,19 +91,21 @@ export class LocalDispatchRepository
   }
 
   /**
-   * Find the already-stored dispatch this fingerprint duplicates.
+   * Find the already-stored dispatch this text is a copy of.
    *
-   * Exact fingerprints win first (an identical repost or a channel forward), then the near match:
-   * the newest dispatches first, because a duplicate almost always lands in the same or the next
-   * sync. The scan is capped so a large archive cannot make collection O(n) per post forever.
+   * Exact fingerprints are asked first (an identical repost or a channel forward), then the near
+   * ones: the newest dispatches first, because a duplicate almost always lands in the same or the
+   * next sync. The scan is capped so a large archive cannot make collection O(n) per post forever.
+   * A near fingerprint is only a reason to compare: one that is another story is passed by.
    */
-  duplicateOf(fingerprint: string): string | null {
+  duplicateOf(fingerprint: string, text: string): string | null {
     const exact = this.index.holderOfFingerprint(fingerprint);
-    if (exact !== undefined) return exact;
+    const holder = exact !== undefined ? this.items.find((d) => d.id === exact) : undefined;
+    if (holder && addsNothingTo(text, holder.text)) return holder.id;
     for (const d of this.items.slice(0, DUP_SCAN_WINDOW)) {
       if (!d.text || searchedPage(d)) continue;
       const fp = this.index.fingerprint(d);
-      if (fp && isNearDuplicate(fingerprint, fp)) return d.id;
+      if (fp && isNearDuplicate(fingerprint, fp) && addsNothingTo(text, d.text)) return d.id;
     }
     return null;
   }

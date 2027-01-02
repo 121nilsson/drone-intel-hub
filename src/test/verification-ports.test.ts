@@ -101,6 +101,7 @@ function fakeVerification(posts: PostTextRow[], spent = { input: 0, output: 0 })
     postsMentioning: async () => [],
     postsFiledUnder: async () => [],
     postsNeverLookedAt: async () => [],
+    duplicatesNeverLookedAt: async () => [],
     pageDates: async () => [],
     askedClaimIds: async (version, kind) => {
       asked.push(version);

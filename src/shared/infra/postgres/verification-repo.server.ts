@@ -106,6 +106,17 @@ export function createPostgresVerificationRepo(): VerificationRepo {
       return rows.map((r) => r.id);
     },
 
+    async duplicatesNeverLookedAt(limit) {
+      const rows = await db()<{ id: string }[]>`
+    select id from dispatches
+     where status = 'duplicate' and data->'duplicateBy' is null and data->'duplicateLook' is null
+       -- Folded for its photo: only such a post had its picture stored before it became a duplicate.
+       and not jsonb_path_exists(data, '$.media[*].asset')
+     order by created_at desc, id
+     limit ${limit}`;
+      return rows.map((r) => r.id);
+    },
+
     async pageDates(ids) {
       return await db()<{ id: string; publishedAt: string | null; asked: boolean }[]>`
     select id, nullif(data->>'publishedAt', '') as "publishedAt", data->'pageDate' is not null as asked

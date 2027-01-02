@@ -16,6 +16,7 @@ export const nullVerificationRepo: VerificationRepo = {
   postsMentioning: noDatabase,
   postsFiledUnder: noDatabase,
   postsNeverLookedAt: noDatabase,
+  duplicatesNeverLookedAt: noDatabase,
   pageDates: noDatabase,
   askedClaimIds: noDatabase,
   recordControl: noDatabase,

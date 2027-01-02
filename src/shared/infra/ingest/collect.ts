@@ -132,14 +132,12 @@ export async function collectSource(
     // URL identity first: the same article republished by another source is one story regardless
     // of how much text each feed served, which is not something the fingerprint below can decide.
     // Checked before the row exists, so the document's own id is not yet in the index.
-    const duplicateOf =
-      dispatches.duplicateOfUrl?.(p.url, id) ??
-      // Only long enough posts are fingerprinted: below MIN_CHARS_FOR_DEDUPE a fingerprint is
-      // noise, and short posts are cheap to re-analyse anyway.
-      (p.text.length >= MIN_CHARS_FOR_DEDUPE
-        ? (dispatches.duplicateOf?.(simHash64(p.text)) ?? null)
-        : null);
+    const sameUrl = dispatches.duplicateOfUrl?.(p.url, id) ?? null;
+    // Only long enough posts are fingerprinted: below MIN_CHARS_FOR_DEDUPE a fingerprint is
+    // noise, and short posts are cheap to re-analyse anyway.
     const fingerprint = p.text.length >= MIN_CHARS_FOR_DEDUPE ? simHash64(p.text) : undefined;
+    const duplicateOf =
+      sameUrl ?? (fingerprint ? (dispatches.duplicateOf?.(fingerprint, p.text) ?? null) : null);
     // An empty fingerprint is not a hash. It keeps the existing storage/dedupe semantics but must
     // never be registered as a produced hash or copied onto a claim's lineage.
     const producedHash =
@@ -165,6 +163,7 @@ export async function collectSource(
           status: "duplicate",
           contentHash: fingerprint,
           duplicateOf,
+          duplicateBy: sameUrl ? "url" : "text",
           ...mediaFields,
           provenance: dispatchProvenanceFor(
             p,

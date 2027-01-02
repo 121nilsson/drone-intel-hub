@@ -80,7 +80,7 @@ export class DispatchIndex {
     const fp = this.fingerprintIds.get(id);
     if (fp === undefined) return;
     this.fingerprintIds.delete(id);
-    this.fingerprints.delete(fp);
+    if (this.fingerprints.get(fp) === id) this.fingerprints.delete(fp);
   }
 
   /** Rebuilt lazily against a new working set rather than trusted across an attach(). */

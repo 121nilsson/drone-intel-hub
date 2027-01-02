@@ -280,6 +280,7 @@ function fakeRepo(posts: PostTextRow[], seed: ControlRecord[] = []) {
     postsMentioning: async () => [],
     postsFiledUnder: async () => [],
     postsNeverLookedAt: async () => [],
+    duplicatesNeverLookedAt: async () => [],
     pageDates: async () => [],
     askedClaimIds: async (v, kind) =>
       controls

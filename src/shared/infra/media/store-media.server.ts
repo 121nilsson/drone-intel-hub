@@ -259,6 +259,7 @@ export async function storePendingMedia(
       dispatches.update(post.id, {
         status: "duplicate",
         duplicateOf: dup.of.id,
+        duplicateBy: "photo",
         text: "",
         mediaLed: undefined,
         media: dup.media,

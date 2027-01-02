@@ -70,6 +70,8 @@ export interface VerificationPosts {
   postsFiledUnder(droneId: string, limit: number): Promise<VerificationPostRow[]>;
   /** The newest processed posts an earlier article reader collected and no second look has marked. */
   postsNeverLookedAt(limit: number): Promise<string[]>;
+  /** The newest duplicates that do not say what made them one and have not been compared again. */
+  duplicatesNeverLookedAt(limit: number): Promise<string[]>;
   /** The publication date of each of these posts, and whether its page was asked for one; newest first. */
   pageDates(
     ids: readonly string[],

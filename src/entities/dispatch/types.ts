@@ -49,6 +49,19 @@ export interface RawDispatch {
   contentHash?: string | undefined;
   /** For `status: "duplicate"`: the canonical dispatch this post duplicates. */
   duplicateOf?: string | undefined;
+  /**
+   * What made it a duplicate: the same address, a text that adds nothing to the canonical one
+   * (copy.ts), or the same photo under a caption that says nothing new (media-step.ts). Absent on those stored before 2027-01-02, when a near fingerprint was enough; each of
+   * those is looked at once (ingest/duplicate-look.server.ts).
+   */
+  duplicateBy?: "url" | "text" | "photo" | undefined;
+  /** When such an older duplicate had its text fetched again and compared, and what it was. Once. */
+  duplicateLook?: {
+    at: string;
+    found: "copy" | "other_story" | "unreadable";
+    /** The post it had been filed as a copy of. */
+    of?: string;
+  };
   /** Versioned analysis identity for audit/reprocessing and cache decisions. */
   analysisFingerprint?: string;
   /**

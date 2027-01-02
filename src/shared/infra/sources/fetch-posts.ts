@@ -107,7 +107,7 @@ const withLinks = (hrefs: string[], url: string): Pick<FetchedPost, "linksTo"> =
   return linksTo.length ? { linksTo } : {};
 };
 
-function parseTelegram(html: string, chan: string): FetchedPost[] {
+export function parseTelegram(html: string): FetchedPost[] {
   const out: FetchedPost[] = [];
   const blocks = html.split('class="tgme_widget_message_wrap').slice(1);
   const filter = getFilterForPlatform("Telegram");
@@ -645,7 +645,7 @@ async function fetchOneInner(source: SourcePick, opts: FetchOptions): Promise<Fe
       const r = await getText(`https://t.me/s/${chan}`, timeoutMs);
       // An HTTP status keeps its wording; a transport failure keeps its own message.
       if (!r.ok) return { ok: false, error: r.status ? `Telegram ${r.status}` : r.error };
-      return { ok: true, posts: parseTelegram(r.body, chan) };
+      return { ok: true, posts: parseTelegram(r.body) };
     }
     const isBluesky = source.platform === "Bluesky";
     if (isBluesky) {

@@ -242,6 +242,7 @@ export const AUTONOMY_EVENT_KINDS = [
   "degraded_read_requeued",
   "archive_posts_requeued",
   "archive_texts_restored",
+  "duplicates_reopened",
   "pages_dated",
   "page_dates_withdrawn",
   "external_answer_added",

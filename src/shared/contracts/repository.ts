@@ -107,13 +107,14 @@ export interface DispatchRepository {
   /** Release leases held by `owner`. */
   release?(ids: string[], owner: string): Promise<void>;
   /**
-   * Id of the already-stored dispatch this fingerprint duplicates, or null. Suppresses the
+   * Id of the already-stored dispatch this text is a copy of, or null. The fingerprint finds the
+   * posts to compare it with; the texts decide (entities/dispatch/copy.ts). Suppresses the
    * copies of one story that reach the pipeline from several sources at once: they cost an
    * extraction each and would each be recorded as a separate claim source in consensus().
    *
    * Optional, so a store or test double without dedupe support simply never suppresses one.
    */
-  duplicateOf?(fingerprint: string): string | null;
+  duplicateOf?(fingerprint: string, text: string): string | null;
   /**
    * Id of the already-stored dispatch carrying this exact article URL, or null.
    *

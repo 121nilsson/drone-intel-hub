@@ -47,6 +47,7 @@ import { readLoopCap } from "@/shared/infra/autonomy/loop-cap.server";
 import { requeueStaleWhenClear, staleStanding } from "@/shared/infra/evaluation/reread-hold.server";
 import { rereadBands } from "@/shared/infra/ingest/bands-reread.server";
 import { lookAtArchive } from "@/shared/infra/ingest/archive-look.server";
+import { lookAtDuplicates } from "@/shared/infra/ingest/duplicate-look.server";
 import { dateStoredPages } from "@/shared/infra/ingest/page-dates.server";
 import { rereadDegraded } from "@/shared/infra/ingest/degraded-reread.server";
 import { serverServices } from "../server-services.server";
@@ -422,6 +423,20 @@ export async function fetchAllSources(
     if (reread.requeued)
       console.log(`[sources:sync] queued ${reread.requeued} older post(s) for re-analysis`);
     if (reread.held) console.log(`[sources:sync] re-read of older posts held: ${reread.held}`);
+    // And old posts filed as copies of a story they do not tell. Before the archive: these were never read.
+    let fromDuplicates = 0;
+    try {
+      if (useRemote && backend.capabilities.sql && !health.offline)
+        fromDuplicates = await lookAtDuplicates(
+          { dispatches, verification: serverServices().verification },
+          REANALYSIS_BATCH - rereadCount - reread.requeued,
+        );
+    } catch (e) {
+      console.error("[sources:sync] could not look through the old duplicates", e);
+    }
+    rereadCount += fromDuplicates;
+    if (fromDuplicates)
+      console.log(`[sources:sync] queued ${fromDuplicates} post(s) wrongly filed as copies`);
     // And old posts whose figures were lost or never read, from the whole archive. After the sweep: this
     // brings old posts into the cache the sweep picks from, and it would hand back every one of them.
     let fromArchive = 0;

@@ -26,9 +26,13 @@
 export const MIN_CHARS_FOR_DEDUPE = 120;
 
 /**
- * How many of the 64 bits may differ and still be called the same story.
+ * How many of the 64 bits may differ for two posts to be worth comparing as the same story.
  *
- * Chosen by measurement, not instinct. Against a sample of OSINT-style reports:
+ * It finds candidates and decides nothing that loses text: the table below is of short reports, and
+ * over the whole archive (2027-01-02) 5,562 of the 6,312 stored pairs at 6 to 10 bits shared under a
+ * tenth of their wording. Collection asks `addsNothingTo` (copy.ts) before it calls a post a duplicate.
+ *
+ * Against a sample of OSINT-style reports:
  *
  * | case                                  | bits |
  * |---------------------------------------|------|
@@ -37,9 +41,12 @@ export const MIN_CHARS_FOR_DEDUPE = 120;
  * | unrelated reports, even at 120 chars  |  23-36 |
  *
  * The same-story cluster tops out around 8 and the nearest unrelated pair sits at 23, so ten
- * leaves headroom on the match side and more than double the margin on the reject side. This is
- * the single dial that trades recall for false merges - move it with this table, not by feel:
- * collapsing two real stories silently drops a system's only report.
+ * leaves headroom on the match side.
+ *
+ * The counters in `simHash64` wrap at 127, in about a quarter of the posts, nearly all over 4,000
+ * characters. Widening them alone makes it worse: common words then decide a long text's bits, and the
+ * pairs within ten bits went from about 6,000 to 665,000. It would also part every stored fingerprint
+ * from the new ones.
  */
 export const DUPLICATE_TOLERANCE = 10;
 

@@ -159,7 +159,7 @@ export async function statesMissingFigure(
 }
 
 /** The article behind an address; null when the page has none, undefined when it was not reached. */
-const articleNow = async (url: string): Promise<string | null | undefined> => {
+export const articleNow = async (url: string): Promise<string | null | undefined> => {
   // Feed addresses were stored with their ampersands escaped.
   const page = await safeGet(url.replace(/&(?:#0?38|amp);/gi, "&"));
   if (page.ok) return extractArticleText(page.html, page.url);

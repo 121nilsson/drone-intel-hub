@@ -544,6 +544,7 @@ describe("the hourly job, with a claim that was already an altered control", () 
       postsMentioning: async () => [],
       postsFiledUnder: async () => [],
       postsNeverLookedAt: async () => [],
+      duplicatesNeverLookedAt: async () => [],
       pageDates: async () => [],
       askedClaimIds: async (v, kind) =>
         controls

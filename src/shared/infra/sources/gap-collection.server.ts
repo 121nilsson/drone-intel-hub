@@ -208,7 +208,7 @@ function stamped(base: DispatchRepository, collectedBy: RawDispatch["collectedBy
     pending: (limit) => base.pending(limit),
   };
   if (base.preload) w.preload = (ids) => base.preload!(ids);
-  if (base.duplicateOf) w.duplicateOf = (f) => base.duplicateOf!(f);
+  if (base.duplicateOf) w.duplicateOf = (f, text) => base.duplicateOf!(f, text);
   if (base.duplicateOfUrl) w.duplicateOfUrl = (u, ex) => base.duplicateOfUrl!(u, ex);
   return w;
 }
