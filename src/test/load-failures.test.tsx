@@ -58,11 +58,16 @@ const down = new Error("server is down");
 
 describe("a page that could not read or write", () => {
   it("does not say the reader contradicted no answer, and asks again when told to", async () => {
-    server.fetchAuditDisagreements.mockRejectedValueOnce(down).mockResolvedValueOnce([]);
+    let answer = (_: never[]) => {};
+    server.fetchAuditDisagreements
+      .mockRejectedValueOnce(down)
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     render(<AuditDisagreements />);
     expect((await screen.findByRole("alert")).textContent).toContain("server is down");
     expect(screen.queryByText(/contradicted none/)).toBeNull();
     press("Try again");
+    expect(screen.getByRole("button", { name: "Trying…" })).toBeDisabled();
+    answer([]);
     expect(await screen.findByText(/contradicted none/)).toBeInTheDocument();
   });
 

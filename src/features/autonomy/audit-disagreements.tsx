@@ -103,11 +103,14 @@ export function AuditDisagreements() {
   const [failed, setFailed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setFailed(null);
+    setBusy(true);
     try {
       setCases(await fetchAuditDisagreements());
+      setFailed(null);
     } catch (e) {
       setFailed(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   }, []);
   useEffect(() => {
@@ -140,8 +143,8 @@ export function AuditDisagreements() {
       <Panel title="Where you and the reader disagree">
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
           The cases could not be loaded ({failed}).
-          <Btn size="sm" variant="ghost" onClick={() => void load()}>
-            Try again
+          <Btn size="sm" variant="ghost" disabled={busy} onClick={() => void load()}>
+            {busy ? "Trying…" : "Try again"}
           </Btn>
         </div>
       </Panel>
