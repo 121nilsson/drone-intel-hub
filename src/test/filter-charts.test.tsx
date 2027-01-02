@@ -70,7 +70,7 @@ describe("the charts of the picture filters", () => {
     await mount(report());
     expect(plots()).toEqual([]);
     expect(screen.getByText(/No run is recorded yet/)).toBeTruthy();
-    expect(screen.getAllByText(/20 are needed/)).toHaveLength(3);
+    expect(screen.getAllByText(/20 decided pictures are needed/)).toHaveLength(3);
   });
 
   it("draws the share of mistakes with its range and limit, and says when they are too few", async () => {
@@ -117,9 +117,33 @@ describe("the charts of the picture filters", () => {
     expect(plots()).toEqual(["Time per picture", "Pictures per run"]);
     expect(screen.getByText("20.1 ms")).toBeTruthy();
     expect(screen.getByText("7.1 s")).toBeTruthy();
-    expect(screen.getByText(/1 run was cut short/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Runs of the second image model, as a table/ }));
+    expect(screen.getByText(/1 run was cut short; the table says why/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Runs of the second image model, as a table/ }),
+    );
     expect(screen.getAllByText("fetch failed").length).toBeGreaterThan(0);
+  });
+
+  it("marks a run that was cut short after the last good one, and says it above the old times", async () => {
+    const after = { pictures: 0, modelMedianMs: null, answerMedianMs: null, failure: "timeout" };
+    await mount(
+      report({
+        service: {
+          set: true,
+          runs: [
+            run({ run: "a", at: "2027-01-02T12:52:00.000Z" }),
+            run(),
+            run({ run: "c", at: "2027-01-02T14:52:00.000Z", ...after }),
+          ],
+        },
+      }),
+    );
+    const time = screen.getByRole("img", { name: /Time per picture/ });
+    expect(time.textContent).toContain("Cut short: timeout");
+    expect(screen.getByRole("status").textContent).toContain("was cut short: timeout");
+    const dot = [...time.querySelectorAll("title")].find((t) => t.textContent?.includes("Model"));
+    fireEvent.click(dot!.parentElement!);
+    expect(screen.getByText(/Model · 20.1 ms/, { selector: "p" })).toBeTruthy();
   });
 
   it("says so when the history cannot be read", async () => {

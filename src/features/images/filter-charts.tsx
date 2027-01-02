@@ -71,6 +71,7 @@ function Small({
   log = false,
   empty,
   events,
+  until,
 }: {
   title: string;
   says: ReactNode;
@@ -81,6 +82,7 @@ function Small({
   /** Shown instead of a chart without a value. */
   empty: string;
   events?: { at: number; label: string }[];
+  until?: number | undefined;
 }) {
   const [picked, setPicked] = useState<Point>();
   const chart: Chart = { id: 0, title, form, unit, basis: "", points, time: true };
@@ -90,9 +92,16 @@ function Small({
       <p className="text-xs text-muted-foreground">{says}</p>
       {points.length ? (
         <>
-          <Plot chart={chart} pick={setPicked} cursor={picked?.label} log={log} events={events} />
+          <Plot
+            chart={chart}
+            pick={setPicked}
+            cursor={picked?.label}
+            log={log}
+            events={events}
+            until={until}
+          />
           <p className="min-h-8 font-mono text-xs text-muted-foreground">
-            {picked ? `${describe(picked)} ${unit}` : `In ${unit}`}
+            {picked ? describe(picked, unit) : `In ${unit}`}
           </p>
         </>
       ) : (
@@ -208,7 +217,7 @@ const STANDING_WORDS = {
 
 function wrongSays({ wrong, limit }: FilterHistory): string {
   const now = wrong.at(-1);
-  if (!now) return `Nothing it set aside has been decided yet; ${MIN_DECIDED} are needed.`;
+  if (!now) return `Nothing was decided in these days; ${MIN_DECIDED} decided pictures are needed.`;
   const standing = standingFor(now.flagged, now.wrong, limit);
   const needed = standing === "too few to tell" ? ` (${MIN_DECIDED} are needed)` : "";
   return `${of(now.wrong, now.flagged)} wrong, at most ${pct(now.high)} at 95 %: ${STANDING_WORDS[standing]}${needed}`;
@@ -240,8 +249,9 @@ function Wrong({ report }: { report: PictureHistoryReport }) {
   return (
     <Panel title="Wrongly set aside, in use" contentClassName="space-y-4">
       <p className="text-sm text-muted-foreground">
-        The share that turned out to be wrong among the newest {RECORD_LENGTH} set-aside pictures
-        that somebody has decided since. The shaded part is what so few pictures leave open.
+        The share that turned out to be wrong among the newest {RECORD_LENGTH} pictures that an
+        analyst or the image reader has decided since the filter took them. The shaded part is what
+        so few pictures leave open.
       </p>
       <Row>
         {report.filters.map((f) => {
@@ -269,7 +279,7 @@ function Wrong({ report }: { report: PictureHistoryReport }) {
                     ]
                   : []
               }
-              empty="The chart begins with the first one."
+              empty="Nothing to draw in these days."
             />
           );
         })}
@@ -289,8 +299,9 @@ function Wrong({ report }: { report: PictureHistoryReport }) {
         </p>
         <p>
           For the people filter and the junk filter only one set-aside picture in five is counted,
-          the ones that are read at their ordinary place. The kind check counts every picture
-          somebody has spoken of after its version was trained.
+          the ones that are read at their ordinary place. The kind check counts every picture an
+          analyst or the image reader has spoken of after its version was trained, also one it would
+          have set aside if it had not been spoken of first.
         </p>
         <p>
           The charts count every version. The filters themselves leave out versions that were taken
@@ -344,7 +355,8 @@ function Versions({ report }: { report: PictureHistoryReport }) {
       <p className="text-sm text-muted-foreground">
         What a version found, and what it wrongly took, among pictures with a known answer that it
         has not learned from. Those pictures grow in number, so two versions have not had quite the
-        same test.
+        same test. For the kind check they include pictures that analysts took off a page for
+        showing another system of the same kind, which it cannot find.
       </p>
       <Row>
         {report.filters.map((f) => (
@@ -366,7 +378,7 @@ function Versions({ report }: { report: PictureHistoryReport }) {
                   detail: `version ${version}`,
                 }),
               ])}
-            empty="The chart begins with the first one."
+            empty="Nothing to draw in these days."
           />
         ))}
       </Row>
@@ -412,8 +424,15 @@ const runColumns: readonly Column<ServiceRun>[] = [
     className: mono,
     cell: (r) => ms(r.answerP95Ms),
   },
+  {
+    id: "whole",
+    header: "Whole run",
+    align: "right",
+    className: mono,
+    cell: (r) => ms(r.wallMs),
+  },
   { id: "device", header: "Runs on", cell: (r) => r.device ?? "–" },
-  { id: "failure", header: "Stopped by", inCard: "line", cell: (r) => r.failure ?? "–" },
+  { id: "failure", header: "Cut short by", inCard: "line", cell: (r) => r.failure ?? "–" },
 ];
 
 function Service({ service: { set, runs } }: { service: PictureHistoryReport["service"] }) {
@@ -431,6 +450,12 @@ function Service({ service: { set, runs } }: { service: PictureHistoryReport["se
         </p>
       ) : (
         <>
+          {runs.at(-1)!.failure !== null && (
+            <p role="status" className="text-sm text-warning">
+              The last run, {dateTime(runs.at(-1)!.at)} UTC, was cut short: {runs.at(-1)!.failure}.
+              The times below are from the last run that got an answer.
+            </p>
+          )}
           <Figures cols={4}>
             <Stat
               flat
@@ -454,24 +479,32 @@ function Service({ service: { set, runs } }: { service: PictureHistoryReport["se
               flat
               label="Failures"
               value={count(failed)}
-              hint={`pictures it could not do; ${count(cut.length)} ${cut.length === 1 ? "run was" : "runs were"} cut short because it stopped answering`}
+              hint={`pictures it could not do; ${count(cut.length)} ${cut.length === 1 ? "run was" : "runs were"} cut short; the table says why`}
             />
           </Figures>
           <div className="grid gap-x-6 gap-y-5 lg:grid-cols-2">
             <Small
               title="Time per picture"
-              says="The middle picture of each run, on a logarithmic scale. Answer far above Model means the picture waited, most often for the app itself."
+              says="The middle picture of each run, on a logarithmic scale. Answer is until the app has it, and Whole run also reads the file and saves the numbers. Far above Model, the picture waited for something else. A dashed line is a run that was cut short."
               form="line"
               unit="ms"
               log
               points={runs.flatMap((r) => [
                 ...(r.modelMedianMs === null ? [] : [point(r.at, r.modelMedianMs, "Model")]),
                 ...(r.answerMedianMs === null ? [] : [point(r.at, r.answerMedianMs, "Answer")]),
+                ...(r.pictures
+                  ? [
+                      point(r.at, r.wallMs / (r.pictures + r.failed), "Whole run", {
+                        n: r.pictures,
+                      }),
+                    ]
+                  : []),
               ])}
               events={cut.map((r) => ({
                 at: Date.parse(r.at),
-                label: `The service stopped answering: ${r.failure}`,
+                label: `Cut short: ${r.failure}`,
               }))}
+              until={Date.parse(runs.at(-1)!.at)}
               empty="No picture has been answered yet."
             />
             <Small

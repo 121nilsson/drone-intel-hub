@@ -41,7 +41,7 @@ export const tone = (s: string, i: number) =>
         : paint(i);
 export const isDashedSeries = (name: string) =>
   name.includes("Previous") || name === "Projection" || name.startsWith("Limit");
-export const describe = (p: Point) =>
+export const describe = (p: Point, unit = "") =>
   [
     p.label,
     p.series,
@@ -50,7 +50,7 @@ export const describe = (p: Point) =>
       : p.x > 1e11 && p.x < 9e12
         ? new Date(p.x).toISOString()
         : "x " + num(p.x),
-    num(p.value),
+    [num(p.value), unit].filter(Boolean).join(" "),
     p.n !== undefined ? "n " + num(p.n) : "",
     p.low !== undefined && p.high !== undefined ? num(p.low) + "–" + num(p.high) : "",
     p.detail,
@@ -63,6 +63,8 @@ export interface PlotProps {
   cursor?: string | undefined;
   log?: boolean | undefined;
   events?: { at: number; label: string }[] | undefined;
+  /** A time axis goes at least this far, so that an event after the last value is inside it. */
+  until?: number | undefined;
 }
 export const mark = (p: Point, pick: PlotProps["pick"]) => ({
   onClick: () => pick(p),
