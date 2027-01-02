@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
-import { postedAt } from "@/entities/dispatch/post-time";
+import { readTime } from "@/entities/dispatch/post-time";
 import { shownReading } from "@/entities/drone/claim-reading";
 import { independenceContext } from "@/entities/drone/independence-context";
 import { explainFigureSources } from "@/entities/drone/verification-sources";
@@ -21,7 +21,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Tag, Eyebrow } from "@/shared/ui/primitives";
+import { useStoredPosts, type StoredPost } from "@/shared/infra/use-stored-posts";
+import { Btn, Tag, Eyebrow } from "@/shared/ui/primitives";
+import { splitSourceLabel } from "@/shared/ui/source-label";
 import { TranslateButton } from "@/shared/ui/translate-button";
 import { claimDayText } from "@/entities/drone/claim-day";
 import { claimKey } from "@/entities/drone/claim-review";
@@ -52,14 +54,26 @@ export function ProvenanceSheet({
   const dispatch = claim?.sourceId
     ? dispatches.find((d) => d.id === claim.sourceId || d.externalId === claim.sourceId)
     : undefined;
-  const srcName = (claim?.source ?? "").trim().toLowerCase();
+  // The page holds the newest posts only, and most figures rest on older ones.
+  const olderId = dispatch ? undefined : claim?.sourceId;
+  const stored = useStoredPosts(olderId ? [olderId] : []);
+  const older = olderId ? stored.of(olderId) : undefined;
+  const post = dispatch
+    ? { ...dispatch, source: dispatch.sourceName }
+    : older?.state === "present"
+      ? older.post
+      : undefined;
+  const label = splitSourceLabel(claim?.source ?? "");
+  const srcName = label.name.toLowerCase();
   const monitored = srcName
     ? sources.find((s) => s.name.trim().toLowerCase() === srcName)
     : undefined;
   const sourceHref =
     monitored && /^https?:\/\//i.test(monitored.handle) ? monitored.handle : undefined;
   const n = claim?.normalized;
-  const day = claim ? claimDayText(claim, dispatch?.publishedAt) : "";
+  const postTime = readTime(post?.publishedAt) ?? readTime(dispatch?.createdAt);
+  const postDay = postTime && new Date(postTime).toISOString().slice(0, 10);
+  const day = claim ? claimDayText(claim, post?.publishedAt) : "";
   return (
     <Sheet open={!!selection} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
@@ -71,23 +85,21 @@ export function ProvenanceSheet({
               </SheetTitle>
               <SheetDescription className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <SourceRef
-                  source={claim.source}
-                  href={dispatch?.url ?? sourceHref}
+                  source={label.name}
+                  href={post?.url || label.url || sourceHref}
                   className="max-w-full"
                 />
                 {day && <span className="shrink-0">· {day}</span>}
-                {/* A claim that came from no post has nothing to look for in the feed. */}
-                {claim.sourceId && (
+                {/* The feed searches the posts this page holds, so it cannot show an older one. */}
+                {dispatch && (
                   <Link
                     to="/dispatches"
                     search={{
-                      q: dispatch
-                        ? (dispatch.url ?? dispatch.externalId ?? dispatch.id)
-                        : claim.source,
+                      q: dispatch.url || dispatch.externalId || dispatch.id,
                     }}
                     className="shrink-0 font-mono text-xs text-primary hover:underline"
                   >
-                    {dispatch ? "View post →" : "Search in feed →"}
+                    View post →
                   </Link>
                 )}
               </SheetDescription>
@@ -134,29 +146,28 @@ export function ProvenanceSheet({
                 selection={selection}
                 specs={specs}
               />
-              {dispatch ? (
+              {post ? (
                 <div className="space-y-2 border-t border-border pt-4">
                   <Eyebrow>
-                    Source post · {dispatch.sourceName} · {postedAt(dispatch).slice(0, 10)}
+                    Source post · {post.source}
+                    {postDay && ` · ${postDay}`}
                   </Eyebrow>
-                  {dispatch.text ? (
-                    <p className="whitespace-pre-wrap break-words leading-relaxed">
-                      {dispatch.text}
-                    </p>
+                  {post.text ? (
+                    <p className="whitespace-pre-wrap break-words leading-relaxed">{post.text}</p>
                   ) : (
                     <p className="text-muted-foreground">Post text not kept.</p>
                   )}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {dispatch.text && <TranslateButton text={dispatch.text} />}
-                    {dispatch.url && (
-                      <ExternalSourceLink href={dispatch.url} className="font-mono text-xs">
+                    {post.text && <TranslateButton text={post.text} />}
+                    {post.url && (
+                      <ExternalSourceLink href={post.url} className="font-mono text-xs">
                         Open original
                       </ExternalSourceLink>
                     )}
                   </div>
                 </div>
               ) : (
-                <NoPostNote claim={claim} />
+                <NoPostNote claim={claim} post={older} retry={stored.retry} />
               )}
               <Link
                 to="/dispatches"
@@ -173,12 +184,34 @@ export function ProvenanceSheet({
   );
 }
 
-/** What a claim without a saved post is, with the page it was read from when it names one. */
-function NoPostNote({ claim }: { claim: SpecClaim }) {
+/**
+ * What a claim without a post to show is, with the page it was read from when it names one. That a
+ * post is gone is the archive's answer: until it has given one, or when it cannot, that is said.
+ */
+function NoPostNote({
+  claim,
+  post,
+  retry,
+}: {
+  claim: SpecClaim;
+  post: StoredPost | undefined;
+  retry: () => void;
+}) {
   const { text, href } = noPostOrigin(claim);
   return (
     <div className="space-y-2 border-t border-border pt-4 text-muted-foreground">
-      <p>{text}</p>
+      {post?.state === "loading" ? (
+        <p role="status">Looking up the source post…</p>
+      ) : post?.state === "error" ? (
+        <p>
+          The source post could not be looked up.{" "}
+          <Btn variant="link" onClick={retry}>
+            Try again
+          </Btn>
+        </p>
+      ) : (
+        <p>{text}</p>
+      )}
       {href && (
         <ExternalSourceLink href={href} className="font-mono text-xs">
           Open original

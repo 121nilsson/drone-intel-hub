@@ -7,13 +7,18 @@ import type {
   VerificationKind,
 } from "@/entities/drone/types";
 import { effectiveVerdict } from "@/entities/drone/verification-check";
+import { splitSourceLabel } from "@/shared/ui/source-label";
 
 /**
  * How a claim with no post to show came into the catalogue, and the page it was read from when it
- * names one. The date is the day it came in, never a day anyone reported it.
+ * names one. The date is the day it came in, never a day anyone reported it. A claim with a post id is
+ * asked about only once the archive has answered that it does not hold the post.
  */
 export function noPostOrigin(claim: SpecClaim): { text: string; href?: string } {
-  if (claim.sourceId) return { text: "The source post is no longer in the archive." };
+  if (claim.sourceId) {
+    const { url } = splitSourceLabel(claim.source);
+    return { text: "The source post is no longer in the archive.", ...(url ? { href: url } : {}) };
+  }
   if (claim.source === STARTING_SOURCE)
     return {
       text: "Starting data: the catalogue held this figure before it read any report. No outlet or date is known for it, and it does not count as a source.",

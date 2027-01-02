@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { SourceRef } from "@/shared/ui/links";
 import { Btn } from "@/shared/ui/primitives";
 import { Prose } from "@/shared/ui/prose";
+import { useStoredPosts, type StoredPost } from "@/shared/infra/use-stored-posts";
 import { splitSourceLabel } from "@/shared/ui/source-label";
 import { TimeAgo } from "@/shared/ui/time-ago";
 import type { LinkPost } from "@/shared/infra/storage/store.functions";
@@ -28,7 +29,6 @@ import {
   withoutReport,
 } from "./link-text";
 import { LineMark } from "./node-look";
-import { useLinkPosts, type PostState } from "./use-link-posts";
 
 /** Links a folded line shows with their reports: the rest it only names. */
 const LINKS_SHOWN = 12;
@@ -61,7 +61,7 @@ export function LinkEvidence({
       .filter(Boolean)
       .join(", ") || KINDS[l.kind].label) + (wasEarlier([l]) ? ", earlier use" : "");
   const folded = !(edge.links.length === 1 && edge.links[0]!.id === edge.id);
-  const posts = useLinkPosts(links.flatMap((l) => l.reports.flatMap((r) => r.sourceId ?? [])));
+  const posts = useStoredPosts(links.flatMap((l) => l.reports.flatMap((r) => r.sourceId ?? [])));
   const right = reliability(edge);
   return (
     <div className="space-y-4" data-testid="link-evidence">
@@ -136,7 +136,7 @@ function Reports({
   heading: string | undefined;
   read: ReadonlySet<string>;
   /** Undefined: the post was not asked for. */
-  postOf: (id: string) => PostState | undefined;
+  postOf: (id: string) => StoredPost | undefined;
   retry: () => void;
 }) {
   const [from, to] = [link.from, link.to].map((id) => graph.nodes.get(id)?.label ?? id);
@@ -170,7 +170,7 @@ function Reports({
 const saying = (r: LinkReport) => `${r.sourceId} ${r.text}`;
 
 /** Reports are not sources: four reprints of one text are one. Known only from the posts. */
-function independent(states: readonly (PostState | undefined)[]): string {
+function independent(states: readonly (StoredPost | undefined)[]): string {
   if (states.some((s) => s?.state === "loading")) return "independent sources: looking…";
   const posts = states.flatMap((s) => (s?.state === "present" ? [s.post] : []));
   if (posts.length < states.length) return "independent sources not known";
@@ -195,7 +195,7 @@ function Report({
   r: LinkReport;
   why: string | undefined;
   again: boolean;
-  post: PostState | undefined;
+  post: StoredPost | undefined;
   retry: () => void;
 }) {
   const found = post?.state === "present" ? post.post : undefined;
@@ -236,7 +236,7 @@ function PostNote({
   retry,
 }: {
   r: LinkReport;
-  post: PostState | undefined;
+  post: StoredPost | undefined;
   retry: () => void;
 }) {
   const note = "text-xs text-muted-foreground";
