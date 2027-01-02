@@ -17,15 +17,6 @@ export function buildDossierLink(id: string, hash = ""): DeepLink {
   };
 }
 
-/** Build a deep link to the Spec Engine filtered to a drone and spec */
-export function buildSpecsLink(droneId: string, specKey: string): DeepLink {
-  return {
-    route: "/specs",
-    search: { drone: droneId, q: specKey },
-    hash: `#spec-${specKey}`,
-  };
-}
-
 /** Build a deep link to the Feed filtered to a dispatch or search */
 export function buildDispatchLink(dispatchId?: string, searchQuery?: string): DeepLink {
   const search = dispatchId ? { q: dispatchId } : searchQuery ? { q: searchQuery } : undefined;

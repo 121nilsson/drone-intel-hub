@@ -381,7 +381,7 @@ function computeSpecDisputeEdges(source: Drone, nameOf: NameOf): GraphEdge[] {
       targetLabel: `${nameOf(source)} — ${spec.label}`,
       strength: 0.75,
       evidence: [`${spec.label} disputed across ${spec.claims.length} sources`],
-      deepLink: makeSpecsDeepLink(source.id, spec.key),
+      deepLink: makeDossierDeepLink(source.id, "#specs"),
     });
   }
 
@@ -501,14 +501,6 @@ function makeDossierDeepLink(id: string, hash = ""): DeepLink {
   return {
     route: `/systems/${id}`,
     hash,
-  };
-}
-
-function makeSpecsDeepLink(droneId: string, specKey: string): DeepLink {
-  return {
-    route: "/specs",
-    search: { drone: droneId, q: specKey },
-    hash: `#spec-${specKey}`,
   };
 }
 

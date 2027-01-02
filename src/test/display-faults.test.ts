@@ -215,6 +215,16 @@ describe("source yield", () => {
   });
 });
 
+describe("a disputed figure among the related", () => {
+  it("leads to the system's own figures, not to a page that reads no such address", () => {
+    const specs = [range(claim(1000), claim(4000, { source: "Outlet B · https://b.example/1" }))];
+    const edge = computeRelatedIntel("a", [drone("a", { specs })], [], []).edges.find(
+      (e) => e.type === "spec-dispute",
+    );
+    expect(edge?.deepLink).toEqual({ route: "/systems/a", hash: "#specs" });
+  });
+});
+
 describe("frequency overlap", () => {
   const link = (from: number, to: number) => ({
     band: "UHF",
