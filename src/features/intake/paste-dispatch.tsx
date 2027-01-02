@@ -127,7 +127,8 @@ export function PasteDispatch({
               ? `Discarded as low confidence ${by}`
               : `Queued for triage ${by}`,
       );
-      setRaw("");
+      // Only what was read: the next report may have been pasted meanwhile.
+      setRaw((now) => (now === raw ? "" : now));
     } catch (e) {
       setFailed(true);
       setMsg(`Extraction failed: ${(e as Error).message}`);
