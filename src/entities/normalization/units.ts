@@ -6,7 +6,7 @@ import { statedPoint } from "./stated-maximum";
  * Bump it whenever a change here can alter which dimension a raw unit string classifies to (the
  * golden table in src/test/normalization-units.test.ts pins the behaviour).
  */
-export const UNIT_NORMALIZER_VERSION = "1.1.0";
+export const UNIT_NORMALIZER_VERSION = "1.2.0";
 
 /** Frozen at runtime: unit classification and the core registry both read it. */
 export const CANONICAL_UNIT = Object.freeze({
@@ -221,13 +221,16 @@ const UNITS: UnitDef[] = [
     token: "km/h",
     dimension: "speed",
     toCanonical: 1,
-    pattern: /(?:km\/h|kmh|kph|kilomet(?:er|re)s?\s+(?:per|an)\s+hour|км\/ч|км\/год)/iu,
+    // "kmph" is here so that the mph below does not read "500 kmph" as 500 thousand of its own.
+    pattern:
+      /(?:km\/h|kmph|kmh|kph|(?:kms?|kilomet(?:er|re)s?)\s*(?:\/\s*|(?:per|an)\s+)(?:hour|hr|h)|км\s*\/\s*(?:час|ч|год[а-яіїє]*)|(?:км|кілометр[а-яіїєґ]*|километр[а-яё]*)\s+(?:в|на|за)\s+(?:час|годину))(?![\p{L}\p{N}])/iu,
   },
   {
     token: "mph",
     dimension: "speed",
     toCanonical: MILE_KM,
-    pattern: /(?:mph|miles?\s*per\s*hour)(?![\p{L}\p{N}])/iu,
+    pattern:
+      /(?:mph|(?<!nautical\s)(?:miles?|(?<!\p{L})mi)\s*(?:\/\s*|(?:per|an)\s*)(?:hour|hr|h))(?![\p{L}\p{N}])/iu,
   },
   // Acceleration before speed, and speed refuses a trailing exponent: "m/s2" is never "m/s".
   {
@@ -236,13 +239,19 @@ const UNITS: UnitDef[] = [
     toCanonical: 1,
     pattern: /(?:m\/s(?:2|²)|м\/с(?:2|²))(?![\p{L}\p{N}])/iu,
   },
-  { token: "m/s", dimension: "speed", toCanonical: 3.6, pattern: /(?:m\/s|м\/с)(?![\p{N}²³])/iu },
+  {
+    token: "m/s",
+    dimension: "speed",
+    toCanonical: 3.6,
+    pattern:
+      /(?:m\/s(?:ec(?:ond)?)?|м\/с(?:ек(?:унду)?)?|(?:met(?:er|re)s?|(?<!\p{L})m)\s+(?:per|a)\s+(?:second|sec|s)|(?:метр[а-яіїєґё]*|(?<!\p{L})м)\s+(?:в|на|за)\s+секунду)(?![\p{L}\p{N}²³])/iu,
+  },
   {
     token: "kn",
     dimension: "speed",
     toCanonical: NM_KM,
     pattern:
-      /(?:knots?|kts?|(?<![\p{L}/])kn|вузл[а-яіїєґ]*|вузол|уз(?:л(?:ов|а)?)?)(?![\p{L}\p{N}])/iu,
+      /(?:knots?|kts?|nautical\s+miles?\s+(?:per|an)\s+hour|(?<![\p{L}/])kn|вузл[а-яіїєґ]*|вузол|уз(?:л(?:ов|а)?)?)(?![\p{L}\p{N}])/iu,
   },
   {
     token: "Mach",

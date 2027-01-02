@@ -35,6 +35,10 @@ describe("normalizeQuantity", () => {
     expect(normalizeQuantity("130 км")?.canonicalValue).toBe(130);
 
     expect(normalizeQuantity("100 mph")?.canonicalValue).toBeCloseTo(160.9344, 3);
+    // Was read as 500 thousand miles per hour: the mph pattern began in the middle of the word.
+    expect(normalizeQuantity("500 kmph")?.canonicalValue).toBe(500);
+    expect(normalizeQuantity("500 kilometres per hour")?.canonicalValue).toBe(500);
+    expect(normalizeQuantity("100 metres per second")?.canonicalValue).toBe(360);
     expect(normalizeQuantity("90 knots")?.canonicalValue).toBeCloseTo(166.68, 2);
     expect(normalizeQuantity("30 m/s")?.canonicalValue).toBe(108);
     expect(normalizeQuantity("185 км/ч")?.canonicalUnit).toBe("km/h");
@@ -198,7 +202,7 @@ describe("standalone unit classification", () => {
   it("golden unit classification, pinned to UNIT_NORMALIZER_VERSION", () => {
     // Changing any of these means recognition behaviour changed: bump UNIT_NORMALIZER_VERSION
     // in units.ts, then update this table and the version below together.
-    expect(UNIT_NORMALIZER_VERSION).toBe("1.1.0");
+    expect(UNIT_NORMALIZER_VERSION).toBe("1.2.0");
     const golden: Record<string, string | null> = {
       g: "kg",
       kg: "kg",
@@ -212,6 +216,17 @@ describe("standalone unit classification", () => {
       "m/s²": "m/s2",
       "м/с2": "m/s2",
       mph: "km/h",
+      kmph: "km/h",
+      "km/hour": "km/h",
+      "kilometres per hour": "km/h",
+      "km an hour": "km/h",
+      "км на годину": "km/h",
+      "километров в час": "km/h",
+      "miles an hour": "km/h",
+      "nautical miles per hour": "km/h",
+      "metres per second": "km/h",
+      "метрів на секунду": "km/h",
+      "metres per second squared": null,
       kt: "km/h",
       min: "min",
       h: "min",

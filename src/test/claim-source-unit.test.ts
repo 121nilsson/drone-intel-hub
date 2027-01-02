@@ -10,6 +10,7 @@ import { mergeSpecs } from "@/entities/drone/spec-engine";
 import { unitCheck } from "@/entities/drone/verification-measure";
 import { normalizeExtraction } from "@/entities/normalization/apply";
 import { claimSourceUnit, sourceUnitFor } from "@/entities/normalization/claim-source-unit";
+import { normalizeQuantity } from "@/entities/normalization/units";
 
 const claim = (over: Partial<SpecClaim> = {}): SpecClaim => ({
   id: "c1",
@@ -107,6 +108,116 @@ describe("claimSourceUnit", () => {
     expect(
       claimSourceUnit(claim({ evidence: "weighs 105 lbs", sourceUnitBasis: "unknown" })),
     ).toEqual({ basis: "unknown" });
+  });
+
+  it.each([
+    ["500 kilometres per hour", "km/h"],
+    ["500 kilometers an hour", "km/h"],
+    ["500 km per hour", "km/h"],
+    ["500 км на годину", "km/h"],
+    ["500 километров в час", "km/h"],
+    ["500 км/час", "km/h"],
+    ["500 miles an hour", "mph"],
+    ["500 metres per second", "m/s"],
+    ["500 nautical miles per hour", "kn"],
+  ])("reads the rate in %s whole", (text, unit) => {
+    const evidence = `It flies at ${text}, the maker said.`;
+    expect(claimSourceUnit(claim({ value: 500, evidence, sourceUnit: unit }))).toMatchObject({
+      unit,
+      basis: "quote",
+    });
+    // The first word of a rate is a length, and confirmed an extractor that had read one.
+    const length = claimSourceUnit(claim({ value: 500, evidence, sourceUnit: "km" }));
+    expect(length.basis).toBe("conflict");
+  });
+
+  it.each([
+    [500, "It reached a target 500 km an hour after launch.", "km"],
+    [40, "They hit it at 40 km a second time.", "km"],
+    [50, "Дрон пролетел 50 км за день.", "km"],
+    [100, "В 100 км в час пик стояла колонна.", "km"],
+    [20, "It flies 20 hours per day.", "h"],
+    [12, "Працює 12 годин на добу.", "h"],
+  ])(
+    "does not read a length or a time and the words after it as a rate: %s, %s",
+    (value, evidence, unit) => {
+      expect(claimSourceUnit(claim({ value, evidence, sourceUnit: unit }))).toMatchObject({
+        unit,
+        basis: "quote",
+      });
+    },
+  );
+
+  it("confirms neither reading of a figure that can be a length or a speed", () => {
+    const evidence = "Він пролетів 50 км за годину.";
+    for (const sourceUnit of ["km", "km/h"])
+      expect(claimSourceUnit(claim({ value: 50, evidence, sourceUnit })).basis).toBe(
+        "extractor_unverified",
+      );
+  });
+
+  it.each(["500 kilometres-per-hour", "a 500-kilometre-per-hour drone"])(
+    "reads the hyphenated rate in %s",
+    (evidence) => {
+      expect(claimSourceUnit(claim({ value: 500, evidence, sourceUnit: "km/h" })).basis).toBe(
+        "quote",
+      );
+    },
+  );
+
+  it("takes no unit from the first word of a rate it cannot read", () => {
+    const evidence = "It burns 105 kg per hour at cruise.";
+    expect(claimSourceUnit(claim({ evidence, sourceUnit: "kg/h" })).basis).toBe(
+      "extractor_unverified",
+    );
+  });
+
+  it("asks a stored conflict again, and keeps one that still is", () => {
+    const stored = (evidence: string, unit: string) =>
+      claimSourceUnit(
+        claim({
+          value: 500,
+          evidence,
+          sourceUnitBasis: "conflict",
+          normalized: { raw: `500 ${unit}`, value: 500, unit, confidence: 1 },
+        }),
+      );
+    expect(stored("flies at 500 kilometres per hour", "km/h")).toEqual({
+      unit: "km/h",
+      basis: "quote",
+    });
+    expect(stored("flies at 500 miles per hour", "km/h")).toMatchObject({ basis: "conflict" });
+    expect(
+      claimSourceUnit(claim({ evidence: "weighs 105 kg", sourceUnitBasis: "conflict" })),
+    ).toEqual({ basis: "conflict" });
+  });
+
+  it.each([
+    ["105 kg", "lb", "weighs 105 lbs"],
+    ["300 km", "miles", "a range of 300 miles"],
+    ["300 km", "nmi", "a range of 300 nautical miles"],
+    ["300 km", "miles", "a range of 300"],
+  ])(
+    "keeps the conflict of a value that states %s under %s, also once it is stored",
+    (value, unit, evidence) => {
+      const written = sourceUnitFor({ value, unit, evidence });
+      expect(written.basis).toBe("conflict");
+      const normalized = normalizeQuantity(value)!;
+      const stored = claim({ value, evidence, normalized, sourceUnitBasis: "conflict" });
+      expect(claimSourceUnit(stored)).toEqual({ basis: "conflict" });
+    },
+  );
+
+  it("takes back the conflict of a value whose quote states the same rate", () => {
+    const value = "300 to 370 kilometers per hour";
+    const normalized = normalizeQuantity(value)!;
+    const stored = claim({
+      value,
+      evidence: `speeds ${value}`,
+      normalized,
+      sourceUnitBasis: "conflict",
+    });
+    expect(claimSourceUnit(stored).unit).toBe("km/h");
   });
 
   it("does not take a normalized reading built from the value as source text", () => {

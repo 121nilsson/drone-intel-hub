@@ -31,9 +31,30 @@ function figureOf(value: number | string): number | undefined {
 }
 
 /**
+ * A unit over a time: "kilometres per hour", "км/год", "metres a second", "kg per day". Not a length
+ * and then a time of its own: "500 km an hour after launch", "40 km a second time", "50 км за день",
+ * "100 km в час пик". "за годину" can be either, and is read as neither below.
+ */
+const RATE = new RegExp(
+  "^\\s*(?:nautical\\s+)?\\p{L}+\\s*(?:" +
+    "\\/\\s*(?:hours?|hr|h|seconds?|sec|s|minutes?|min|days?|час|ч|год\\p{L}*|сек\\p{L}*|с|мин\\p{L}*|хв\\p{L}*)" +
+    "|\\s(?:per\\s+(?:h|s|hour|hr|second|sec|minute|min|day)(?:\\s+squared)?" +
+    "|an\\s+hour(?!\\s+(?:after|later|before|earlier|ago|away|from|into|long))" +
+    "|a\\s+(?:second|minute|day)(?=\\s*(?:$|[^\\p{L}\\s]|(?:and|or|at|in|on|to|when|while|with|for|but)(?!\\p{L})))" +
+    "|(?:в|на)\\s+(?:час(?!\\s+пик)|годину|секунду|минуту|хвилину|день|добу|сутки)" +
+    "|за\\s+(?:час|годину|секунду|минуту|хвилину))" +
+    ")(?![\\p{L}\\p{N}²³])",
+  "iu",
+);
+const EITHER = /\sза\s+\p{L}+$/iu;
+
+/**
  * The unit a text states right beside a figure: "lbs" in "105 lbs", "kg/h" in "105 kg/h", or a
  * two-word unit such as "nautical miles". Only the words next to the figure are read, so a unit
  * further along the sentence is not taken for the figure's.
+ *
+ * A rate is read whole or not at all. Its first word alone is the unit of something else: until
+ * 2027-01-02 "500 kilometres per hour" gave kilometres, and 92 right speeds were rejected for it.
  */
 function unitBeside(figure: string, rest: string): string | undefined {
   // What can sit between a figure and its unit without being the unit: "600+ km", "10-plus",
@@ -41,7 +62,13 @@ function unitBeside(figure: string, rest: string): string | undefined {
   const after = rest
     .replace(/^\s*(?:\+|-?plus\b)/iu, "")
     .replace(/^\s*(?:to|and|or|до|і|и|–|—|-)\s*\d[\d.,]*/iu, "")
-    .replace(/^-(?=\p{L})/u, " ");
+    .replace(/^-(?=\p{L})/u, " ")
+    .replace(/(?<=\p{L})-(per|an?)-(?=\p{L})/iu, " $1 ");
+  const rate = after.match(RATE)?.[0].trim();
+  // A time over a time is no rate: "20 hours per day" are hours.
+  const first = rate && normalizeQuantityLoose(`${figure} ${rate.match(/^\p{L}+/u)?.[0]}`);
+  if (rate && !(first && first.canonicalUnit === "min"))
+    return EITHER.test(rate) ? undefined : normalizeQuantityLoose(`${figure} ${rate}`)?.unit;
   const words = after.match(/^\s*(\S+)(?:\s+(\S+))?/u);
   if (!words?.[1]) return undefined;
   // A unit that opens a hyphenated compound: the "m" of "m-long", the "meter" of "meter-long".
@@ -192,9 +219,28 @@ export interface ClaimSourceUnitOptions {
 }
 
 /**
- * The source unit of a stored claim. A basis already on the claim is respected; a claim saved
- * before the basis existed is read from its own text and quote. The attribute's unit is ignored
- * unless the caller says it is claim-level.
+ * The unit to ask a stored conflict with again, or undefined when it stands. Today's reader may read
+ * the text right where an earlier one did not.
+ *
+ * `normalized` was read with the extractor's unit, which is not stored, only where the value states no
+ * unit of its own. Where it does ("300 km" under miles), that reading is the value's, and would be
+ * found to agree with itself: the conflict goes only when the quote states the value's unit too.
+ */
+function disputedUnit(
+  claim: Pick<SpecClaim, "value" | "raw" | "evidence" | "normalized">,
+  texts: readonly string[],
+): string | undefined {
+  const unit = claim.normalized?.unit;
+  if (!unit || !texts.some((t) => normalizeQuantityLoose(t))) return unit;
+  const figure = figureOf(claim.value);
+  const quoted = figure !== undefined && unitInQuote(figure, claim.evidence ?? "", unit);
+  return quoted && sameUnit(quoted, unit) ? unit : undefined;
+}
+
+/**
+ * The source unit of a stored claim. A basis already on the claim is respected, except a conflict that
+ * today's reader finds none in (`disputedUnit`). A claim saved before the basis existed is read from its own text and quote. The
+ * attribute's unit is ignored unless the caller says it is claim-level.
  */
 export function claimSourceUnit(
   claim: Pick<
@@ -204,17 +250,19 @@ export function claimSourceUnit(
   spec?: { unit?: string },
   options: ClaimSourceUnitOptions = {},
 ): SourceUnit {
-  if (claim.sourceUnitBasis)
+  const valueText = typeof claim.value === "string" ? claim.value : undefined;
+  const texts = [claim.raw, valueText].filter((t): t is string => t !== undefined);
+  const disputed = claim.sourceUnitBasis === "conflict" ? disputedUnit(claim, texts) : undefined;
+  if (claim.sourceUnitBasis && !disputed)
     return claim.sourceUnit
       ? { unit: claim.sourceUnit, basis: claim.sourceUnitBasis }
       : { basis: claim.sourceUnitBasis };
-  const valueText = typeof claim.value === "string" ? claim.value : undefined;
-  const texts = [claim.raw, valueText].filter((t): t is string => t !== undefined);
   return resolve({
     texts,
     value: claim.value,
     quote: claim.evidence,
-    extractorUnit: claim.sourceUnit ?? (options.extractorUnitIsClaimLevel ? spec?.unit : undefined),
+    extractorUnit:
+      disputed ?? claim.sourceUnit ?? (options.extractorUnitIsClaimLevel ? spec?.unit : undefined),
   });
 }
 

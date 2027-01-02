@@ -126,8 +126,12 @@ import type { VerifierRule } from "./verification-rules";
  * 39: only stricter. A post that calls the name a craft of another medium, and names the entry's maker
  * nowhere, is about a namesake (verification-namesake.ts): Saildrone's 52-metre vessel Spectre under
  * Kronos Aerospace's jet drone Spectre.
+ * 40: the rules are as in 39; the unit reader reads more (claim-source-unit.ts, units.ts). A rate
+ * written in words was read as its first word, so "500 kilometres per hour" stood against the km/h
+ * the extractor gave, and the claim failed as a unit conflict. A conflict stored before is read again,
+ * and stands unless the text now gives the unit the figure was read with.
  */
-export const VERIFIER_VERSION = "deterministic-39";
+export const VERIFIER_VERSION = "deterministic-40";
 
 interface CheckInput {
   kind: VerificationKind;
