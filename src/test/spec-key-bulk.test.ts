@@ -33,7 +33,7 @@ async function catalogue(size: number) {
     loadByIds: async (_c: string, ids: string[]) => ids.flatMap((id) => rows.get(id) ?? []),
     put: async (c: "drones", doc: Drone, rev: number) => {
       if (store.refuse) throw new PermanentStoreError("disk full");
-      if (rows.get(doc.id)!.rev !== rev) throw new DocumentConflictError(c, doc.id);
+      if (rows.get(doc.id)?.rev !== rev) throw new DocumentConflictError(c, doc.id);
       rows.set(doc.id, { doc, rev: rev + 1 });
       return rev + 1;
     },
@@ -94,5 +94,15 @@ describe("a key changed on many entries", () => {
     expect(await restoreSpecKey(dropped, c)).toEqual({ changed: 1, failed: 0 });
     const values = c.rows.get("d0")!.doc.specs.map((s) => s.claims[0]!.value);
     expect(values.sort()).toEqual(["carrier", "newer"]);
+  });
+
+  it("does not count an entry where another writer's row or a deletion came first", async () => {
+    const c = await catalogue(3);
+    const { dropped } = await dropSpecKey("role", c);
+    c.elsewhere("d0", [role("newer")]);
+    c.rows.delete("d1");
+    expect(await restoreSpecKey(dropped, c)).toEqual({ changed: 1, failed: 0 });
+    expect(c.rows.get("d0")!.doc.specs).toEqual([role("newer")]);
+    expect(c.rows.get("d2")!.doc.specs).toEqual([role("scout")]);
   });
 });

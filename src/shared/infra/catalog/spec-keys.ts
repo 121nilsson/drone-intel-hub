@@ -70,18 +70,25 @@ export function restoreSpecKey(dropped: DroppedSpecs, d: Drones) {
       for (const { at, spec } of missing(drone)) specs.splice(at, 0, spec);
       return { ...drone, specs };
     },
+    // A row another writer stored meanwhile stays, and is not one that was put back.
+    (drone) => {
+      const claims = new Set(drone.specs.flatMap((s) => s.claims.map((c) => c.id)));
+      return dropped.get(drone.id)!.some(({ spec }) => spec.claims.some((c) => claims.has(c.id)));
+    },
   );
 }
 
 /**
  * One change on every stored entry it is due on. It goes over the stored documents and not the
  * catalogue a page shows: there a merge group is one entry that cannot be written. What was stored
- * is read back, because the cache shows a change before the store has taken it.
+ * is read back, because the cache shows a change before the store has taken it. With `landed`, an
+ * entry counts as changed only when the stored copy holds what the change wrote.
  */
 async function changeEverywhere(
   { drones }: Drones,
   due: (drone: Drone) => boolean,
   change: (drone: Drone) => Drone,
+  landed?: (drone: Drone) => boolean,
 ): Promise<SpecKeyChange> {
   const stored = confirmedDrones(drones);
   const ids = drones
@@ -94,12 +101,13 @@ async function changeEverywhere(
       try {
         const row = await stored.read(id);
         // Deleted meanwhile: there is nothing left to change.
-        return !row || !due(row.doc);
+        if (row && due(row.doc)) return "failed";
+        return !landed || (row && landed(row.doc)) ? "changed" : "left";
       } catch {
-        return false;
+        return "failed";
       }
     }),
   );
-  const changed = done.filter(Boolean).length;
-  return { changed, failed: ids.length - changed };
+  const count = (outcome: string) => done.filter((d) => d === outcome).length;
+  return { changed: count("changed"), failed: count("failed") };
 }
