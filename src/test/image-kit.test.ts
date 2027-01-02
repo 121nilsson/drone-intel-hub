@@ -1,3 +1,4 @@
+import { crc32, createDeflate } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { encode } from "jpeg-js";
 import { PNG } from "pngjs";
@@ -126,6 +127,62 @@ const webpOf = async (w: number, h: number, alpha = 255) => {
   return new Uint8Array(await img.webp({ quality: 80 }).toBuffer());
 };
 const gifOf = async (w: number, h: number) => new Uint8Array(await raw(w, h).gif().toBuffer());
+
+/** A PNG chunk: length, type, data, checksum. */
+function chunk(type: string, data: Uint8Array): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE(crc32(body), body.length + 4);
+  return out;
+}
+
+/** An interlaced 300 x 300 PNG whose data inflates to `mb` megabytes of zeros. */
+async function interlacedBomb(mb: number): Promise<Uint8Array> {
+  const deflate = createDeflate({ level: 9 });
+  const parts: Buffer[] = [];
+  deflate.on("data", (part: Buffer) => parts.push(part));
+  const done = new Promise((resolve) => deflate.on("end", resolve));
+  const zeros = Buffer.alloc(1_000_000);
+  for (let i = 0; i < mb; i++)
+    if (!deflate.write(zeros)) await new Promise((resolve) => deflate.once("drain", resolve));
+  deflate.end();
+  await done;
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(300, 0);
+  head.writeUInt32BE(300, 4);
+  head.set([8, 6, 0, 0, 1], 8);
+  return new Uint8Array(
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk("IHDR", head),
+      chunk("IDAT", Buffer.concat(parts)),
+      chunk("IEND", new Uint8Array()),
+    ]),
+  );
+}
+
+describe("analyseImage on interlaced PNG", () => {
+  it("gives one the hash of the same picture stored plainly", async () => {
+    const raw = { width: 900, height: 600, channels: 4 as const };
+    const plain = await analyseImage(encodePng(rgba(900, 600), 900, 600));
+    const interlaced = await analyseImage(
+      new Uint8Array(await sharp(rgba(900, 600), { raw }).png({ progressive: true }).toBuffer()),
+    );
+    if ("error" in plain || "error" in interlaced) throw new Error("not read");
+    expect(interlaced.phash).toBe(plain.phash);
+  });
+
+  it("does not inflate more than the header declares", async () => {
+    const bomb = await interlacedBomb(300);
+    expect(bomb.length).toBeLessThan(400_000);
+    // The peak of this process, in kilobytes: what an inflated file took stays in it after it is freed.
+    const before = process.resourceUsage().maxRSS;
+    await analyseImage(bomb);
+    expect((process.resourceUsage().maxRSS - before) / 1000).toBeLessThan(100);
+  });
+});
 
 describe("analyseImage on WebP and GIF", () => {
   it("gives a WebP a hash and a JPEG thumbnail", async () => {

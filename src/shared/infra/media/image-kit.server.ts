@@ -9,10 +9,13 @@ import { MAX_MEDIA_PIXELS, MIN_MEDIA_SIDE, type ImageMime } from "@/entities/med
 /**
  * Image handling for bytes someone else wrote. The declared size is read from the header and
  * refused before a decoder runs; a decoder that throws costs the file its hash and thumbnail,
- * never the caller its result. JPEG and PNG are decoded in pure JavaScript. WebP and GIF have no
- * such decoder, and a quarter of the stored files are WebP (outlets serve it behind ".jpg" links),
- * so they go to libvips through sharp, capped at the same pixel count, first frame only. Without a
- * hash a WebP photo was its own tile on every outlet that carried it.
+ * never the caller its result. JPEG is decoded in pure JavaScript. The rest go to libvips through
+ * sharp, capped at the same pixel count, first frame only: WebP and GIF have no such decoder, and a
+ * quarter of the stored files are WebP (outlets serve it behind ".jpg" links). Without a hash a WebP
+ * photo was its own tile on every outlet that carried it.
+ *
+ * PNG left pngjs on 2027-01-02. It inflates an interlaced file whole, whatever size the header gave: a
+ * 600 kB file took 1.3 GB and a 1.9 MB one 4 GB, and 5 MB is let in. libvips stops at the rows it needs.
  */
 
 export interface ImageAnalysis {
@@ -41,8 +44,9 @@ interface Pixels {
 }
 
 /**
- * WebP or GIF (first frame) to opaque RGBA through libvips, transparency on white as for PNG, or
- * null. `limitInputPixels` makes libvips refuse a frame larger than a header that lied about it.
+ * PNG, WebP or GIF (first frame) to opaque RGBA through libvips, or null. Transparency goes on white:
+ * it would otherwise hash and shrink as black. `limitInputPixels` makes libvips refuse a frame larger
+ * than a header that lied about it.
  */
 async function decodeNative(bytes: Uint8Array): Promise<Pixels | null> {
   try {
@@ -70,36 +74,20 @@ async function decodeNative(bytes: Uint8Array): Promise<Pixels | null> {
 async function decodePixels(bytes: Uint8Array, header: ImageHeader): Promise<Pixels | null> {
   const mime: ImageMime = header.mime;
   if (header.width * header.height > MAX_DECODE_PIXELS) return null;
-  if (mime === "image/webp" || mime === "image/gif") return decodeNative(bytes);
+  if (mime !== "image/jpeg") return decodeNative(bytes);
   try {
-    if (mime === "image/jpeg") {
-      const img = decodeJpeg(bytes, {
-        useTArray: true,
-        formatAsRGBA: true,
-        maxResolutionInMP: MAX_DECODE_PIXELS / 1_000_000,
-        maxMemoryUsageInMB: 256,
-      });
-      // The decoder is the authority on size once it has run: a header can lie about its frame.
-      if (img.width * img.height > MAX_DECODE_PIXELS) return null;
-      return { data: img.data, width: img.width, height: img.height };
-    }
-    if (mime === "image/png") {
-      const img = PNG.sync.read(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-      const data = new Uint8Array(img.data);
-      // Transparent areas would otherwise hash and shrink as black.
-      for (let i = 0; i < data.length; i += 4) {
-        const a = data[i + 3]!;
-        if (a === 255) continue;
-        for (let c = 0; c < 3; c++)
-          data[i + c] = Math.round((data[i + c]! * a + 255 * (255 - a)) / 255);
-        data[i + 3] = 255;
-      }
-      return { data, width: img.width, height: img.height };
-    }
+    const img = decodeJpeg(bytes, {
+      useTArray: true,
+      formatAsRGBA: true,
+      maxResolutionInMP: MAX_DECODE_PIXELS / 1_000_000,
+      maxMemoryUsageInMB: 256,
+    });
+    // The decoder is the authority on size once it has run: a header can lie about its frame.
+    if (img.width * img.height > MAX_DECODE_PIXELS) return null;
+    return { data: img.data, width: img.width, height: img.height };
   } catch {
     return null;
   }
-  return null;
 }
 
 /** Area-average downscale, so a thin line or a screenshot's text does not alias away. */
