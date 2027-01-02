@@ -110,6 +110,40 @@ describe("a system with a Cyrillic name", () => {
     expect(found("герань-6")).toEqual(["g6"]);
   });
 
+  it("is found by the command search by a name with й or ş in it, as in the Catalogue", () => {
+    const marked = [drone("lutyi", "Лютий"), drone("simsek", "Super Şimşek")];
+    render(
+      inApp(
+        <CommandSearch open onOpenChange={() => {}} trigger={<button>open</button>} />,
+        services(marked),
+      ),
+    );
+    for (const typed of ["Лютий", "şimşek"]) {
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: typed } });
+      expect(screen.getAllByRole("option")).toHaveLength(1);
+    }
+  });
+
+  it("comes first in the command search when it is called just what was typed", () => {
+    const many = [
+      ...Array.from({ length: 9 }, (_, i) => drone(`m${i}`, `Monitor ${i}`)),
+      drone("torch", "Torch"),
+      drone("tor", "TOR"),
+    ];
+    render(
+      inApp(
+        <CommandSearch open onOpenChange={() => {}} trigger={<button>open</button>} />,
+        services(many),
+      ),
+    );
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "tor" } });
+    const shown = screen.getAllByRole("option").map((o) => o.textContent);
+    const systems = shown.filter((text) => /^(TOR|Torch|Monitor \d)/.test(text));
+    expect(systems).toHaveLength(8);
+    expect(systems[0]).toMatch(/^TOR/);
+    expect(systems[1]).toMatch(/^Torch/);
+  });
+
   it("is found in the feed by the posts filed under it", () => {
     const texts = searchedNames(catalog, systemNames(catalog).of);
     const [linked] = linkedSystems(["g6"], systemsById(catalog));

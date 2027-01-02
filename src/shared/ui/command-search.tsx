@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ArrowRight, Search } from "lucide-react";
 import { useDrones, useServices, useSystemNames } from "@/shared/infra/use-services";
-import { droneHaystack } from "@/shared/infra/storage/local-repository";
+import { matchSystems } from "@/shared/infra/storage/local-repository";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
@@ -55,18 +55,15 @@ export function CommandSearch({
           .map((p) => ({ kind: "page", key: `p:${p.to}`, ...p }))
       : [];
   const systems: Hit[] = searching
-    ? drones
-        .filter((d) => droneHaystack(d, names.of(d)).includes(needle))
-        .slice(0, 8)
-        .map((d) => ({
-          kind: "system",
-          key: `s:${d.id}`,
-          id: d.id,
-          name: names.of(d),
-          sub: names.original(d.id) ?? "",
-          domain: d.domain,
-          origin: d.origin,
-        }))
+    ? matchSystems(drones, q, names.of, 8).map((d) => ({
+        kind: "system",
+        key: `s:${d.id}`,
+        id: d.id,
+        name: names.of(d),
+        sub: names.original(d.id) ?? "",
+        domain: d.domain,
+        origin: d.origin,
+      }))
     : [];
   const hits = [...pages, ...systems];
   const sel = Math.min(at, Math.max(0, hits.length - 1));

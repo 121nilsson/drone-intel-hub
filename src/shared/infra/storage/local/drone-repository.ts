@@ -1,6 +1,6 @@
 import { meetsFigure, parseFigureFilters } from "@/entities/drone/figure-filter";
 import { roleFacetsOf } from "@/entities/drone/role-class";
-import { organizationKey, type Drone } from "@/entities/drone/types";
+import { organizationKey, type Drone, type NameOf } from "@/entities/drone/types";
 import { ensureClaimIds } from "@/entities/drone/claim-review";
 import { catalogueView, isVirtual } from "@/entities/drone/identity-group";
 import { systemNames } from "@/entities/drone/system-label";
@@ -21,6 +21,7 @@ import type {
 import type { DocumentStore } from "@/shared/contracts/store";
 import { CachedRepository } from "./cached-repository";
 
+/** Both sides of a search go through this: a letter with a mark (й, ş) is two characters after it. */
 const norm = (s: string) => s.toLowerCase().normalize("NFKD");
 
 /** What a search looks in. `shown` is the name the pages show the entry by. */
@@ -35,6 +36,33 @@ export function droneHaystack(d: Drone, shown = "") {
       ...d.components.map((c) => `${c.manufacturer} ${c.part}`),
     ].join(" | "),
   );
+}
+
+/**
+ * The systems a typed text finds, as the Catalog finds them, for a list that shows only a few: the
+ * one called exactly that first, then names that begin with it, then the rest in the order given.
+ */
+export function matchSystems(
+  drones: readonly Drone[],
+  typed: string,
+  nameOf: NameOf,
+  limit: number,
+): Drone[] {
+  const q = norm(typed.trim());
+  const rank = (d: Drone) => {
+    const shown = norm(nameOf(d));
+    if (shown === q) return 0;
+    const others = [d.name, d.cyrillic, ...d.aliases].flatMap((n) => (n ? norm(n) : []));
+    if (others.includes(q)) return 1;
+    if (shown.startsWith(q)) return 2;
+    return others.some((n) => n.startsWith(q)) ? 3 : 4;
+  };
+  return drones
+    .filter((d) => droneHaystack(d, nameOf(d)).includes(q))
+    .map((d) => ({ d, rank: rank(d) }))
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, limit)
+    .map(({ d }) => d);
 }
 
 export class LocalDroneRepository extends CachedRepository<"drones"> implements DroneRepository {
