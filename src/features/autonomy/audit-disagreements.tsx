@@ -100,13 +100,14 @@ function Case({
 export function AuditDisagreements() {
   const [cases, setCases] = useState<AuditDisagreement[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    setFailed(null);
     try {
       setCases(await fetchAuditDisagreements());
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e));
-      setCases([]);
+      setFailed(e instanceof Error ? e.message : String(e));
     }
   }, []);
   useEffect(() => {
@@ -134,6 +135,17 @@ export function AuditDisagreements() {
     }
   };
 
+  if (failed)
+    return (
+      <Panel title="Where you and the reader disagree">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          The cases could not be loaded ({failed}).
+          <Btn size="sm" variant="ghost" onClick={() => void load()}>
+            Try again
+          </Btn>
+        </div>
+      </Panel>
+    );
   if (cases === null) return null;
   const looked = cases.filter((c) => c.secondLook);
   const readerRight = looked.filter((c) => c.secondLook === "reader_right").length;

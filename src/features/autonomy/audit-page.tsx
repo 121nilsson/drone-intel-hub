@@ -117,11 +117,26 @@ export function AuditPage() {
     [current?.id],
   );
 
-  if (error)
+  // What is already on the page stays there: an answer is saved even when the reading after it fails.
+  const failure = error && (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+      {status ? "The page could not be brought up to date" : "The audit could not be loaded"} (
+      {error}).
+      <Btn
+        size="sm"
+        variant="ghost"
+        disabled={busy}
+        onClick={() => void act(async () => {}, undefined, true)}
+      >
+        Try again
+      </Btn>
+    </div>
+  );
+  if (!status && failure)
     return (
       <div className="space-y-6">
         <PageTitle>Audit</PageTitle>
-        <EmptyNote>The audit could not be loaded ({error}).</EmptyNote>
+        {failure}
       </div>
     );
   if (!status) return <Loading label="Loading the audit…" />;
@@ -132,6 +147,7 @@ export function AuditPage() {
       <PageTitle subtitle="How often a verified claim is right, measured by a person reading a random sample. An answer measures the verifier; it never changes a claim.">
         Audit
       </PageTitle>
+      {failure}
 
       {!status.available ? (
         <EmptyNote>The audit needs the server database (DATABASE_URL).</EmptyNote>

@@ -78,6 +78,8 @@ export function CollectionPanel({
               } catch {
                 /* the poll retries */
               }
+            } catch (e) {
+              say(`Sync all now failed: ${e instanceof Error ? e.message : String(e)}`);
             } finally {
               setBusy(null);
             }
@@ -93,6 +95,8 @@ export function CollectionPanel({
             setBusy("queue");
             try {
               await onProcessQueue();
+            } catch (e) {
+              say(`The queue could not be analysed: ${e instanceof Error ? e.message : String(e)}`);
             } finally {
               setBusy(null);
             }

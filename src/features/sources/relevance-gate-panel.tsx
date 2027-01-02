@@ -27,6 +27,7 @@ export function RelevanceGatePanel() {
   const remove = useServerFn(removeRelevanceHint);
   const [view, setView] = useState<RelevanceGateView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notRemoved, setNotRemoved] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     load()
@@ -38,7 +39,7 @@ export function RelevanceGatePanel() {
   }, [load]);
   useEffect(reload, [reload]);
 
-  if (error)
+  if (error && !view)
     return (
       <Panel title="Relevance gate">
         <EmptyNote>The relevance gate report could not be loaded: {error}</EmptyNote>
@@ -94,6 +95,11 @@ export function RelevanceGatePanel() {
           <div className="mb-1 font-mono text-xs uppercase text-muted-foreground">
             Learned hint terms
           </div>
+          {(notRemoved ?? error) && (
+            <p role="alert" className="mb-1 text-xs text-destructive">
+              {notRemoved ?? `The report could not be brought up to date: ${error}`}
+            </p>
+          )}
           {hints.length === 0 ? (
             <EmptyNote>None yet.</EmptyNote>
           ) : (
@@ -111,13 +117,16 @@ export function RelevanceGatePanel() {
                   <Btn
                     variant="ghost"
                     size="sm"
-                    onClick={() =>
+                    onClick={() => {
+                      setNotRemoved(null);
                       void remove({ data: { term: h.term } })
                         .then(reload)
                         .catch((e: unknown) =>
-                          setError(e instanceof Error ? e.message : "could not remove"),
-                        )
-                    }
+                          setNotRemoved(
+                            `"${h.term}" could not be removed: ${e instanceof Error ? e.message : String(e)}`,
+                          ),
+                        );
+                    }}
                   >
                     Remove
                   </Btn>
