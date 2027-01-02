@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { publicHost } from "@/entities/source/discovery";
 import { healthAfterRun } from "@/entities/source/health";
 import { fetchOne } from "@/shared/infra/sources/fetch-posts";
 import { fetchIntakeText } from "@/shared/infra/sources/intake-fetch.server";
@@ -242,6 +243,28 @@ describe("a source with a public host name", () => {
       expect(refused.patches.every((p) => p.patch.pausedUntil)).toBe(true);
     },
   );
+
+  it("goes through the guard with an underscore in its name, and is fetched when it is public", async () => {
+    const calls = stubFetch((url) =>
+      url.endsWith("/moved") ? redirect("http://127.0.0.1/admin") : html(FEED),
+    );
+    answers("93.184.215.14");
+    expect((await collect("https://my_site.example.org/rss")).ok).toBe(true);
+    expect(await collect("https://my_site.example.org/moved")).toEqual({
+      ok: false,
+      error: "blocked: private_host",
+    });
+    answers("10.0.0.5");
+    expect((await collect("https://my_site.example.org/rss")).ok).toBe(false);
+    expect(calls).toEqual(["https://my_site.example.org/rss", "https://my_site.example.org/moved"]);
+    // The stubbed fetch follows nothing itself: that the guard asked is what this shows.
+    expect(vi.mocked(fetch).mock.calls.every(([, init]) => init?.redirect === "manual")).toBe(true);
+  });
+
+  it("is still not a source to discover with such a name", () => {
+    expect(publicHost("my_site.example.org")).toBe(false);
+    expect(publicHost("site.example.org")).toBe(true);
+  });
 
   it("still reaches a container on the compose network without a lookup", async () => {
     const calls = stubFetch(() => html(FEED));

@@ -776,6 +776,17 @@ describe("fetching what a search result points at", () => {
       // The same loopback address written in hex inside a v6 one, and through NAT64.
       "::ffff:7f00:1",
       "64:ff9b::7f00:1",
+      // Compatible, 6to4 around a private one, multicast, link-local with a zone, site-local.
+      "::127.0.0.1",
+      "::7f00:1",
+      "0:0:0:0:0:0:7f00:1",
+      "2002:7f00:1::",
+      "2002:c0a8:101::1",
+      "ff02::1",
+      "fe80::1%eth0",
+      "febf::1",
+      "fec0::1",
+      "not an address",
       "192.0.0.8",
       "192.0.2.10",
     ])
@@ -786,6 +797,9 @@ describe("fetching what a search result points at", () => {
       "93.184.216.34",
       "2606:4700::1111",
       "::ffff:8.8.8.8",
+      "2002:808:808::1",
+      "2a00:1450:4001:82a::200e",
+      "2001:db9:1:2:3:4:5:6",
       // Public hosting inside 192.0/16: a blog platform many outlets publish on.
       "192.0.78.24",
     ])
